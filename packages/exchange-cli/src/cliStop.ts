@@ -1,7 +1,13 @@
 import Big from 'big.js';
 import {ms} from 'ms';
 import type {MarketDataSource, TradingPair} from '@typedtrader/exchange';
-import {AtrPercent, atrMultipleToPercent, classifyAtrMultiple, type AtrRoomVerdict} from 'trading-strategies';
+import {
+  AtrPercent,
+  atrMultipleToPercent,
+  atrTrailStop,
+  classifyAtrMultiple,
+  type AtrRoomVerdict,
+} from 'trading-strategies';
 
 /** Daily bars, because an ATR stop is conventionally read off the same chart the position is held on. */
 const TIMEFRAME = '1d';
@@ -49,15 +55,21 @@ export async function readTrueRange(broker: Pick<MarketDataSource, 'getRecentCan
 
   const atr = average.atr;
   const atrPercent = average.value;
-  const priorClose = candles.at(-1)?.close;
+  const latest = candles.at(-1);
 
-  if (atr === null || atrPercent === null || priorClose === undefined) {
+  if (atr === null || atrPercent === null || latest === undefined) {
     throw new Error(
       `${pair.base} has no average range yet: ${candles.length} daily candles arrived, ${TRUE_RANGE_PERIOD} are needed. Buy without --stop-atr, or place the stop by hand.`
     );
   }
 
-  return {atr, atrPercent, priorClose};
+  return {atr, atrPercent, latestHigh: latest.high, priorClose: latest.close};
+}
+
+/** Rounds down to the venue's tick, so the tick can only widen the gap to the market, never tighten it. */
+function toTick(price: Big, increment: string): Big {
+  const tick = new Big(increment);
+  return tick.gt(0) ? price.div(tick).round(0, Big.roundDown).times(tick) : price;
 }
 
 /**
@@ -76,10 +88,7 @@ export function planStop(options: {
   priorClose: string;
 }): StopPlacement {
   const {anchorPrice, atr, atrMultiple, atrPercent, increment, priorClose} = options;
-  const distance = new Big(atr).times(atrMultiple);
-  const raw = anchorPrice.minus(distance);
-  const tick = new Big(increment);
-  const stopPrice = tick.gt(0) ? raw.div(tick).round(0, Big.roundDown).times(tick) : raw;
+  const stopPrice = toTick(atrTrailStop(anchorPrice, atr, atrMultiple), increment);
 
   if (stopPrice.lte(0)) {
     throw new Error(
@@ -103,4 +112,65 @@ export function planStop(options: {
 /** The percentage a given ATR multiple works out to, for a dry run that has no fill to anchor on. */
 export function previewDistance(atrMultiple: string, atrPercent: number): string {
   return decimals(new Big(atrMultipleToPercent(Number(atrMultiple), atrPercent)), 2);
+}
+
+export type TrailMove = {
+  /** The high the new stop is measured down from, as against the fill a {@link StopPlacement} uses. */
+  anchor: 'high';
+  anchorPrice: string;
+  atr: string;
+  atrMultiple: string;
+  /** Worst price the triggered order may fill at, so a gap cannot sell the position at any price. */
+  limitPrice: string;
+  previousStopPrice: string;
+  stopPrice: string;
+};
+
+/**
+ * Moves a resting stop up to a multiple of the average range below the latest high, or returns
+ * `null` where it should stay where it is.
+ *
+ * The resting stop is the only record of how high the position has been: each one was placed a
+ * multiple below the high of its own session, so refusing to move it down makes the succession of
+ * stops the record of the running peak. That is why no entry date and no stored high are needed to
+ * continue the trail, and why a position that has fallen back does not drag its stop down with it.
+ */
+export function planTrail(options: {
+  atr: number;
+  atrMultiple: string;
+  increment: string;
+  latestHigh: string;
+  limitAtrMultiple: string;
+  price: string;
+  restingStopPrice: string;
+}): TrailMove | null {
+  const {atr, atrMultiple, increment, latestHigh, limitAtrMultiple, price, restingStopPrice} = options;
+  const stopPrice = toTick(atrTrailStop(latestHigh, atr, atrMultiple), increment);
+
+  /*
+   * A stop at or above the market triggers the moment it is placed, which sells a position the
+   * trail exists to keep. It happens whenever the session has given back more than the multiple
+   * from its own high, so it is an ordinary outcome rather than a failure.
+   */
+  if (stopPrice.lte(restingStopPrice) || stopPrice.gte(price)) {
+    return null;
+  }
+
+  const limitPrice = toTick(stopPrice.minus(new Big(atr).times(limitAtrMultiple)), increment);
+
+  if (limitPrice.lte(0)) {
+    throw new Error(
+      `A limit ${limitAtrMultiple} average ranges below a stop of ${stopPrice.toString()} lands at or below zero. Use a smaller --limit-atr.`
+    );
+  }
+
+  return {
+    anchor: 'high',
+    anchorPrice: latestHigh,
+    atr: decimals(new Big(atr)),
+    atrMultiple,
+    limitPrice: limitPrice.toString(),
+    previousStopPrice: restingStopPrice,
+    stopPrice: stopPrice.toString(),
+  };
 }
