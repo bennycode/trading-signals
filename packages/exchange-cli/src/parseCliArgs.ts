@@ -15,6 +15,7 @@ interface Options {
   dryRun?: boolean;
   interval?: number;
   limit?: string;
+  limitAtr?: string;
   live?: boolean;
   poll?: number;
   stopAtr?: string;
@@ -176,6 +177,26 @@ export function parseCliArgs(argv: string[]) {
         .default(parse('5m'), '5m')
     )
     .option('--poll <duration>', 'Poll interval (default: broker rate limit)', positiveDuration);
+  command(
+    'trail <ticker>',
+    "Move the ticker's resting stop up to a multiple of the average range below the latest high"
+  )
+    .addOption(
+      new Option('--stop-atr <multiple>', 'Average ranges between the latest high and the stop')
+        .argParser(positiveDecimal)
+        .default(`${DEFAULT_ATR_TRAIL_MULTIPLE}`)
+    )
+    .addOption(
+      /*
+       * The triggered order is a limit rather than a market order, so it needs a worst acceptable
+       * price. Half a range below the trigger clears ordinary slippage while still refusing the
+       * fills a gap through the stop would otherwise take.
+       */
+      new Option('--limit-atr <multiple>', 'Average ranges between the stop and the limit it fills at')
+        .argParser(positiveDecimal)
+        .default('0.5')
+    )
+    .option('--dry-run', 'Report the move without replacing the order');
   command('cancel <ticker> [orderId]', 'Cancel one order, or all with --all').option(
     '--all',
     'Cancel every open order for the ticker'

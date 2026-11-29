@@ -1,7 +1,14 @@
 import Big from 'big.js';
-import {OrderSide, TradingPair, getFilledBaseAmount} from '@typedtrader/exchange';
-import {classifyAtrMultiple} from 'trading-strategies';
-import {planStop, previewDistance, readTrueRange} from './cliStop.js';
+import {
+  OrderSide,
+  OrderType,
+  TradingPair,
+  getFilledBaseAmount,
+  type PendingStopLimitOrder,
+  type PendingStopOrder,
+} from '@typedtrader/exchange';
+import {DEFAULT_ATR_TRAIL_MULTIPLE, classifyAtrMultiple} from 'trading-strategies';
+import {planStop, planTrail, previewDistance, readTrueRange} from './cliStop.js';
 import {BROKERS, createCliBroker} from './cliBroker.js';
 import {formatHealthReport, scoreChartHealth} from './cliHealth.js';
 import {placeCliOrder, waitForOrder} from './cliOrders.js';
@@ -173,6 +180,74 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
         });
 
         return {json: {fill, order, stop: {...placement, orderId: stop.id, stopPrice: stop.stopPrice}}};
+      }
+      case 'trail': {
+        if (!broker.supportsStopOrders) {
+          throw new Error(`${BROKERS[key].id} cannot place a protective stop yet, so it cannot move one either.`);
+        }
+
+        const resting = (await broker.getOpenOrders(pair)).filter(
+          (order): order is PendingStopLimitOrder | PendingStopOrder =>
+            order.type === OrderType.STOP || order.type === OrderType.STOP_LIMIT
+        );
+        /*
+         * Which of several stops a trail should move is a question only the holder can answer, and
+         * guessing it either moves the wrong one or leaves part of the position behind.
+         */
+        const stop = resting.length === 1 ? resting[0] : undefined;
+
+        if (stop === undefined) {
+          throw new Error(
+            `${pair.base} has ${resting.length} resting stops, and a trail needs exactly one to move. Cancel the ones that should not move first.`
+          );
+        }
+
+        const trueRange = await readTrueRange(broker, pair);
+        const move = planTrail({
+          atr: trueRange.atr,
+          atrMultiple: values.stopAtr ?? `${DEFAULT_ATR_TRAIL_MULTIPLE}`,
+          increment: (await broker.getTradingRules(pair)).counter_increment,
+          latestHigh: trueRange.latestHigh,
+          limitAtrMultiple: values.limitAtr ?? '0.5',
+          price: trueRange.priorClose,
+          restingStopPrice: stop.stopPrice,
+        });
+
+        if (move === null || values.dryRun) {
+          return {json: {moved: false, orderId: stop.id, plannedTrail: move, stopPrice: stop.stopPrice}};
+        }
+
+        await broker.cancelOrderById(pair, stop.id);
+
+        try {
+          const replacement = await broker.placeStopLimitOrder(pair, {
+            price: move.limitPrice,
+            side: stop.side,
+            size: stop.size,
+            stopPrice: move.stopPrice,
+          });
+
+          return {json: {moved: true, ...move, orderId: replacement.id}};
+        } catch (error) {
+          /*
+           * The old stop is already cancelled by now, so leaving the position bare is the one
+           * outcome worse than the trail not moving.
+           */
+          const restored =
+            stop.type === OrderType.STOP_LIMIT
+              ? await broker.placeStopLimitOrder(pair, {
+                  price: stop.price,
+                  side: stop.side,
+                  size: stop.size,
+                  stopPrice: stop.stopPrice,
+                })
+              : await broker.placeStopOrder(pair, {side: stop.side, size: stop.size, stopPrice: stop.stopPrice});
+
+          throw new Error(
+            `Moving the ${pair.base} stop to ${move.stopPrice} failed, so the stop at ${stop.stopPrice} was put back as order ${restored.id}.`,
+            {cause: error}
+          );
+        }
       }
       case 'cancel':
         if (values.all) {
