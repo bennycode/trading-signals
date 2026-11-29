@@ -5,7 +5,7 @@ import {z} from 'zod';
 import type {Candle, OneMinuteBatchedCandle} from '@typedtrader/exchange';
 import type {TechnicalIndicator} from 'trading-signals';
 import {BatchedIndicator} from '../util/BatchedIndicator.js';
-import {percentTrailStop} from '../util/trailStop.js';
+import {trailStop} from '../util/trailStop.js';
 import {positiveNumberString} from '../util/validators.js';
 import type {CloseRule, IndicatorDeclaration, PositionFacts} from './types.js';
 
@@ -152,7 +152,14 @@ export interface ProtectionFacts<Config> {
 export type Threshold<Config> = BigSource | ((facts: ProtectionFacts<Config>) => BigSource | undefined);
 
 export interface TrailingStopOptions<Config> extends ProtectionOptions<Config> {
-  pct: Threshold<Config>;
+  /**
+   * The instrument's average range, as one reading rather than a live indicator: the trail is meant
+   * to keep the distance it started with, so a range that widens later must not drag the stop in
+   * towards a position it was already protecting.
+   */
+  atr?: Threshold<Config>;
+  atrMultiple?: Threshold<Config>;
+  pct?: Threshold<Config>;
   /**
    * A price the trail refuses to anchor below. Without it the anchor starts at the first high the
    * engine sees, which for a position opened elsewhere is whatever candle it attached on rather
@@ -302,9 +309,12 @@ export function protection<Config extends ProtectionSettings>(): CloseRule<Prote
 }
 
 /**
- * Sells the position once price falls `pct` percent from the best price seen since it opened. The
- * anchor only ever moves in the position's favour, so the threshold never loosens. Stops the
- * strategy, like {@link stopLoss}.
+ * Sells the position once price falls away from the best price seen since it opened, by `pct`
+ * percent or by `atrMultiple` average ranges. The anchor only ever moves in the position's favour,
+ * so the threshold never loosens. Stops the strategy, like {@link stopLoss}.
+ *
+ * Given both distances it trails by the looser of them, so neither unit can tighten the stop the
+ * other allows — see {@link trailStop}.
  */
 export function trailingStop<Config>(options: TrailingStopOptions<Config>): CloseRule<ProtectionFacts<Config>> {
   const anchor = (facts: ProtectionFacts<Config>): Big | undefined => {
@@ -317,12 +327,22 @@ export function trailingStop<Config>(options: TrailingStopOptions<Config>): Clos
   };
 
   const threshold = (facts: ProtectionFacts<Config>): Big | undefined => {
-    const pct = resolve(options.pct, facts);
-    const from = anchor(facts);
-    if (pct === undefined || from === undefined) {
+    const peak = anchor(facts);
+    const atr = resolve(options.atr, facts);
+    const atrMultiple = resolve(options.atrMultiple, facts);
+    const trailDownPct = resolve(options.pct, facts);
+
+    if (peak === undefined) {
       return undefined;
     }
-    return percentTrailStop(from, pct);
+
+    if (atr !== undefined && atrMultiple !== undefined) {
+      return trailDownPct === undefined
+        ? trailStop({atr, atrMultiple, peak})
+        : trailStop({atr, atrMultiple, peak, trailDownPct});
+    }
+
+    return trailDownPct === undefined ? undefined : trailStop({peak, trailDownPct});
   };
 
   return {

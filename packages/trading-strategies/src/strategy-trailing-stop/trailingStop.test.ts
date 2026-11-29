@@ -41,6 +41,38 @@ describe('TrailingStop', () => {
     expect(neverRose.trades, 'without the higher high the same price is still a hold').toHaveLength(0);
   });
 
+  it('trails by a multiple of the average range when given one instead of a percentage', async () => {
+    // Anchored at 100 with a range of 2, a 3x trail puts the target at 94, so 93 is the exit.
+    const candles = candlesAt(['100', '96', '93', '93']);
+
+    const result = await backtest(
+      new TrailingStop({exitOrder: 'market', trailAtr: '2', trailAtrMultiple: '3'}),
+      candles,
+      holdingFromTheStart
+    );
+
+    expect(result.trades, 'six points of room is breached at 93 but not at 96').toHaveLength(1);
+    expect(result.trades[0]?.price.toFixed(), 'it leaves on the candle that breached the target').toBe('93');
+  });
+
+  /*
+   * The two units are a choice, not a pair of constraints, so the one that leaves more room has to
+   * win. Taking the tighter of them would let a config that names both exit earlier than either
+   * number on its own says.
+   */
+  it('keeps the looser distance when a percentage and a range are both configured', async () => {
+    // Anchored at 100: 10% puts the target at 90, 3 x 2 puts it at 94. The looser 90 holds 93.
+    const candles = candlesAt(['100', '93', '93']);
+
+    const result = await backtest(
+      new TrailingStop({exitOrder: 'market', trailAtr: '2', trailAtrMultiple: '3', trailDownPct: '10'}),
+      candles,
+      holdingFromTheStart
+    );
+
+    expect(result.trades, 'the ATR target alone would have sold here').toHaveLength(0);
+  });
+
   it('anchors on the configured pivot rather than the candle it attached to', async () => {
     // The attach candle's high is 160, but a pivot of 200 puts the target at 180 instead of 144.
     const candles = candlesAt(['160', '179']);
