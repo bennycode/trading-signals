@@ -275,18 +275,12 @@ export class Trading212Broker extends Broker implements CandleFeed {
   async getOpenOrders(pair: TradingPair): Promise<PendingOrder[]> {
     const orders = await this.#api.getOrders();
     /*
-     * Drop orders that don't fit the neutral model:
-     * - STOP / STOP_LIMIT (e.g. placed manually in the Trading212 app): neutral `OrderType`
-     *   only models MARKET and LIMIT; coercing would silently lose `stopPrice`.
-     * - VALUE-strategy orders (notional amount in `value` instead of `quantity`): neutral
-     *   `PendingOrder.size` is base-asset units, not notional. Filter to QUANTITY-strategy
-     *   orders only.
+     * VALUE-strategy orders (notional amount in `value` instead of `quantity`) are dropped: neutral
+     * `PendingOrder.size` is base-asset units, not notional. Resting stops are not dropped, because
+     * a caller that cannot see them cannot tell a protected position from a bare one.
      */
     return orders
-      .filter(
-        order =>
-          order.ticker === pair.base && (order.type === 'MARKET' || order.type === 'LIMIT') && order.quantity != null
-      )
+      .filter(order => order.ticker === pair.base && order.quantity != null)
       .map(order => Trading212BrokerMapper.toOpenOrder(order, pair));
   }
 

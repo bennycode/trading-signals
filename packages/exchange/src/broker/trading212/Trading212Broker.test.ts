@@ -11,6 +11,7 @@ const mockMethods = {
   getAccountCash: vi.fn(),
   getAccountInfo: vi.fn<Trading212API['getAccountInfo']>(),
   getInstruments: vi.fn<Trading212API['getInstruments']>(),
+  getOrders: vi.fn<Trading212API['getOrders']>(),
   getTransactions: vi.fn<Trading212API['getTransactions']>(),
   placeLimitOrder: vi.fn<Trading212API['placeLimitOrder']>(),
   placeMarketOrder: vi.fn<Trading212API['placeMarketOrder']>(),
@@ -24,6 +25,7 @@ vi.mock(import('./api/Trading212API.js'), () => ({
     getTransactions = mockMethods.getTransactions;
     getAccountInfo = mockMethods.getAccountInfo;
     getInstruments = mockMethods.getInstruments;
+    getOrders = mockMethods.getOrders;
     placeLimitOrder = mockMethods.placeLimitOrder;
     placeMarketOrder = mockMethods.placeMarketOrder;
     placeStopOrder = mockMethods.placeStopOrder;
@@ -284,6 +286,51 @@ describe('Trading212Broker', {concurrent: false}, () => {
         estimate.feeAsset,
         'every live US-stock fill on this EUR account booked its CURRENCY_CONVERSION_FEE in EUR; a manual wallet conversion charges in the acquired currency, which is a different operation'
       ).toBe('EUR');
+    });
+  });
+
+  describe('getOpenOrders', () => {
+    const FORD = new TradingPair('F_US_EQ', 'USD');
+
+    it('reports a resting stop, so a protected position cannot read as a bare one', async () => {
+      mockMethods.getOrders.mockResolvedValue([
+        {
+          id: 61059380207,
+          quantity: -101,
+          status: Trading212OrderStatus.NEW,
+          stopPrice: 11.23,
+          strategy: 'QUANTITY',
+          ticker: 'F_US_EQ',
+          type: 'STOP',
+        },
+      ]);
+
+      const [order] = await broker.getOpenOrders(FORD);
+
+      expect(order, 'a stop placed in the app or by the CLI is still an open order').toMatchObject({
+        id: '61059380207',
+        side: OrderSide.SELL,
+        size: '101',
+        stopPrice: '11.23',
+        type: OrderType.STOP,
+      });
+    });
+
+    it('leaves out a notional order, whose size is money rather than shares', async () => {
+      mockMethods.getOrders.mockResolvedValue([
+        {
+          id: 61003102430,
+          status: Trading212OrderStatus.NEW,
+          strategy: 'VALUE',
+          ticker: 'F_US_EQ',
+          type: 'MARKET',
+          value: 1_000,
+        },
+      ]);
+
+      const orders = await broker.getOpenOrders(FORD);
+
+      expect(orders, 'a €1,000 order has no share count to put in the neutral size').toHaveLength(0);
     });
   });
 });
