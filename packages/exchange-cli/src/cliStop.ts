@@ -15,6 +15,12 @@ const TRUE_RANGE_PERIOD = 14;
 /** Enough daily bars for Wilder's smoothing to settle rather than the bare minimum to produce a number. */
 const WARM_UP_BARS = 60;
 
+/**
+ * Half a range below the trigger clears ordinary slippage while still refusing the fills a gap
+ * through the stop would otherwise take.
+ */
+export const DEFAULT_STOP_LIMIT_ATR_MULTIPLE = '0.5';
+
 export type StopPlacement = {
   /**
    * What the multiple was measured from. A multiple with no anchor named is not a number anyone can
@@ -28,6 +34,8 @@ export type StopPlacement = {
   atrPercent: string;
   /** How far below the anchor the stop sits, in percent. */
   distancePercent: string;
+  /** Worst price the triggered order may fill at, so a gap cannot sell the position at any price. */
+  limitPrice: string;
   /**
    * The same stop expressed as a multiple of the last daily close rather than of the fill. A fill
    * well above that close means the stop is nearer the market than the multiple suggests.
@@ -73,6 +81,22 @@ function toTick(price: Big, increment: string): Big {
 }
 
 /**
+ * The worst price a triggered stop may fill at, so a gap through the trigger cannot sell the
+ * position at any price the market happens to offer.
+ */
+function toLimit(stopPrice: Big, atr: number, stopLimitAtrMultiple: string, increment: string): Big {
+  const limitPrice = toTick(stopPrice.minus(new Big(atr).times(stopLimitAtrMultiple)), increment);
+
+  if (limitPrice.lte(0)) {
+    throw new Error(
+      `A limit ${stopLimitAtrMultiple} average ranges below a stop of ${stopPrice.toString()} lands at or below zero. Use a smaller --stop-limit-atr.`
+    );
+  }
+
+  return limitPrice;
+}
+
+/**
  * Places the protective stop a multiple of the average range below the price actually paid.
  *
  * Rounding goes down to the venue's tick, so the tick can only widen the gap and never tighten it,
@@ -85,9 +109,10 @@ export function planStop(options: {
   atrMultiple: string;
   atrPercent: number;
   increment: string;
+  stopLimitAtrMultiple: string;
   priorClose: string;
 }): StopPlacement {
-  const {anchorPrice, atr, atrMultiple, atrPercent, increment, priorClose} = options;
+  const {anchorPrice, atr, atrMultiple, atrPercent, increment, stopLimitAtrMultiple, priorClose} = options;
   const stopPrice = toTick(atrTrailStop(anchorPrice, atr, atrMultiple), increment);
 
   if (stopPrice.lte(0)) {
@@ -103,6 +128,7 @@ export function planStop(options: {
     atrMultiple,
     atrPercent: decimals(new Big(atrPercent), 2),
     distancePercent: decimals(anchorPrice.minus(stopPrice).div(anchorPrice).times(100), 2),
+    limitPrice: toLimit(stopPrice, atr, stopLimitAtrMultiple, increment).toString(),
     priorCloseMultiple: decimals(new Big(priorClose).minus(stopPrice).div(atr), 2),
     room: classifyAtrMultiple(Number(atrMultiple)),
     stopPrice: stopPrice.toString(),
@@ -140,11 +166,11 @@ export function planTrail(options: {
   atrMultiple: string;
   increment: string;
   latestHigh: string;
-  limitAtrMultiple: string;
+  stopLimitAtrMultiple: string;
   price: string;
   restingStopPrice: string;
 }): TrailMove | null {
-  const {atr, atrMultiple, increment, latestHigh, limitAtrMultiple, price, restingStopPrice} = options;
+  const {atr, atrMultiple, increment, latestHigh, stopLimitAtrMultiple, price, restingStopPrice} = options;
   const stopPrice = toTick(atrTrailStop(latestHigh, atr, atrMultiple), increment);
 
   /*
@@ -156,13 +182,7 @@ export function planTrail(options: {
     return null;
   }
 
-  const limitPrice = toTick(stopPrice.minus(new Big(atr).times(limitAtrMultiple)), increment);
-
-  if (limitPrice.lte(0)) {
-    throw new Error(
-      `A limit ${limitAtrMultiple} average ranges below a stop of ${stopPrice.toString()} lands at or below zero. Use a smaller --limit-atr.`
-    );
-  }
+  const limitPrice = toLimit(stopPrice, atr, stopLimitAtrMultiple, increment);
 
   return {
     anchor: 'high',

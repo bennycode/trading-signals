@@ -3,6 +3,7 @@ import {Argument, Command, CommanderError, InvalidArgumentError, Option} from 'c
 import {parse} from 'ms';
 import {DEFAULT_ATR_TRAIL_MULTIPLE} from 'trading-strategies';
 import {BROKERS, type BrokerKey} from './cliBroker.js';
+import {DEFAULT_STOP_LIMIT_ATR_MULTIPLE} from './cliStop.js';
 import {CalendarDaySchema, type CalendarDay} from './cliHealth.js';
 
 interface Options {
@@ -15,7 +16,7 @@ interface Options {
   dryRun?: boolean;
   interval?: number;
   limit?: string;
-  limitAtr?: string;
+  stopLimitAtr?: string;
   live?: boolean;
   poll?: number;
   stopAtr?: string;
@@ -164,6 +165,11 @@ export function parseCliArgs(argv: string[]) {
           .preset(`${DEFAULT_ATR_TRAIL_MULTIPLE}`)
       )
       .addOption(
+        new Option('--stop-limit-atr <multiple>', 'Average ranges between the stop and the limit it fills at')
+          .argParser(positiveDecimal)
+          .default(DEFAULT_STOP_LIMIT_ATR_MULTIPLE)
+      )
+      .addOption(
         new Option('--timeout <duration>', 'How long to wait for the fill the stop anchors to')
           .argParser(positiveDuration)
           .default(parse('5m'), '5m')
@@ -192,9 +198,9 @@ export function parseCliArgs(argv: string[]) {
        * price. Half a range below the trigger clears ordinary slippage while still refusing the
        * fills a gap through the stop would otherwise take.
        */
-      new Option('--limit-atr <multiple>', 'Average ranges between the stop and the limit it fills at')
+      new Option('--stop-limit-atr <multiple>', 'Average ranges between the stop and the limit it fills at')
         .argParser(positiveDecimal)
-        .default('0.5')
+        .default(DEFAULT_STOP_LIMIT_ATR_MULTIPLE)
     )
     .option('--dry-run', 'Report the move without replacing the order');
   command('cancel <ticker> [orderId]', 'Cancel one order, or all with --all').option(
