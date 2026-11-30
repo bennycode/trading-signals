@@ -126,7 +126,7 @@ describe('Broker.replaceStopOrder', () => {
 
     await expect(
       broker.replaceStopOrder(PAIR, RESTING_STOP_LIMIT, {price: '319.54', stopPrice: '340'})
-    ).rejects.toThrow('was put back as order 2');
+    ).rejects.toThrow('was put back as order "2"');
 
     expect(
       broker.placeStopLimit,
@@ -144,7 +144,7 @@ describe('Broker.replaceStopOrder', () => {
     broker.placeStopLimit.mockRejectedValueOnce(new Error('price-too-far'));
 
     await expect(broker.replaceStopOrder(PAIR, RESTING_STOP, {price: '319.54', stopPrice: '340'})).rejects.toThrow(
-      'was put back as order 3'
+      'was put back as order "3"'
     );
 
     expect(

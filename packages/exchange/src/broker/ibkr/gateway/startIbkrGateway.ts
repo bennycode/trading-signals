@@ -51,7 +51,7 @@ async function setGatewayPort(dir: string): Promise<void> {
   const updated = current.replace(/^(\s*listenPort:\s*)\d+\s*$/m, `$1${port}`);
 
   if (updated === current && !new RegExp(`^\\s*listenPort:\\s*${port}\\s*$`, 'm').test(current)) {
-    throw new Error(`${config} has no \`listenPort\` to point at ${GATEWAY_URL}.`);
+    throw new Error(`"${config}" has no \`listenPort\` to point at "${GATEWAY_URL}".`);
   }
 
   await writeFile(config, updated);

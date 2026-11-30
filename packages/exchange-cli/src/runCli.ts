@@ -200,7 +200,7 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
 
         if (stop === undefined) {
           throw new Error(
-            `${pair.base} has ${resting.length} resting stops, and a trail needs exactly one to move. Cancel the ones that should not move first.`
+            `"${pair.base}" has ${resting.length} resting stops, and a trail needs exactly one to move. Cancel the ones that should not move first.`
           );
         }
 
