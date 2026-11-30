@@ -45,6 +45,14 @@ export const IBKR_LIVE_ORDER_STATUSES = new Set(['PendingSubmit', 'PreSubmitted'
 
 export const IbkrLiveOrderSchema = z.looseObject({
   account: z.string().nullish(),
+  /**
+   * The stop trigger, alongside {@link IbkrLiveOrderSchema.shape.stop_price} which carries the same
+   * figure. Read back it is populated for a plain `Stop` too, which is the opposite of the
+   * submission convention {@link IbkrOrderRequestSchema} describes: there a plain stop's trigger
+   * goes in `price`, while here `price` comes back empty for one and holds the limit for a
+   * `Stop Limit`.
+   */
+  auxPrice: z.union([z.string(), z.number()]).nullish(),
   avgPrice: z.union([z.string(), z.number()]).nullish(),
   conid: z.union([z.string(), z.number()]).nullish(),
   filledQuantity: z.union([z.string(), z.number()]).nullish(),
@@ -55,6 +63,8 @@ export const IbkrLiveOrderSchema = z.looseObject({
   remainingQuantity: z.union([z.string(), z.number()]).nullish(),
   side: z.string().nullish(),
   status: z.string().nullish(),
+  /** The stop trigger under its explicit name; see {@link IbkrLiveOrderSchema.shape.auxPrice}. */
+  stop_price: z.union([z.string(), z.number()]).nullish(),
   ticker: z.string().nullish(),
   totalSize: z.union([z.string(), z.number()]).nullish(),
 });

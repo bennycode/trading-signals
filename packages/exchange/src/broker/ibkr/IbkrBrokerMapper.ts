@@ -126,9 +126,9 @@ export class IbkrBrokerMapper {
   }
 
   /**
-   * Open orders. Types outside the neutral enum (stops, trailing stops, brackets) are dropped
-   * rather than downgraded: calling a stop order a market order would lose its trigger price and
-   * misreport what is working on the account.
+   * Open orders. Types outside the neutral enum (trailing stops, brackets) are dropped rather than
+   * downgraded: calling one a market order would lose its trigger price and misreport what is
+   * working on the account.
    */
   static toPendingOrder(order: IbkrLiveOrder, pair: TradingPair): PendingOrder | undefined {
     const side = IbkrBrokerMapper.toOrderSide(order.side);
@@ -154,6 +154,24 @@ export class IbkrBrokerMapper {
 
     if (orderType === IbkrOrderType.MARKET || orderType === 'MARKET') {
       return {id, pair, side, size, type: OrderType.MARKET};
+    }
+
+    /*
+     * A resting stop has to come back as a stop. Dropped, it leaves a protected position looking
+     * bare, which is what a trail reads to find the order it should move: it would report that
+     * there is nothing to move however many stops rest on the account.
+     *
+     * The trigger comes from `stop_price`, not from `price` as a submission sends it — read back,
+     * `price` is empty for a plain stop and holds the limit for a stop-limit.
+     */
+    const stopPrice = toBig(order.stop_price ?? order.auxPrice).toString();
+
+    if (orderType === IbkrOrderType.STOP_LIMIT || orderType === 'STOP LIMIT') {
+      return {id, pair, price: toBig(order.price).toString(), side, size, stopPrice, type: OrderType.STOP_LIMIT};
+    }
+
+    if (orderType === IbkrOrderType.STOP || orderType === 'STOP') {
+      return {id, pair, side, size, stopPrice, type: OrderType.STOP};
     }
 
     return undefined;

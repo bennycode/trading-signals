@@ -1,6 +1,6 @@
 import {spawn, type ChildProcess} from 'node:child_process';
 import {existsSync} from 'node:fs';
-import {mkdir, rm, writeFile} from 'node:fs/promises';
+import {mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {Readable} from 'node:stream';
 import {IbkrAPI} from '../api/IbkrAPI.js';
@@ -28,31 +28,54 @@ export const GATEWAY_DOWNLOAD_URL = 'https://download2.interactivebrokers.com/po
  */
 export const GATEWAY_DIR = join(import.meta.dirname, '..', '..', '..', '..', '.clientportal.gw');
 
-/** The gateway's address, taken from the port IBKR's own `root/conf.yaml` listens on. */
+/** The gateway's address; {@link setGatewayPort} makes `root/conf.yaml` listen on its port. */
 export const GATEWAY_URL = IbkrAPI.URL_GATEWAY;
 
 /** Re-checked this often; a lapsed session is logged in again. */
 const MAINTENANCE_INTERVAL_MS = 60_000;
 
-/** Downloads and unpacks the gateway when it is not there yet. */
+/**
+ * Points IBKR's own config at the port this client talks to.
+ *
+ * IBKR ships `listenPort: 5000`, which macOS gives to AirPlay Receiver, so the gateway loses the
+ * bind and reports `Server listen failed Address already in use` while still printing its startup
+ * banner. Moving the port here rather than following the distribution keeps
+ * {@link IbkrAPI.URL_GATEWAY} the one place the address is named.
+ *
+ * Rewritten on every start, so a gateway unpacked before this existed is corrected too.
+ */
+async function setGatewayPort(dir: string): Promise<void> {
+  const config = join(dir, 'root', 'conf.yaml');
+  const port = new globalThis.URL(GATEWAY_URL).port;
+  const current = await readFile(config, 'utf8');
+  const updated = current.replace(/^(\s*listenPort:\s*)\d+\s*$/m, `$1${port}`);
+
+  if (updated === current && !new RegExp(`^\\s*listenPort:\\s*${port}\\s*$`, 'm').test(current)) {
+    throw new Error(`${config} has no \`listenPort\` to point at ${GATEWAY_URL}.`);
+  }
+
+  await writeFile(config, updated);
+}
+
+/** Downloads and unpacks the gateway when it is not there yet, and points it at {@link GATEWAY_URL}. */
 export async function ensureGateway(dir: string = GATEWAY_DIR): Promise<void> {
-  if (existsSync(join(dir, 'bin', 'run.sh'))) {
-    return;
+  if (!existsSync(join(dir, 'bin', 'run.sh'))) {
+    console.info(`Downloading the Client Portal Gateway from ${GATEWAY_DOWNLOAD_URL}`);
+    const response = await fetch(GATEWAY_DOWNLOAD_URL);
+
+    if (!response.ok || !response.body) {
+      throw new Error(`Could not download the gateway: ${response.status} ${response.statusText}.`);
+    }
+
+    await mkdir(dir, {recursive: true});
+    const archive = join(dir, 'clientportal.gw.zip');
+    await writeFile(archive, Readable.fromWeb(response.body));
+
+    await run('unzip', ['-q', '-o', archive, '-d', dir]);
+    await rm(archive);
   }
 
-  console.info(`Downloading the Client Portal Gateway from ${GATEWAY_DOWNLOAD_URL}`);
-  const response = await fetch(GATEWAY_DOWNLOAD_URL);
-
-  if (!response.ok || !response.body) {
-    throw new Error(`Could not download the gateway: ${response.status} ${response.statusText}.`);
-  }
-
-  await mkdir(dir, {recursive: true});
-  const archive = join(dir, 'clientportal.gw.zip');
-  await writeFile(archive, Readable.fromWeb(response.body));
-
-  await run('unzip', ['-q', '-o', archive, '-d', dir]);
-  await rm(archive);
+  await setGatewayPort(dir);
 }
 
 /** Starts the gateway and resolves once it answers, so a login is not attempted against a dead port. */

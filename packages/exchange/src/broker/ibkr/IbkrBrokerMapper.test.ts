@@ -127,13 +127,51 @@ describe('IbkrBrokerMapper', () => {
       expect(order?.type, 'IBKR spells the type differently per endpoint').toBe(OrderType.LIMIT);
     });
 
-    it('drops order types the neutral enum cannot express', () => {
+    /*
+     * The payload shapes are the ones the paper account's live-orders endpoint actually returned
+     * for a resting stop and stop-limit on Ford.
+     */
+    it('maps a resting plain stop with its trigger', () => {
       const order = IbkrBrokerMapper.toPendingOrder(
-        {orderId: 42, orderType: 'STP', price: '180', side: 'SELL', totalSize: '5'},
+        {auxPrice: '8.00', orderId: 42, orderType: 'Stop', price: '', side: 'SELL', stop_price: '8.00', totalSize: 1},
         pair
       );
 
-      expect(order, 'calling a stop order a market order would lose its trigger price').toBeUndefined();
+      expect(order).toEqual({id: '42', pair, side: OrderSide.SELL, size: '1', stopPrice: '8', type: OrderType.STOP});
+    });
+
+    it('reads a stop-limit trigger from stop_price rather than from price', () => {
+      const order = IbkrBrokerMapper.toPendingOrder(
+        {
+          auxPrice: '8.00',
+          orderId: 42,
+          orderType: 'Stop Limit',
+          price: '7.50',
+          side: 'SELL',
+          stop_price: '8.00',
+          totalSize: 1,
+        },
+        pair
+      );
+
+      expect(order, 'read back, `price` holds the limit while the trigger has its own field').toEqual({
+        id: '42',
+        pair,
+        price: '7.5',
+        side: OrderSide.SELL,
+        size: '1',
+        stopPrice: '8',
+        type: OrderType.STOP_LIMIT,
+      });
+    });
+
+    it('drops order types the neutral enum cannot express', () => {
+      const order = IbkrBrokerMapper.toPendingOrder(
+        {auxPrice: '0.50', orderId: 42, orderType: 'Trailing Stop', side: 'SELL', totalSize: '5'},
+        pair
+      );
+
+      expect(order, 'a trailing stop has no fixed trigger to report, so reporting one would invent it').toBeUndefined();
     });
   });
 
