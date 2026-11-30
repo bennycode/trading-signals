@@ -210,8 +210,7 @@ export function parseCliArgs(argv: string[]) {
     .addOption(
       /*
        * The triggered order is a limit rather than a market order, so it needs a worst acceptable
-       * price. Half a range below the trigger clears ordinary slippage while still refusing the
-       * fills a gap through the stop would otherwise take.
+       * price. {@link DEFAULT_STOP_LIMIT_ATR_MULTIPLE} says what the default distance buys.
        */
       new Option('--stop-limit-atr <multiple>', 'Average ranges between the stop and the limit it fills at')
         .argParser(unsignedDecimal)
