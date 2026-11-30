@@ -132,17 +132,30 @@ export const IbkrOrderSubmitErrorSchema = z.looseObject({
   error: z.string(),
 });
 
+const IbkrOrderSubmitEntrySchema = z.union([
+  IbkrOrderSubmitSuccessSchema,
+  IbkrOrderReplyMessageSchema,
+  IbkrOrderSubmitErrorSchema,
+]);
+
 /**
  * A submission answers with any of these shapes under HTTP 200, so the caller discriminates on
  * the fields rather than on the status code.
+ *
+ * A bare object counts as one entry. IBKR wraps a success or a prompt in an array but answers a
+ * rejection with the object alone, and refusing to read that turned every rejected order into an
+ * `IbkrAmbiguousOrderError` — telling the caller to go and look up an order the venue had plainly
+ * refused, with the reason it gave discarded.
  */
-export const IbkrOrderSubmitResponseSchema = z.array(
-  z.union([IbkrOrderSubmitSuccessSchema, IbkrOrderReplyMessageSchema, IbkrOrderSubmitErrorSchema])
-);
+function isEntryList(value: unknown): value is readonly unknown[] {
+  return Array.isArray(value);
+}
 
-export const IbkrOrderReplyResponseSchema = z.array(
-  z.union([IbkrOrderSubmitSuccessSchema, IbkrOrderReplyMessageSchema, IbkrOrderSubmitErrorSchema])
-);
+const toOrderSubmitEntries = (value: unknown): readonly unknown[] => (isEntryList(value) ? value : [value]);
+
+export const IbkrOrderSubmitResponseSchema = z.preprocess(toOrderSubmitEntries, z.array(IbkrOrderSubmitEntrySchema));
+
+export const IbkrOrderReplyResponseSchema = z.preprocess(toOrderSubmitEntries, z.array(IbkrOrderSubmitEntrySchema));
 
 /**
  * What a `whatif` preview reports. `commission` is IBKR's own projection for this exact order,
