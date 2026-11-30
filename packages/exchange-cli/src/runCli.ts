@@ -8,7 +8,7 @@ import {
   type PendingStopOrder,
 } from '@typedtrader/exchange';
 import {DEFAULT_ATR_TRAIL_MULTIPLE, classifyAtrMultiple} from 'trading-strategies';
-import {planStop, planTrail, previewDistance, readTrueRange} from './cliStop.js';
+import {DEFAULT_STOP_LIMIT_ATR_MULTIPLE, planStop, planTrail, previewDistance, readTrueRange} from './cliStop.js';
 import {BROKERS, createCliBroker} from './cliBroker.js';
 import {formatHealthReport, scoreChartHealth} from './cliHealth.js';
 import {placeCliOrder, waitForOrder} from './cliOrders.js';
@@ -172,8 +172,10 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
           atrPercent: trueRange.atrPercent,
           increment: (await broker.getTradingRules(pair)).counter_increment,
           priorClose: trueRange.priorClose,
+          stopLimitAtrMultiple: values.stopLimitAtr ?? DEFAULT_STOP_LIMIT_ATR_MULTIPLE,
         });
-        const stop = await broker.placeStopOrder(pair, {
+        const stop = await broker.placeStopLimitOrder(pair, {
+          price: placement.limitPrice,
           side: OrderSide.SELL,
           size: getFilledBaseAmount(fill).toString(),
           stopPrice: placement.stopPrice,
@@ -208,9 +210,9 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
           atrMultiple: values.stopAtr ?? `${DEFAULT_ATR_TRAIL_MULTIPLE}`,
           increment: (await broker.getTradingRules(pair)).counter_increment,
           latestHigh: trueRange.latestHigh,
-          limitAtrMultiple: values.limitAtr ?? '0.5',
           price: trueRange.priorClose,
           restingStopPrice: stop.stopPrice,
+          stopLimitAtrMultiple: values.stopLimitAtr ?? DEFAULT_STOP_LIMIT_ATR_MULTIPLE,
         });
 
         if (move === null || values.dryRun) {

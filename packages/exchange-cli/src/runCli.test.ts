@@ -125,6 +125,17 @@ function setup() {
       sizeInCounter: false,
       type: OrderType.MARKET,
     }),
+    placeStopLimitOrder: vi
+      .fn<Broker['placeStopLimitOrder']>()
+      .mockImplementation(async (pair, {price, side, size, stopPrice}) => ({
+        id: '99',
+        pair,
+        price,
+        side,
+        size,
+        stopPrice,
+        type: 'STOP_LIMIT',
+      })),
     placeStopOrder: vi.fn<Broker['placeStopOrder']>().mockImplementation(async (pair, {side, size, stopPrice}) => ({
       id: '99',
       pair,
@@ -355,24 +366,42 @@ describe('runCli', {concurrent: false}, () => {
 
     const result = await run(['buy', 'AAPL', '2', '--stop-atr', '3']);
 
-    expect(broker.placeStopOrder).toHaveBeenCalledWith(PAIR, {side: OrderSide.SELL, size: '2', stopPrice: '494'});
+    expect(broker.placeStopLimitOrder).toHaveBeenCalledWith(PAIR, {
+      price: '493',
+      side: OrderSide.SELL,
+      size: '2',
+      stopPrice: '494',
+    });
     expect(result).toMatchObject({
       json: {
-        stop: {anchor: 'fill', anchorPrice: '500', atr: '2', atrMultiple: '3', orderId: '99', stopPrice: '494'},
+        stop: {
+          anchor: 'fill',
+          anchorPrice: '500',
+          atr: '2',
+          atrMultiple: '3',
+          limitPrice: '493',
+          orderId: '99',
+          stopPrice: '494',
+        },
       },
     });
   });
 
   it.each([
-    {expected: '496', multiple: '2'},
-    {expected: '494', multiple: '3'},
-  ])('places the stop $multiple average ranges below the fill', async ({expected, multiple}) => {
+    {expected: '496', limit: '495', multiple: '2'},
+    {expected: '494', limit: '493', multiple: '3'},
+  ])('places the stop $multiple average ranges below the fill', async ({expected, limit, multiple}) => {
     const {broker, run} = setup();
     broker.getFillByOrderId.mockResolvedValue({...FILL, price: '500', size: '1'});
 
     await run(['buy', 'AAPL', '1', '--stop-atr', multiple]);
 
-    expect(broker.placeStopOrder).toHaveBeenCalledWith(PAIR, {side: OrderSide.SELL, size: '1', stopPrice: expected});
+    expect(broker.placeStopLimitOrder).toHaveBeenCalledWith(PAIR, {
+      price: limit,
+      side: OrderSide.SELL,
+      size: '1',
+      stopPrice: expected,
+    });
   });
 
   it('falls back to the house multiple when the flag carries no value', async () => {
@@ -382,9 +411,9 @@ describe('runCli', {concurrent: false}, () => {
     await run(['buy', 'AAPL', '1', '--stop-atr']);
 
     expect(
-      broker.placeStopOrder,
+      broker.placeStopLimitOrder,
       'asking for a stop without naming a multiple gets the Chandelier Exit default of 3'
-    ).toHaveBeenCalledWith(PAIR, {side: OrderSide.SELL, size: '1', stopPrice: '494'});
+    ).toHaveBeenCalledWith(PAIR, {price: '493', side: OrderSide.SELL, size: '1', stopPrice: '494'});
   });
 
   it('refuses to buy what it cannot protect', async () => {

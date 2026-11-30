@@ -6,7 +6,7 @@ const FORD = {
   atr: 0.37,
   atrMultiple: '3',
   increment: '0.01',
-  limitAtrMultiple: '0.5',
+  stopLimitAtrMultiple: '0.5',
 };
 
 describe('planTrail', () => {
