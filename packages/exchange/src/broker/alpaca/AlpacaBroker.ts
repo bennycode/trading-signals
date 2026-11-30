@@ -312,7 +312,7 @@ export class AlpacaBroker extends Broker implements CandleFeed {
      */
     if (replacement.type !== OrderType.STOP_LIMIT) {
       throw new Error(
-        `Replacing the ${pair.base} stop returned a ${replacement.type} order rather than a stop-limit, so the limit of ${prices.price} was not applied.`
+        `Replacing the "${pair.base}" stop returned a "${replacement.type}" order rather than a stop-limit, so the limit of "${prices.price}" was not applied.`
       );
     }
 

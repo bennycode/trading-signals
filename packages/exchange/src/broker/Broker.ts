@@ -561,7 +561,7 @@ export abstract class Broker extends EventEmitter {
             });
 
       throw new Error(
-        `Moving the ${pair.base} stop from ${resting.stopPrice} to ${prices.stopPrice} failed, so the original was put back as order ${restored.id}.`,
+        `Moving the "${pair.base}" stop from "${resting.stopPrice}" to "${prices.stopPrice}" failed, so the original was put back as order "${restored.id}".`,
         {cause: error}
       );
     }

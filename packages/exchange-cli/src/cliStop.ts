@@ -67,7 +67,7 @@ export async function readTrueRange(broker: Pick<MarketDataSource, 'getRecentCan
 
   if (atr === null || atrPercent === null || latest === undefined) {
     throw new Error(
-      `${pair.base} has no average range yet: ${candles.length} daily candles arrived, ${TRUE_RANGE_PERIOD} are needed. Buy without --stop-atr, or place the stop by hand.`
+      `"${pair.base}" has no average range yet: ${candles.length} daily candles arrived, ${TRUE_RANGE_PERIOD} are needed. Buy without --stop-atr, or place the stop by hand.`
     );
   }
 
@@ -89,7 +89,7 @@ function toLimit(stopPrice: Big, atr: number, stopLimitAtrMultiple: string, incr
 
   if (limitPrice.lte(0)) {
     throw new Error(
-      `A limit ${stopLimitAtrMultiple} average ranges below a stop of ${stopPrice.toString()} lands at or below zero. Use a smaller --stop-limit-atr.`
+      `A limit ${stopLimitAtrMultiple} average ranges below a stop of "${stopPrice.toString()}" lands at or below zero. Use a smaller --stop-limit-atr.`
     );
   }
 
@@ -117,7 +117,7 @@ export function planStop(options: {
 
   if (stopPrice.lte(0)) {
     throw new Error(
-      `A ${atrMultiple}x stop below a fill of ${anchorPrice.toString()} lands at or below zero. Use a smaller --stop-atr.`
+      `A ${atrMultiple}x stop below a fill of "${anchorPrice.toString()}" lands at or below zero. Use a smaller --stop-atr.`
     );
   }
 
