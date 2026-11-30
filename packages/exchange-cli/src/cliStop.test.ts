@@ -95,4 +95,18 @@ describe('planTrail', () => {
 
     expect(move, 're-placing a stop at or above the market would fire it at once').toBeNull();
   });
+
+  it('puts the limit on the trigger itself at a zero multiple', () => {
+    const move = planTrail({
+      ...FORD,
+      latestHigh: '12.34',
+      price: '12.3',
+      restingLimitPrice: '11.05',
+      restingStopPrice: '11.23',
+      stopLimitAtrMultiple: '0',
+    });
+
+    expect(move?.limitPrice, 'a zero distance refuses every fill below the trigger').toBe('11.23');
+    expect(move?.stopPrice, 'a zero limit distance must not disturb the trigger').toBe('11.23');
+  });
 });

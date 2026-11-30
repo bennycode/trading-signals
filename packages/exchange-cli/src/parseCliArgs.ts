@@ -74,6 +74,21 @@ function positiveDecimal(value: string): string {
   throw new InvalidArgumentError('Use a positive decimal.');
 }
 
+/**
+ * Zero is a distance somebody may mean. It puts a stop's limit on the trigger itself, which refuses
+ * every fill below it: the triggered order sells at the trigger or does not sell at all.
+ */
+function unsignedDecimal(value: string): string {
+  try {
+    if (new Big(value).gte(0)) {
+      return value;
+    }
+  } catch {
+    // Report the CLI argument rather than big.js internals.
+  }
+  throw new InvalidArgumentError('Use zero or a positive decimal.');
+}
+
 function invocation(command: Command) {
   const values = command.optsWithGlobals<Options>();
   if (values.counter !== undefined && !values.counter.trim()) {
@@ -166,7 +181,7 @@ export function parseCliArgs(argv: string[]) {
       )
       .addOption(
         new Option('--stop-limit-atr <multiple>', 'Average ranges between the stop and the limit it fills at')
-          .argParser(positiveDecimal)
+          .argParser(unsignedDecimal)
           .default(DEFAULT_STOP_LIMIT_ATR_MULTIPLE)
       )
       .addOption(
@@ -199,7 +214,7 @@ export function parseCliArgs(argv: string[]) {
        * fills a gap through the stop would otherwise take.
        */
       new Option('--stop-limit-atr <multiple>', 'Average ranges between the stop and the limit it fills at')
-        .argParser(positiveDecimal)
+        .argParser(unsignedDecimal)
         .default(DEFAULT_STOP_LIMIT_ATR_MULTIPLE)
     )
     .option('--dry-run', 'Report the move without replacing the order');
