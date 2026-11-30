@@ -21,6 +21,7 @@ const mockMethods = {
   getPositions: vi.fn(),
   getStockBars: vi.fn(),
   getStockBarsLatest: vi.fn(),
+  patchOrder: vi.fn(),
   postOrder: vi.fn(),
 };
 
@@ -34,6 +35,7 @@ vi.mock(import('./api/AlpacaAPI.js'), () => ({
     getCryptoBarsLatest = mockMethods.getCryptoBarsLatest;
     getOrders = mockMethods.getOrders;
     getPositions = mockMethods.getPositions;
+    patchOrder = mockMethods.patchOrder;
     getStockBars = mockMethods.getStockBars;
     getStockBarsLatest = mockMethods.getStockBarsLatest;
     postOrder = mockMethods.postOrder;
@@ -395,6 +397,71 @@ describe('AlpacaBroker', {concurrent: false}, () => {
         expect(clientOrderId).toSatisfy(isUuid);
       }
       expect(new Set(clientOrderIds).size).toBe(2);
+    });
+  });
+
+  describe('replaceStopOrder', () => {
+    const pair = new TradingPair('SHOP', 'USD');
+
+    it('patches a resting stop-limit in place', async () => {
+      mockMethods.patchOrder.mockResolvedValue({
+        id: 'order-new',
+        limit_price: '95',
+        qty: '5',
+        side: AlpacaOrderSide.SELL,
+        stop_price: '100',
+        type: AlpacaOrderType.STOP_LIMIT,
+      });
+
+      const replacement = await exchange.replaceStopOrder(
+        pair,
+        {
+          id: 'order-old',
+          pair,
+          price: '90',
+          side: OrderSide.SELL,
+          size: '5',
+          stopPrice: '95',
+          type: OrderType.STOP_LIMIT,
+        },
+        {price: '95', stopPrice: '100'}
+      );
+
+      expect(replacement.stopPrice).toBe('100');
+      expect(mockMethods.patchOrder).toHaveBeenCalledWith('order-old', {limit_price: '95', stop_price: '100'});
+      expect(
+        mockMethods.deleteOrder,
+        'an atomic patch must not cancel the stop, which would leave the position bare'
+      ).not.toHaveBeenCalled();
+    });
+
+    it('cancels and re-places a plain stop, which no patch can turn into a stop-limit', async () => {
+      mockMethods.deleteOrder.mockResolvedValue(undefined);
+      mockMethods.postOrder.mockResolvedValue({
+        id: 'order-new',
+        limit_price: '95',
+        notional: null,
+        qty: '5',
+        side: AlpacaOrderSide.SELL,
+        stop_price: '100',
+        type: AlpacaOrderType.STOP_LIMIT,
+      });
+
+      const replacement = await exchange.replaceStopOrder(
+        pair,
+        {id: 'order-old', pair, side: OrderSide.SELL, size: '5', stopPrice: '95', type: OrderType.STOP},
+        {price: '95', stopPrice: '100'}
+      );
+
+      expect(replacement.type).toBe(OrderType.STOP_LIMIT);
+      expect(
+        mockMethods.patchOrder,
+        'Alpaca rejects a limit price on a stop order (42210000), so the patch must not be attempted'
+      ).not.toHaveBeenCalled();
+      expect(mockMethods.deleteOrder).toHaveBeenCalledWith('order-old');
+      expect(mockMethods.postOrder).toHaveBeenCalledWith(
+        expect.objectContaining({limit_price: '95', qty: '5', side: 'sell', stop_price: '100', type: 'stop_limit'})
+      );
     });
   });
 
