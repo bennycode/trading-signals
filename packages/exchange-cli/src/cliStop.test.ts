@@ -49,4 +49,50 @@ describe('planTrail', () => {
 
     expect(move?.stopPrice, '13.34 - 0.999 is 12.341, which rounds down rather than up').toBe('12.34');
   });
+
+  it('re-places at an unchanged trigger when only the limit is out of spec', () => {
+    const move = planTrail({
+      ...FORD,
+      latestHigh: '12.34',
+      price: '12.3',
+      restingLimitPrice: '11.05',
+      restingStopPrice: '11.23',
+      stopLimitAtrMultiple: '2',
+    });
+
+    expect(move?.stopPrice, 'a limit correction must not disturb a trigger the trail has earned').toBe('11.23');
+    expect(move?.limitPrice, 'two ranges of 0.37 below 11.23 is 10.49').toBe('10.49');
+    expect(move?.anchor, 'it was measured from the resting trigger, not from a new high').toBe('resting stop');
+  });
+
+  it('reports no move when the limit already sits at the configured distance', () => {
+    const move = planTrail({
+      ...FORD,
+      latestHigh: '12.34',
+      price: '12.3',
+      restingLimitPrice: '11.04',
+      restingStopPrice: '11.23',
+    });
+
+    expect(move, 'a stop already at spec must not be cancelled and re-placed for nothing').toBeNull();
+  });
+
+  it('leaves a plain stop alone rather than converting it on a run with nothing else to do', () => {
+    const move = planTrail({...FORD, latestHigh: '12.34', price: '12.3', restingStopPrice: '11.23'});
+
+    expect(move, 'whether a stop fills at all is too large a change to make as a side effect').toBeNull();
+  });
+
+  it('refuses to re-place a stop the market has already reached', () => {
+    const move = planTrail({
+      ...FORD,
+      latestHigh: '12.34',
+      price: '11.2',
+      restingLimitPrice: '11.05',
+      restingStopPrice: '11.23',
+      stopLimitAtrMultiple: '2',
+    });
+
+    expect(move, 're-placing a stop at or above the market would fire it at once').toBeNull();
+  });
 });

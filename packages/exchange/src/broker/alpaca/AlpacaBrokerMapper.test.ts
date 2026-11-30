@@ -12,7 +12,7 @@ import {ms} from 'ms';
 import type {BatchedCandle} from '../../candle/BatchedCandle.js';
 import {CandleBatcher} from '../../candle/CandleBatcher.js';
 import {TradingPair} from '../TradingPair.js';
-import {OrderPosition, OrderSide} from '../Broker.js';
+import {OrderPosition, OrderSide, OrderType} from '../Broker.js';
 
 describe('AlpacaBrokerMapper', () => {
   describe('mapInterval', () => {
@@ -108,6 +108,29 @@ describe('AlpacaBrokerMapper', () => {
 
       expect(order.size).toBe('200');
       expect('sizeInCounter' in order && order.sizeInCounter).toBe(false);
+    });
+
+    it('reports a resting stop as a stop, carrying the trigger that is the point of it', () => {
+      const order = AlpacaBrokerMapper.toOpenOrder(
+        {...marketOrder, qty: '6', stop_price: '335.52', type: 'stop'},
+        pair
+      );
+
+      expect(order.type, 'read as a limit order it cannot tell a protected position from a bare one').toBe(
+        OrderType.STOP
+      );
+      expect('stopPrice' in order && order.stopPrice, 'the trigger must survive the mapping').toBe('335.52');
+    });
+
+    it('reports a resting stop-limit with both of its prices', () => {
+      const order = AlpacaBrokerMapper.toOpenOrder(
+        {...marketOrder, limit_price: '331.52', qty: '6', stop_price: '335.52', type: 'stop_limit'},
+        pair
+      );
+
+      expect(order.type).toBe(OrderType.STOP_LIMIT);
+      expect('stopPrice' in order && order.stopPrice).toBe('335.52');
+      expect('price' in order && order.price, 'the floor a triggered order may not fill below').toBe('331.52');
     });
   });
 

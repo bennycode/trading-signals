@@ -211,6 +211,7 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
           increment: (await broker.getTradingRules(pair)).counter_increment,
           latestHigh: trueRange.latestHigh,
           price: trueRange.priorClose,
+          restingLimitPrice: stop.type === OrderType.STOP_LIMIT ? stop.price : undefined,
           restingStopPrice: stop.stopPrice,
           stopLimitAtrMultiple: values.stopLimitAtr ?? DEFAULT_STOP_LIMIT_ATR_MULTIPLE,
         });
@@ -219,37 +220,12 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
           return {json: {moved: false, orderId: stop.id, plannedTrail: move, stopPrice: stop.stopPrice}};
         }
 
-        await broker.cancelOrderById(pair, stop.id);
+        const replacement = await broker.replaceStopOrder(pair, stop, {
+          price: move.limitPrice,
+          stopPrice: move.stopPrice,
+        });
 
-        try {
-          const replacement = await broker.placeStopLimitOrder(pair, {
-            price: move.limitPrice,
-            side: stop.side,
-            size: stop.size,
-            stopPrice: move.stopPrice,
-          });
-
-          return {json: {moved: true, ...move, orderId: replacement.id}};
-        } catch (error) {
-          /*
-           * The old stop is already cancelled by now, so leaving the position bare is the one
-           * outcome worse than the trail not moving.
-           */
-          const restored =
-            stop.type === OrderType.STOP_LIMIT
-              ? await broker.placeStopLimitOrder(pair, {
-                  price: stop.price,
-                  side: stop.side,
-                  size: stop.size,
-                  stopPrice: stop.stopPrice,
-                })
-              : await broker.placeStopOrder(pair, {side: stop.side, size: stop.size, stopPrice: stop.stopPrice});
-
-          throw new Error(
-            `Moving the ${pair.base} stop to ${move.stopPrice} failed, so the stop at ${stop.stopPrice} was put back as order ${restored.id}.`,
-            {cause: error}
-          );
-        }
+        return {json: {moved: true, ...move, orderId: replacement.id}};
       }
       case 'cancel':
         if (values.all) {
