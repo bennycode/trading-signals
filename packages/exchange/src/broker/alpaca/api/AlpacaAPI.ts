@@ -174,6 +174,29 @@ export class AlpacaAPI {
   }
 
   /**
+   * Replaces a resting order in place: each field given overrides the existing order's, the rest
+   * carry over, and the venue answers with a new order id. The replacement is atomic, so unlike a
+   * cancel followed by a placement it leaves no window in which a position is unprotected.
+   *
+   * Not retried. A replace that times out may still have been applied, and a second attempt would
+   * then be read against an order id the first one already retired.
+   *
+   * @see https://docs.alpaca.markets/reference/patchorderbyorderid
+   */
+  async patchOrder(
+    orderId: string,
+    params: {
+      limit_price?: string | undefined;
+      qty?: string | undefined;
+      stop_price?: string | undefined;
+      time_in_force?: string | undefined;
+    }
+  ) {
+    const response = await this.#tradingClient.patch(`/v2/orders/${orderId}`, params);
+    return OrderSchema.parse(response.data);
+  }
+
+  /**
    * @see https://docs.alpaca.markets/reference/postorder
    * @see https://docs.alpaca.markets/us/docs/working-with-orders#using-client-order-ids
    */

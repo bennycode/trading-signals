@@ -280,6 +280,37 @@ export class AlpacaBroker extends Broker implements CandleFeed {
     }
   }
 
+  /**
+   * Replaces the resting stop in one call, which the base class cannot do: it cancels and
+   * re-places, leaving the position unprotected in between. Alpaca patches the order in place, so
+   * the position is never bare and there is nothing to restore if the venue rejects the change.
+   *
+   * @see https://docs.alpaca.markets/reference/patchorderbyorderid
+   */
+  override async replaceStopOrder(
+    pair: TradingPair,
+    resting: PendingStopLimitOrder | PendingStopOrder,
+    prices: {price: string; stopPrice: string}
+  ): Promise<PendingStopLimitOrder> {
+    const patched = await this.#alpacaAPI.patchOrder(resting.id, {
+      limit_price: prices.price,
+      stop_price: prices.stopPrice,
+    });
+    const replacement = AlpacaBrokerMapper.toOpenOrder(patched, pair);
+
+    /*
+     * Patching a plain stop with a limit price is what turns it into a stop-limit, so a venue that
+     * answered with anything else did not apply the change this method promises.
+     */
+    if (replacement.type !== OrderType.STOP_LIMIT) {
+      throw new Error(
+        `Replacing the ${pair.base} stop returned a ${replacement.type} order rather than a stop-limit, so the limit of ${prices.price} was not applied.`
+      );
+    }
+
+    return replacement;
+  }
+
   /** @see https://docs.alpaca.markets/reference/getallorders */
   async getOpenOrders(pair: TradingPair): Promise<PendingOrder[]> {
     const symbol = await this.#createReliableSymbol(pair);

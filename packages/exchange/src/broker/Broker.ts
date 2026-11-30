@@ -522,6 +522,52 @@ export abstract class Broker extends EventEmitter {
   }
 
   /**
+   * Re-places a resting protective stop at new prices, keeping the side and size of the order it
+   * replaces so a move cannot quietly change what is protected.
+   *
+   * No venue reached so far modifies a resting stop in place, so this cancels and re-places. That
+   * leaves the position bare in between, so a failed replacement puts the original back before the
+   * error surfaces: a bare position is the one outcome worse than a stop that did not move. A venue
+   * with an atomic replace (Alpaca's `PATCH /v2/orders/{id}`) should override this and close that
+   * window.
+   */
+  async replaceStopOrder(
+    pair: TradingPair,
+    resting: PendingStopLimitOrder | PendingStopOrder,
+    prices: {price: string; stopPrice: string}
+  ): Promise<PendingStopLimitOrder> {
+    await this.cancelOrderById(pair, resting.id);
+
+    try {
+      return await this.placeStopLimitOrder(pair, {
+        price: prices.price,
+        side: resting.side,
+        size: resting.size,
+        stopPrice: prices.stopPrice,
+      });
+    } catch (error) {
+      const restored =
+        resting.type === OrderType.STOP_LIMIT
+          ? await this.placeStopLimitOrder(pair, {
+              price: resting.price,
+              side: resting.side,
+              size: resting.size,
+              stopPrice: resting.stopPrice,
+            })
+          : await this.placeStopOrder(pair, {
+              side: resting.side,
+              size: resting.size,
+              stopPrice: resting.stopPrice,
+            });
+
+      throw new Error(
+        `Moving the ${pair.base} stop from ${resting.stopPrice} to ${prices.stopPrice} failed, so the original was put back as order ${restored.id}.`,
+        {cause: error}
+      );
+    }
+  }
+
+  /**
    * Disconnects the client from any pending connection with the exchange (mostly open WebSockets).
    */
   abstract disconnect(): void;
