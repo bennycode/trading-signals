@@ -80,6 +80,10 @@ describe('getQuartile', () => {
     expect(q3).toBe(3.85);
   });
 
+  it('returns the only value as the median of a single-element series', () => {
+    expect(getQuartile([5], 0.5)).toBe(5);
+  });
+
   it('throws error for empty arrays', () => {
     expect(() => {
       getQuartile([], 0.25);
