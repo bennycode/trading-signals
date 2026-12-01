@@ -64,6 +64,11 @@ export interface MomentumConfig {
   weighting: 'drift' | 'equal';
   /** Trading days dropped between the formation window and the decision. */
   skipDays: number;
+  /**
+   * Ranks skipped before the first holding, so `5` holds ranks 6 to 6+topN. A real gradient still
+   * pays below the very top; a result that comes from one or two moonshots collapses without them.
+   */
+  skipRanks: number;
   topN: number;
 }
 
@@ -85,6 +90,7 @@ export const DEFAULT_MOMENTUM_CONFIG: MomentumConfig = {
   minAtrPercent: 0.5,
   /** One month, the "1" of 12-1. */
   skipDays: 21,
+  skipRanks: 0,
   topN: 20,
   weighting: 'equal',
 };
@@ -287,7 +293,7 @@ export function simulateMomentumPortfolio(
      * more than the strategy earns and measures the cost model rather than the signal.
      */
     if (rebalances.has(index)) {
-      const target = rankByMomentum(universe, index, config).slice(0, config.topN);
+      const target = rankByMomentum(universe, index, config).slice(config.skipRanks, config.skipRanks + config.topN);
       const wanted = new Set(target.map(entry => entry.symbol));
 
       for (const [symbol, lot] of held) {

@@ -29,6 +29,7 @@ const {values} = parseArgs({
     multiple: {type: 'string'},
     'no-rearm': {default: false, type: 'boolean'},
     'no-stop': {default: false, type: 'boolean'},
+    'skip-ranks': {default: '0', type: 'string'},
     to: {type: 'string'},
     top: {default: '20', type: 'string'},
   },
@@ -94,6 +95,7 @@ const config = {
   exit: values['no-stop']
     ? ({kind: 'none'} as const)
     : ({atrMultiple: Number(values.multiple ?? '2'), kind: 'atrFloor', reArm: !values['no-rearm']} as const),
+  skipRanks: Number(values['skip-ranks']),
   topN: Number(values.top),
   weighting: values.drift ? ('drift' as const) : ('equal' as const),
 };
@@ -116,7 +118,7 @@ console.info('');
 console.info(`  window            ${allDays[firstRebalance]} to ${allDays.at(-1)}`);
 console.info(`  universe          ${bySymbol.size} symbols`);
 console.info(
-  `  signal            ${config.formationDays}-day formation, ${config.skipDays}-day skip, top ${config.topN}, ${config.cadence}, ${config.weighting} weights`
+  `  signal            ${config.formationDays}-day formation, ${config.skipDays}-day skip, ranks ${config.skipRanks + 1}-${config.skipRanks + config.topN}, ${config.cadence}, ${config.weighting} weights`
 );
 console.info(
   `  exit              ${config.exit.kind === 'none' ? 'none' : `${config.exit.atrMultiple}x ATR floor${config.exit.reArm ? ', re-armed each rebalance' : ' from entry'}`}`
