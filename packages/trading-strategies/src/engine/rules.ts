@@ -78,9 +78,9 @@ export function fromHistory<Result, Config>(
   };
 }
 
-/** The three ways of saying where one kill switch goes, of which a config may use one. */
+/** The ways of saying where one kill switch goes, of which a config may use one. */
 const EXCLUSIVE_FORMS = [
-  ['stopLossPct', 'stopLossNominal', 'stopLossPrice'],
+  ['stopLossPct', 'stopLossNominal', 'stopLossPrice', 'stopLossAtr'],
   ['takeProfitPct', 'takeProfitNominal', 'takeProfitPrice'],
 ] as const;
 
@@ -92,6 +92,18 @@ const EXCLUSIVE_FORMS = [
  */
 export const ProtectionSchema = z
   .object({
+    /**
+     * The instrument's average true range, which places the floor a volatility-scaled distance below
+     * the entry instead of a percentage guessed per name. Read once when the strategy is set up
+     * rather than followed live, so a quiet stretch cannot creep the floor up into a position it was
+     * already protecting — `exchange-cli trail <ticker> --dry-run` reports the current reading.
+     *
+     * The floor never moves after that. A trailing stop ratchets up and so eventually sells every
+     * position it protects, including the winners that pay for the losers.
+     */
+    stopLossAtr: positiveNumberString.optional(),
+    /** Average ranges between the entry and the floor. Needs {@link stopLossAtr} to mean anything. */
+    stopLossAtrMultiple: positiveNumberString.default('2'),
     /** Sell everything and stop once the position is down this much counter currency. */
     stopLossNominal: positiveNumberString.optional(),
     /**
@@ -172,10 +184,11 @@ export interface TrailingStopOptions<Config> extends ProtectionOptions<Config> {
 export type OrderKind<Config> = 'limit' | 'market' | ((facts: ProtectionFacts<Config>) => 'limit' | 'market');
 
 /**
- * Where a kill switch fires, which can be said in three equivalent units: away from the entry
- * price in percent, away from it in counter currency, or as the price itself. A rule given more
- * than one resolves the least derived first, and {@link ProtectionSchema} refuses a config that
- * sets more than one so a user never relies on that order.
+ * Where a kill switch fires, which can be said in four equivalent units: away from the entry price
+ * in percent, away from it in counter currency, away from it in average ranges, or as the price
+ * itself. A rule given more than one resolves the least derived first, and
+ * {@link ProtectionSchema} refuses a config that sets more than one so a user never relies on that
+ * order.
  */
 export interface ProtectionOptions<Config> {
   /**
@@ -183,6 +196,12 @@ export interface ProtectionOptions<Config> {
    * offers exactly the threshold price instead, which is predictable but can miss a gap.
    */
   as?: OrderKind<Config>;
+  /**
+   * The instrument's average true range, which scales the distance to the instrument's own
+   * volatility instead of a percentage guessed per name. Needs {@link ProtectionOptions.atrMultiple}.
+   */
+  atr?: Threshold<Config>;
+  atrMultiple?: Threshold<Config>;
   nominal?: Threshold<Config>;
   pct?: Threshold<Config>;
   price?: Threshold<Config>;
@@ -194,9 +213,9 @@ function resolve<Config>(threshold: Threshold<Config> | undefined, facts: Protec
 }
 
 /**
- * The price the position has to reach for a kill switch to fire. All three forms come back as a
- * price, which is also what the rule offers as its limit, so the exit goes at the threshold the
- * user named rather than wherever the market has moved by the time it trips.
+ * The price the position has to reach for a kill switch to fire. Every form comes back as a price,
+ * which is also what the rule offers as its limit, so the exit goes at the threshold the user named
+ * rather than wherever the market has moved by the time it trips.
  *
  * `sign` points away from the entry price in the direction the switch watches.
  */
@@ -216,6 +235,16 @@ function thresholdPrice<Config>(
     const nominal = resolve(options.nominal, facts);
     if (nominal !== undefined) {
       return position.entryPrice.plus(nominal.div(position.size).mul(sign));
+    }
+    /*
+     * A multiple on its own cannot place a threshold, so it is ignored until a range is given. That
+     * lets the multiple carry a default while the rule stays inert until the user names the range,
+     * which is how every other threshold here behaves when half-configured.
+     */
+    const atr = resolve(options.atr, facts);
+    const atrMultiple = resolve(options.atrMultiple, facts);
+    if (atr !== undefined && atrMultiple !== undefined) {
+      return position.entryPrice.plus(atr.mul(atrMultiple).mul(sign));
     }
     const pct = resolve(options.pct, facts);
     return pct === undefined ? undefined : position.entryPrice.mul(new Big(1).plus(pct.div(100).mul(sign)));
@@ -295,6 +324,8 @@ export function protection<Config extends ProtectionSettings>(): CloseRule<Prote
   return [
     stopLoss<Config>({
       as: ({config}) => config.stopLossOrder,
+      atr: ({config}) => config.stopLossAtr,
+      atrMultiple: ({config}) => config.stopLossAtrMultiple,
       nominal: ({config}) => config.stopLossNominal,
       pct: ({config}) => config.stopLossPct,
       price: ({config}) => config.stopLossPrice,
