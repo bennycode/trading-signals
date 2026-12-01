@@ -2,9 +2,10 @@ import {readFile} from 'node:fs/promises';
 import {parseArgs} from 'node:util';
 import {z} from 'zod';
 import {
+  type Cadence,
   DEFAULT_MOMENTUM_CONFIG,
   type MomentumBar,
-  monthlyRebalanceIndices,
+  rebalanceIndices,
   simulateBuyAndHold,
   simulateMomentumPortfolio,
   toUniverse,
@@ -21,10 +22,13 @@ import {
 const {values} = parseArgs({
   options: {
     benchmark: {short: 'b', type: 'string'},
+    cadence: {default: 'monthly', type: 'string'},
     data: {short: 'd', type: 'string'},
+    drift: {default: false, type: 'boolean'},
     from: {type: 'string'},
     multiple: {type: 'string'},
     'no-stop': {default: false, type: 'boolean'},
+    rearm: {default: false, type: 'boolean'},
     to: {type: 'string'},
     top: {default: '20', type: 'string'},
   },
@@ -79,17 +83,24 @@ const allDays = benchmark.map(bar => bar.day).filter(day => (values.to === undef
 const bySymbol = new Map(Object.entries(universeFile).map(([symbol, bars]) => [symbol, toMomentumBars(bars)]));
 const universe = toUniverse(bySymbol, allDays);
 
+/** Anything but the two faster cadences means the monthly one the report publishes on. */
+function toCadence(value: string | undefined): Cadence {
+  return value === 'daily' || value === 'weekly' ? value : 'monthly';
+}
+
 const config = {
   ...DEFAULT_MOMENTUM_CONFIG,
+  cadence: toCadence(values.cadence),
   exit: values['no-stop']
     ? ({kind: 'none'} as const)
-    : ({atrMultiple: Number(values.multiple ?? '2'), kind: 'atrFloor'} as const),
+    : ({atrMultiple: Number(values.multiple ?? '2'), kind: 'atrFloor', reArm: values.rearm} as const),
   topN: Number(values.top),
+  weighting: values.drift ? ('drift' as const) : ('equal' as const),
 };
 
 const warmUp = config.formationDays + config.skipDays;
 const startIndex = Math.max(warmUp, values.from === undefined ? warmUp : allDays.findIndex(day => day >= values.from!));
-const firstRebalance = monthlyRebalanceIndices(allDays, startIndex)[0] ?? startIndex;
+const firstRebalance = rebalanceIndices(allDays, startIndex, config.cadence)[0] ?? startIndex;
 
 /*
  * Both runs start on the same day. Scoring a strategy that begins after a warm-up against a
@@ -105,10 +116,10 @@ console.info('');
 console.info(`  window            ${allDays[firstRebalance]} to ${allDays.at(-1)}`);
 console.info(`  universe          ${bySymbol.size} symbols`);
 console.info(
-  `  signal            ${config.formationDays}-day formation, ${config.skipDays}-day skip, top ${config.topN}`
+  `  signal            ${config.formationDays}-day formation, ${config.skipDays}-day skip, top ${config.topN}, ${config.cadence}, ${config.weighting} weights`
 );
 console.info(
-  `  exit              ${config.exit.kind === 'none' ? 'none' : `${config.exit.atrMultiple}x ATR floor from entry`}`
+  `  exit              ${config.exit.kind === 'none' ? 'none' : `${config.exit.atrMultiple}x ATR floor${config.exit.reArm ? ', re-armed each rebalance' : ' from entry'}`}`
 );
 console.info(`  cost              ${(config.costPerSide * 200).toFixed(2)}% round trip`);
 console.info('');

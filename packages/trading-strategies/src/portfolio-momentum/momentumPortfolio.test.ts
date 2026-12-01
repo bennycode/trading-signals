@@ -4,7 +4,7 @@ import {
   type MomentumBar,
   type MomentumConfig,
   maxDrawdown,
-  monthlyRebalanceIndices,
+  rebalanceIndices,
   rankByMomentum,
   simulateBuyAndHold,
   simulateMomentumPortfolio,
@@ -145,11 +145,21 @@ describe('rankByMomentum', () => {
   });
 });
 
-describe('monthlyRebalanceIndices', () => {
-  it('takes the first trading day of each month at or after the warm-up', () => {
-    const days = ['2024-01-02', '2024-01-03', '2024-02-01', '2024-02-02', '2024-03-01'];
+describe('rebalanceIndices', () => {
+  const days = ['2024-01-02', '2024-01-03', '2024-02-01', '2024-02-02', '2024-03-01'];
 
-    expect(monthlyRebalanceIndices(days, 1)).toStrictEqual([2, 4]);
+  it('takes the first trading day of each month at or after the warm-up', () => {
+    expect(rebalanceIndices(days, 1, 'monthly')).toStrictEqual([2, 4]);
+  });
+
+  it('takes every day when asked for daily', () => {
+    expect(rebalanceIndices(days, 2, 'daily')).toStrictEqual([2, 3, 4]);
+  });
+
+  it('takes one day per week, keyed by its Monday', () => {
+    const week = ['2024-01-02', '2024-01-03', '2024-01-08', '2024-01-09', '2024-01-15'];
+
+    expect(rebalanceIndices(week, 0, 'weekly'), 'the 2nd and 3rd fall in one week').toStrictEqual([0, 2, 4]);
   });
 });
 
@@ -216,11 +226,72 @@ describe('simulateMomentumPortfolio', () => {
       days
     );
 
-    const withFloor = simulateMomentumPortfolio(universe, {...CONFIG, exit: {atrMultiple: 2, kind: 'atrFloor'}});
+    const withFloor = simulateMomentumPortfolio(universe, {
+      ...CONFIG,
+      exit: {atrMultiple: 2, kind: 'atrFloor', reArm: false},
+    });
     const without = simulateMomentumPortfolio(universe, {...CONFIG, exit: {kind: 'none'}});
 
     expect(withFloor.stoppedPct, 'the collapse has to trip a floor somewhere').toBeGreaterThan(0);
     expect(withFloor.wealth, 'selling before the bottom beats riding it down').toBeGreaterThan(without.wealth);
+  });
+
+  it("re-arms a survivor's floor only when asked to", () => {
+    const climbing = Array.from({length: 80}, (_, index) => 100 * 1.02 ** index);
+    const universe = toUniverse(
+      new Map([
+        ['UP', seriesFrom(climbing, days)],
+        [
+          'DOWN',
+          seriesFrom(
+            Array.from({length: 80}, (_, index) => 200 * 0.99 ** index),
+            days
+          ),
+        ],
+      ]),
+      days
+    );
+
+    const fixed = simulateMomentumPortfolio(universe, {
+      ...CONFIG,
+      exit: {atrMultiple: 2, kind: 'atrFloor', reArm: false},
+    });
+    const reArmed = simulateMomentumPortfolio(universe, {
+      ...CONFIG,
+      exit: {atrMultiple: 2, kind: 'atrFloor', reArm: true},
+    });
+
+    expect(
+      reArmed.stoppedPct,
+      'a floor recomputed from a risen price sits closer to the market, so it trips more often'
+    ).toBeGreaterThanOrEqual(fixed.stoppedPct);
+  });
+
+  it('trims a survivor back to an equal share rather than letting it run', () => {
+    const universe = toUniverse(
+      new Map([
+        [
+          'ROCKET',
+          seriesFrom(
+            Array.from({length: 80}, (_, index) => 100 * 1.05 ** index),
+            days
+          ),
+        ],
+        [
+          'STEADY',
+          seriesFrom(
+            Array.from({length: 80}, (_, index) => 100 * 1.001 ** index),
+            days
+          ),
+        ],
+      ]),
+      days
+    );
+
+    const equal = simulateMomentumPortfolio(universe, {...CONFIG, exit: {kind: 'none'}, weighting: 'equal'});
+    const drift = simulateMomentumPortfolio(universe, {...CONFIG, exit: {kind: 'none'}, weighting: 'drift'});
+
+    expect(drift.wealth, 'letting the rocket compound un-trimmed has to end up ahead').toBeGreaterThan(equal.wealth);
   });
 
   /* The bug this pins: a start index that reached only the benchmark scored two different windows. */

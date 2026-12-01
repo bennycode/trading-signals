@@ -28,7 +28,17 @@ export type ExitRule =
    * position. Deliberately not a trail: a trail ratchets up and eventually sells every position it
    * protects, which costs more than the drawdown it saves.
    */
-  | {atrMultiple: number; kind: 'atrFloor'};
+  | {
+      atrMultiple: number;
+      kind: 'atrFloor';
+      /**
+       * Whether a surviving holding's floor is recomputed from the current price at each rebalance.
+       * Doing so is a coarse trail — it steps up as the position runs, but on the rebalance calendar
+       * rather than on every tick, so it does not sell a winner on ordinary noise the way a daily
+       * ratchet does.
+       */
+      reArm: boolean;
+    };
 
 export interface MomentumConfig {
   /** Trading days in the formation window, after the skip. */
@@ -42,20 +52,32 @@ export interface MomentumConfig {
   minAtrPercent: number;
   /** Charged per side, so a round trip costs twice this. */
   costPerSide: number;
+  /** How often the portfolio is brought back to the ranking. */
+  cadence: Cadence;
+  /**
+   * `'equal'` trims every holding back to an equal share at each rebalance, which takes money off
+   * the names that ran and is what locks a gain in without a trailing stop. `'drift'` leaves
+   * survivors alone, so winners compound into large positions and carry the drawdown with them.
+   *
+   * Only the delta is ever traded either way: trimming does not mean selling and re-buying.
+   */
+  weighting: 'drift' | 'equal';
   /** Trading days dropped between the formation window and the decision. */
   skipDays: number;
   topN: number;
 }
 
 export const DEFAULT_MOMENTUM_CONFIG: MomentumConfig = {
+  cadence: 'monthly',
   costPerSide: 0.0005,
-  exit: {atrMultiple: 2, kind: 'atrFloor'},
+  exit: {atrMultiple: 2, kind: 'atrFloor', reArm: false},
   /** Twelve months of trading days. */
   formationDays: 252,
   minAtrPercent: 0.5,
   /** One month, the "1" of 12-1. */
   skipDays: 21,
   topN: 20,
+  weighting: 'equal',
 };
 
 export interface MomentumResult {
@@ -156,14 +178,37 @@ export function rankByMomentum(universe: Universe, atIndex: number, config: Mome
   return ranked;
 }
 
-/** First calendar position of each month, which is when the ranking is published and acted on. */
-export function monthlyRebalanceIndices(days: string[], fromIndex: number): number[] {
+/** How often the ranking is re-read and the portfolio brought back to it. */
+export type Cadence = 'daily' | 'monthly' | 'weekly';
+
+/**
+ * The calendar positions a rebalance happens on.
+ *
+ * Monthly is when {@link SP500MomentumReport} publishes, and the 12-1 signal moves on that scale:
+ * its formation window is a year long, so a day's worth of new data barely moves a rank. Re-reading
+ * it more often mostly trades the churn at the edge of the top N.
+ */
+export function rebalanceIndices(days: string[], fromIndex: number, cadence: Cadence = 'monthly'): number[] {
   const indices: number[] = [];
   let seen = '';
   for (const [index, day] of days.entries()) {
-    const month = day.slice(0, 7);
-    if (month !== seen) {
-      seen = month;
+    if (cadence === 'daily') {
+      if (index >= fromIndex) {
+        indices.push(index);
+      }
+      continue;
+    }
+    /* A week is keyed by its Monday, so a holiday-shortened week still rebalances once. */
+    const key =
+      cadence === 'monthly'
+        ? day.slice(0, 7)
+        : (() => {
+            const date = new Date(`${day}T00:00:00Z`);
+            date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+            return date.toISOString().slice(0, 10);
+          })();
+    if (key !== seen) {
+      seen = key;
       if (index >= fromIndex) {
         indices.push(index);
       }
@@ -209,75 +254,127 @@ export function simulateMomentumPortfolio(
   fromIndex = 0
 ): MomentumResult {
   const warmUp = config.formationDays + config.skipDays;
-  const rebalances = monthlyRebalanceIndices(universe.days, Math.max(warmUp, fromIndex));
+  const rebalances = new Set(rebalanceIndices(universe.days, Math.max(warmUp, fromIndex), config.cadence));
+  const firstIndex = Math.min(...rebalances);
   const curve: number[] = [];
-  let equity = 1;
+  /** Open positions by symbol, which survive a rebalance that did not touch them. */
+  const held = new Map<string, Lot>();
+  let cash = 1;
   let opened = 0;
   let stopped = 0;
 
-  for (const [slot, startIndex] of rebalances.entries()) {
-    const endIndex = rebalances[slot + 1] ?? universe.days.length - 1;
-    const picks = rankByMomentum(universe, startIndex, config).slice(0, config.topN);
-    if (picks.length === 0) {
+  const valueOf = (lot: Lot, day: string) =>
+    lot.shares * (universe.series.get(lot.symbol)?.bars.get(day)?.close ?? lot.lastPrice);
+
+  for (let index = firstIndex; index < universe.days.length; index++) {
+    const day = universe.days[index];
+    if (day === undefined) {
       continue;
     }
 
-    const perName = equity / picks.length;
-    const lots: Lot[] = picks.map(pick => {
-      const series = universe.series.get(pick.symbol);
-      const startDay = universe.days[startIndex];
-      const bar = series && startDay !== undefined ? series.bars.get(startDay) : undefined;
-      if (!series || !bar) {
-        /* No print on the decision day leaves the slot in cash rather than guessing an entry. */
-        return {cash: perName, floor: 0, lastPrice: 0, shares: 0, symbol: pick.symbol};
-      }
-      opened++;
-      return {
-        cash: 0,
-        floor: config.exit.kind === 'atrFloor' ? bar.close - config.exit.atrMultiple * pick.atr : -Infinity,
-        lastPrice: bar.close,
-        shares: (perName / bar.close) * (1 - config.costPerSide),
-        symbol: pick.symbol,
-      };
-    });
+    /*
+     * Only the difference is traded. Selling and re-buying every holding each period would charge a
+     * full round trip on positions whose membership never changed, which at a daily cadence costs
+     * more than the strategy earns and measures the cost model rather than the signal.
+     */
+    if (rebalances.has(index)) {
+      const target = rankByMomentum(universe, index, config).slice(0, config.topN);
+      const wanted = new Set(target.map(entry => entry.symbol));
 
-    for (let index = startIndex; index <= endIndex; index++) {
-      const day = universe.days[index];
-      if (day === undefined) {
-        continue;
-      }
-      let value = 0;
-      for (const lot of lots) {
-        const bar = universe.series.get(lot.symbol)?.bars.get(day);
-        if (bar) {
-          lot.lastPrice = bar.close;
+      for (const [symbol, lot] of held) {
+        if (!wanted.has(symbol)) {
+          cash += valueOf(lot, day) * (1 - config.costPerSide);
+          held.delete(symbol);
         }
-        if (lot.shares > 0 && bar && bar.low <= lot.floor) {
-          /* A gap through the floor fills at the open, not at the floor it jumped over. */
-          lot.cash = lot.shares * Math.min(lot.floor, bar.open) * (1 - config.costPerSide);
-          lot.shares = 0;
-          stopped++;
-        }
-        value += lot.shares > 0 ? lot.shares * (bar?.close ?? lot.lastPrice) : lot.cash;
       }
-      if (value > 0) {
-        curve.push(value);
+
+      const tradeable = target.filter(entry => universe.series.get(entry.symbol)?.bars.get(day) !== undefined);
+
+      if (config.weighting === 'equal') {
+        const equity = cash + [...held.values()].reduce((sum, lot) => sum + valueOf(lot, day), 0);
+        const perName = tradeable.length === 0 ? 0 : equity / tradeable.length;
+
+        for (const entry of tradeable) {
+          const bar = universe.series.get(entry.symbol)?.bars.get(day);
+          if (!bar || perName <= 0) {
+            continue;
+          }
+          const lot = held.get(entry.symbol);
+          const current = lot ? valueOf(lot, day) : 0;
+          /* Only the gap to the target weight changes hands, so the cost scales with drift. */
+          const delta = perName - current;
+          cash -= delta;
+          const shares = lot
+            ? lot.shares + (delta / bar.close) * (1 - config.costPerSide)
+            : (perName / bar.close) * (1 - config.costPerSide);
+          if (!lot) {
+            opened++;
+          }
+          held.set(entry.symbol, {
+            cash: 0,
+            floor:
+              config.exit.kind === 'atrFloor'
+                ? lot === undefined || config.exit.reArm
+                  ? bar.close - config.exit.atrMultiple * entry.atr
+                  : lot.floor
+                : -Infinity,
+            lastPrice: bar.close,
+            shares,
+            symbol: entry.symbol,
+          });
+        }
+      } else {
+        const toBuy = tradeable.filter(entry => !held.has(entry.symbol));
+        const slotsFree = config.topN - held.size;
+        const perName = slotsFree > 0 ? cash / slotsFree : 0;
+
+        for (const entry of toBuy) {
+          const bar = universe.series.get(entry.symbol)?.bars.get(day);
+          if (!bar || perName <= 0 || cash < perName) {
+            continue;
+          }
+          cash -= perName;
+          opened++;
+          held.set(entry.symbol, {
+            cash: 0,
+            floor: config.exit.kind === 'atrFloor' ? bar.close - config.exit.atrMultiple * entry.atr : -Infinity,
+            lastPrice: bar.close,
+            shares: (perName / bar.close) * (1 - config.costPerSide),
+            symbol: entry.symbol,
+          });
+        }
       }
     }
 
-    const endDay = universe.days[endIndex];
-    equity = lots.reduce((sum, lot) => {
-      const bar = endDay === undefined ? undefined : universe.series.get(lot.symbol)?.bars.get(endDay);
-      return sum + (lot.shares > 0 ? lot.shares * (bar?.close ?? lot.lastPrice) * (1 - config.costPerSide) : lot.cash);
-    }, 0);
+    for (const [symbol, lot] of held) {
+      const bar = universe.series.get(symbol)?.bars.get(day);
+      if (bar) {
+        lot.lastPrice = bar.close;
+      }
+      if (bar && bar.low <= lot.floor) {
+        /* A gap through the floor fills at the open, not at the floor it jumped over. */
+        cash += lot.shares * Math.min(lot.floor, bar.open) * (1 - config.costPerSide);
+        held.delete(symbol);
+        stopped++;
+      }
+    }
+
+    const value = cash + [...held.values()].reduce((sum, lot) => sum + valueOf(lot, day), 0);
+    if (value > 0) {
+      curve.push(value);
+    }
   }
+
+  const lastDay = universe.days.at(-1) ?? '';
+  const wealth =
+    cash + [...held.values()].reduce((sum, lot) => sum + valueOf(lot, lastDay) * (1 - config.costPerSide), 0);
 
   return {
     curve,
     drawdown: maxDrawdown(curve),
-    rebalances: rebalances.length,
+    rebalances: rebalances.size,
     stoppedPct: opened === 0 ? 0 : (stopped / opened) * 100,
-    wealth: equity,
+    wealth,
   };
 }
 
