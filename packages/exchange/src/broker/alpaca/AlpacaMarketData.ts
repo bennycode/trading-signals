@@ -3,6 +3,7 @@ import {ms} from 'ms';
 import {CandleBatcher} from '../../candle/CandleBatcher.js';
 import type {Candle, CandleImportRequest} from '../Broker.js';
 import {MarketDataSource} from '../MarketDataSource.js';
+import {isSessionBarForming} from '../sessionBar.js';
 import type {TradingPair} from '../TradingPair.js';
 import {AlpacaBrokerMapper} from './AlpacaBrokerMapper.js';
 import {alpacaWebSocket, type AlpacaConnection} from './AlpacaWebSocket.js';
@@ -63,6 +64,18 @@ export class AlpacaMarketData extends MarketDataSource {
     } while (pageToken);
 
     return candles;
+  }
+
+  /**
+   * Alpaca stamps a daily bar at midnight New York (`05:00Z`, `04:00Z` over summer), not at the
+   * UTC day it covers, so the inherited `open + interval` test withheld the session that had
+   * already closed until 05:00Z the next morning. A trail run in the evening then read the
+   * previous session's high and banked nothing.
+   *
+   * @see {@link isSessionBarForming}
+   */
+  protected override isForming(candle: Candle, intervalInMillis: number, nowInMillis: number): boolean {
+    return isSessionBarForming(candle, intervalInMillis, nowInMillis);
   }
 
   protected override async getNewestCandles(pair: TradingPair, intervalInMillis: number): Promise<Candle[]> {
