@@ -27,8 +27,8 @@ const {values} = parseArgs({
     drift: {default: false, type: 'boolean'},
     from: {type: 'string'},
     multiple: {type: 'string'},
+    'no-rearm': {default: false, type: 'boolean'},
     'no-stop': {default: false, type: 'boolean'},
-    rearm: {default: false, type: 'boolean'},
     to: {type: 'string'},
     top: {default: '20', type: 'string'},
   },
@@ -36,7 +36,7 @@ const {values} = parseArgs({
 
 if (!values.data || !values.benchmark) {
   console.info(
-    'Usage: tsx src/start/runMomentumBacktest.ts --data <bars.json> --benchmark <benchmark.json> [--top 20] [--multiple 2] [--no-stop] [--from YYYY-MM-DD] [--to YYYY-MM-DD]'
+    'Usage: tsx src/start/runMomentumBacktest.ts --data <bars.json> --benchmark <benchmark.json> [--top 20] [--multiple 2] [--no-stop] [--no-rearm] [--from YYYY-MM-DD] [--to YYYY-MM-DD]'
   );
   console.info('');
   console.info('Both files map a symbol to an array of daily bars: {o, h, l, c, t}.');
@@ -93,7 +93,7 @@ const config = {
   cadence: toCadence(values.cadence),
   exit: values['no-stop']
     ? ({kind: 'none'} as const)
-    : ({atrMultiple: Number(values.multiple ?? '2'), kind: 'atrFloor', reArm: values.rearm} as const),
+    : ({atrMultiple: Number(values.multiple ?? '2'), kind: 'atrFloor', reArm: !values['no-rearm']} as const),
   topN: Number(values.top),
   weighting: values.drift ? ('drift' as const) : ('equal' as const),
 };
