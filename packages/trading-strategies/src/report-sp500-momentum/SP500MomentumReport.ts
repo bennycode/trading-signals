@@ -355,16 +355,24 @@ export class SP500MomentumReport extends Report<SP500MomentumConfig> {
       for (const row of breakouts) {
         const from = row.rankDelta === null ? 'unranked' : `#${row.rank + row.rankDelta}`;
         const live = livePrices.get(row.ticker);
-        /* The entry price is the one to keep: reading this message back later, it is what it cost. */
-        const price = live === undefined ? '' : ` — entered at ${live.toFixed(2)}`;
+        /*
+         * Both prices, because the gap between them is the skipped month: the ranking chose this
+         * name on a close that is already a month old, and what it did since is not in the signal.
+         */
+        const since = live === undefined ? 0 : (live / row.priceNow - 1) * 100;
+        const prices =
+          live === undefined
+            ? ` — ${row.priceNow.toFixed(2)} USD at the window close`
+            : ` — was ${row.priceNow.toFixed(2)} USD, now ${live.toFixed(2)} USD (${since >= 0 ? '+' : ''}${since.toFixed(1)}% since)`;
         lines.push(
           `${rankDeltaIcon(row.rankDelta)} **${formatSymbolWithName(row.ticker, names, TELEGRAM_TABLE_NAME_MAX)}** ` +
-            `#${row.rank} (from ${from})${price}, 12-1 return ${row.returnPct.toFixed(1)}%`
+            `#${row.rank} (from ${from})${prices}, 12-1 return ${row.returnPct.toFixed(1)}%`
         );
       }
       lines.push('');
       lines.push(
-        '"Entered at" is the live price when this message was sent, not the formation-window close in the tables above.'
+        '"was" is the formation-window close the ranking chose on; "now" is the live price when this message was sent. ' +
+          'The 12-1 window skips the most recent month, so the move between them is not part of what ranked the stock.'
       );
       lines.push('');
       lines.push(
