@@ -185,7 +185,14 @@ export class SP500MomentumReport extends Report<SP500MomentumConfig> {
 
     const ranked = withRankDeltas(rankByMomentum(currentEnd, currentStart), rankByMomentum(previousEnd, previousStart));
 
-    return this.#formatResults(ranked, fromDate, toDate, names);
+    /*
+     * Only the breakouts get a live price, because that is the one the message quotes and the
+     * ranking's own prices are a month old by construction. A handful of symbols is one request.
+     */
+    const breakouts = newTopEntries(ranked);
+    const livePrices = await this.#getLatestPrices(breakouts.map(row => row.ticker));
+
+    return this.#formatResults(ranked, fromDate, toDate, names, livePrices);
   }
 
   async #getClosingPrices(symbols: string[], targetDate: Date): Promise<Map<string, number>> {
@@ -232,7 +239,40 @@ export class SP500MomentumReport extends Report<SP500MomentumConfig> {
     return result;
   }
 
-  #formatResults(results: RankedMomentum[], fromDate: string, toDate: string, names: Map<string, string>) {
+  /**
+   * Latest traded price per symbol, for the message that quotes one. Falls back to the day's close
+   * when no trade has printed, and leaves a symbol out entirely rather than reporting a stale price
+   * as a live one.
+   */
+  async #getLatestPrices(symbols: string[]): Promise<Map<string, number>> {
+    const prices = new Map<string, number>();
+    if (symbols.length === 0) {
+      return prices;
+    }
+
+    try {
+      const snapshots = await this.#api.getStockSnapshots({feed: 'iex', symbols: symbols.join(',')});
+      for (const [symbol, snapshot] of Object.entries(snapshots)) {
+        const price = snapshot.latestTrade?.p ?? snapshot.dailyBar?.c;
+        if (price !== undefined) {
+          prices.set(symbol, price);
+        }
+      }
+    } catch (error) {
+      /* A missing price costs one line of detail; failing the whole report over it costs the report. */
+      console.warn(`Could not read live prices for the momentum breakouts: ${String(error)}`);
+    }
+
+    return prices;
+  }
+
+  #formatResults(
+    results: RankedMomentum[],
+    fromDate: string,
+    toDate: string,
+    names: Map<string, string>,
+    livePrices: Map<string, number>
+  ) {
     const top = 20;
     const lines: string[] = [];
 
@@ -314,11 +354,18 @@ export class SP500MomentumReport extends Report<SP500MomentumConfig> {
       lines.push('');
       for (const row of breakouts) {
         const from = row.rankDelta === null ? 'unranked' : `#${row.rank + row.rankDelta}`;
+        const live = livePrices.get(row.ticker);
+        /* The entry price is the one to keep: reading this message back later, it is what it cost. */
+        const price = live === undefined ? '' : ` — entered at ${live.toFixed(2)}`;
         lines.push(
           `${rankDeltaIcon(row.rankDelta)} **${formatSymbolWithName(row.ticker, names, TELEGRAM_TABLE_NAME_MAX)}** ` +
-            `#${row.rank} (from ${from}), 12-1 return ${row.returnPct.toFixed(1)}%`
+            `#${row.rank} (from ${from})${price}, 12-1 return ${row.returnPct.toFixed(1)}%`
         );
       }
+      lines.push('');
+      lines.push(
+        '"Entered at" is the live price when this message was sent, not the formation-window close in the tables above.'
+      );
       lines.push('');
       lines.push(
         `Breaking into the top ${BREAKOUT_RANK} has historically been followed by about a month of outperformance ` +
