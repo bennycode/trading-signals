@@ -73,3 +73,34 @@ export const reports = sqliteTable('reports', {
 
 export type ReportRow = typeof reports.$inferSelect;
 export type NewReportRow = typeof reports.$inferInsert;
+
+/**
+ * A momentum portfolio the bot keeps aligned with the S&P 500's momentum ranking.
+ *
+ * One row per account, because the holdings it reconciles against are the account's. `lastWindow`
+ * is the formation window it last traded, stored as `YYYY-MM`: the ranking only moves when that
+ * rolls over, so comparing against it makes a rebalance idempotent however often the scheduler
+ * ticks, and a tick missed while the process was down is picked up by the next one rather than
+ * skipping the month.
+ */
+export const momentumPortfolios = sqliteTable('momentumPortfolios', {
+  accountId: integer('accountId')
+    .notNull()
+    .references(() => accounts.id, {onDelete: 'cascade'}),
+  /** Average ranges below the entry for each holding's protective floor. */
+  atrMultiple: text('atrMultiple').notNull().default('2'),
+  createdAt: text('createdAt').default(sql`(CURRENT_TIMESTAMP)`),
+  /** Off by default, so a row can be created and inspected before it trades. */
+  enabled: integer('enabled', {mode: 'boolean'}).notNull().default(false),
+  id: integer('id').primaryKey({autoIncrement: true}),
+  lastRunAt: integer('lastRunAt'),
+  /** The formation window last traded, `YYYY-MM`. */
+  lastWindow: text('lastWindow'),
+  /** Largest number of orders a single rebalance may place before it refuses and reports instead. */
+  maxOrders: integer('maxOrders').notNull().default(60),
+  topN: integer('topN').notNull().default(20),
+  userId: text('userId').notNull(),
+});
+
+export type MomentumPortfolioRow = typeof momentumPortfolios.$inferSelect;
+export type NewMomentumPortfolioRow = typeof momentumPortfolios.$inferInsert;
