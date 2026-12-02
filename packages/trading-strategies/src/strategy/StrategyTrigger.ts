@@ -1,4 +1,12 @@
-import type {Account, AlpacaAPI, MarketOrderOptions, Order, Position, TradingPair} from '@typedtrader/exchange';
+import type {
+  Account,
+  AlpacaAPI,
+  MarketOrderOptions,
+  Order,
+  Position,
+  StopOrderOptions,
+  TradingPair,
+} from '@typedtrader/exchange';
 
 /**
  * How the runtime wakes a strategy.
@@ -30,6 +38,7 @@ export interface TriggerVenue extends Pick<AlpacaAPI, 'getStockBars'> {
 export interface TriggerBroker {
   cancelOpenOrders(pair: TradingPair): Promise<unknown>;
   placeMarketOrder(pair: TradingPair, options: Omit<MarketOrderOptions, 'type'>): Promise<unknown>;
+  placeStopOrder(pair: TradingPair, options: Omit<StopOrderOptions, 'type' | 'sizeInCounter'>): Promise<unknown>;
 }
 
 /**

@@ -81,11 +81,11 @@ export interface MomentumConfig {
  * 33.6%), and re-arming only pays on this monthly calendar: re-armed weekly or daily it is an
  * ordinary trail again, and gives back most of the return for a worse fall.
  *
- * Those figures are this simulation's, and {@link ExitRule} is the half of them the live path does
- * not implement: it places no floors at all. Over 2022-01 to 2026-12, `replayIntervalStrategy` has
- * the live path at 159.2% against the index's 54.5%, falling 37.8% against its 25.3%. So what trades
- * today is not "more return at the index's own risk" — it is more return at a materially deeper
- * fall, and the floors are what closes that gap.
+ * Those figures are this simulation's. `replayIntervalStrategy` measures the same choice on the code
+ * that trades, over 2022-03 to 2026-12: without a floor it made 170.1% and fell 37.8%, with a 2x
+ * floor 93.7% and fell 24.0%, against the index's 71.6% and 22.8%. The two agree once they model the
+ * same strategy, so the floor is what buys the index's own risk, and it costs three quarters of the
+ * return above it to do so.
  */
 export const DEFAULT_MOMENTUM_CONFIG: MomentumConfig = {
   cadence: 'monthly',

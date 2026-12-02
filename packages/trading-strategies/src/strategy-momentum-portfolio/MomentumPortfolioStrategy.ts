@@ -18,6 +18,16 @@ const ONE_HOUR_IN_MS = 60 * 60 * 1000;
 export const MomentumPortfolioSchema = z
   .object({
     /**
+     * How many average ranges below the price a holding's protective floor rests, or `0` for none.
+     * Re-armed at each rebalance from the price then, which steps it up as a position runs without
+     * ratcheting it on every tick the way a daily trail does.
+     *
+     * Off by default, because it is expensive protection: replayed over 2022-03 to 2026-12, a 2x
+     * floor took the fall from 37.8% to 24.0% and the return from 170.1% to 93.7%, stopping out most
+     * of the positions it protected. Measure a change to it with `runMomentumReplay` first.
+     */
+    atrMultiple: z.number().nonnegative().default(0),
+    /**
      * Reports the orders it would place and places nothing. On by default, because the first
      * rebalance sells everything the account holds that is not in the ranking, and that is not a
      * thing to find out afterwards. Turn it off with `/strategyConfig` once the plan looks right.
@@ -79,10 +89,23 @@ export class MomentumPortfolioStrategy extends Strategy {
     const atMillis = now();
     const window = windowKey(atMillis);
     if (this.#lastWindow() === window) {
+      /*
+       * The month is done, so the only work left is arming the floors the rebalance earned. They
+       * cannot go out with it: a stop has to be sized to a position, and a position is not final
+       * until the market orders that built it have filled.
+       */
+      await this.#armFloors(api, broker);
       return;
     }
 
-    const config = {...DEFAULT_MOMENTUM_CONFIG, topN: this.#settings.topN};
+    const config = {
+      ...DEFAULT_MOMENTUM_CONFIG,
+      exit:
+        this.#settings.atrMultiple > 0
+          ? ({atrMultiple: this.#settings.atrMultiple, kind: 'atrFloor', reArm: true} as const)
+          : ({kind: 'none'} as const),
+      topN: this.#settings.topN,
+    };
     const {bySymbol, days} = await fetchMomentumBars(api, SP500_TICKERS, config, atMillis);
     const target = rankLatest(bySymbol, days, config);
     const prices = new Map(
@@ -158,7 +181,10 @@ export class MomentumPortfolioStrategy extends Strategy {
      * again from whatever actually filled instead of holding a half-rebalanced portfolio for a month.
      */
     if (complete) {
-      this.setState({lastWindow: window});
+      this.setState({
+        floors: Object.fromEntries([...plan.floors].map(([symbol, floor]) => [symbol, floor.toFixed(2)])),
+        lastWindow: window,
+      });
     }
 
     this.onMessage?.(
@@ -180,6 +206,65 @@ export class MomentumPortfolioStrategy extends Strategy {
   #lastWindow(): string | undefined {
     const value = this.state?.['lastWindow'];
     return typeof value === 'string' ? value : undefined;
+  }
+
+  /** The floors the last rebalance worked out, kept in state so a tick can arm them without ranking. */
+  #floors(): Map<string, string> {
+    const value = this.state?.['floors'];
+    if (typeof value !== 'object' || value === null) {
+      return new Map();
+    }
+    return new Map(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
+  }
+
+  /**
+   * Rests a protective stop under each holding that has a floor and does not already have one.
+   *
+   * Idempotent on purpose, because it runs on every tick of a traded month: a holding whose stop is
+   * already working is left alone, and one whose stop was hit is not given another, since the
+   * position it protected is gone.
+   */
+  async #armFloors(api: NonNullable<TriggerContext['api']>, broker: TriggerContext['broker']): Promise<void> {
+    const floors = this.#floors();
+    if (floors.size === 0) {
+      return;
+    }
+
+    const open = await api.getOrders({status: 'open'});
+    if (open.some(order => order.type === AlpacaOrderType.MARKET)) {
+      /* The rebalance is still filling, so no position is final enough to size a stop against. */
+      return;
+    }
+
+    const protectedAlready = new Set(
+      open.filter(order => order.type === AlpacaOrderType.STOP).map(order => order.symbol)
+    );
+    const armed: string[] = [];
+
+    for (const position of await api.getPositions()) {
+      const floor = floors.get(position.symbol);
+      if (floor === undefined || protectedAlready.has(position.symbol)) {
+        continue;
+      }
+      const size = new Big(position.qty).abs();
+      if (size.lte(0)) {
+        continue;
+      }
+      try {
+        await broker.placeStopOrder(new TradingPair(position.symbol, 'USD'), {
+          side: OrderSide.SELL,
+          size: size.round(4, Big.roundDown).toFixed(),
+          stopPrice: floor,
+        });
+        armed.push(`${position.symbol} at ${floor}`);
+      } catch (error) {
+        armed.push(`FAILED ${position.symbol}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+
+    if (armed.length > 0) {
+      this.onMessage?.([`**Floors armed**`, '', ...armed].join('\n'));
+    }
   }
 
   /** Sells first, then buys sized from the cash those sells actually realised. */

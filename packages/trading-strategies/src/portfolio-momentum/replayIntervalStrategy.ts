@@ -28,6 +28,8 @@ export interface ReplayResult {
   messages: string[];
   /** Orders that filled, which is fewer than those placed when a name had no print to fill at. */
   fills: number;
+  /** Holdings sold by a protective floor rather than by a rebalance. */
+  stopped: number;
   wealth: number;
 }
 
@@ -82,6 +84,9 @@ export async function replayIntervalStrategy(options: ReplayOptions): Promise<Re
   const positions = new Map<string, number>();
   /** Placed on one day, filled on the next, which is what a market order sent after the close does. */
   let working: Order[] = [];
+  /** Protective stops resting under a holding, by symbol, until the day's low reaches one. */
+  const stops = new Map<string, number>();
+  let stopped = 0;
   let cash = startCash;
   let fills = 0;
   const curve: number[] = [];
@@ -141,18 +146,48 @@ export async function replayIntervalStrategy(options: ReplayOptions): Promise<Re
     }
     working = [];
 
+    /*
+     * A resting stop is checked against the day it rests through, and a market that gaps past it
+     * fills at the open rather than at the price it jumped over.
+     */
+    for (const [symbol, stopPrice] of stops) {
+      const bar = barOn(symbol, day);
+      const held = positions.get(symbol) ?? 0;
+      if (!bar || held <= 0) {
+        continue;
+      }
+      if (bar.low <= stopPrice) {
+        cash += held * Math.min(stopPrice, bar.open) * (1 - costPerSide);
+        positions.delete(symbol);
+        stops.delete(symbol);
+        stopped++;
+        fills++;
+      }
+    }
+
     const placed: Order[] = [];
     const broker: TriggerBroker = {
-      cancelOpenOrders: async () => [],
+      /* What frees the shares a sell needs, which is the reason the live path cancels first. */
+      cancelOpenOrders: async pair => {
+        stops.delete(pair.base);
+        return [];
+      },
       placeMarketOrder: async (pair, orderOptions) => {
         placed.push({side: orderOptions.side, size: Number(orderOptions.size), symbol: pair.base});
+        return undefined;
+      },
+      placeStopOrder: async (pair, stopOptions) => {
+        stops.set(pair.base, Number(stopOptions.stopPrice));
         return undefined;
       },
     };
 
     const api: TriggerVenue = {
       getAccount: async () => ({cash: String(cash), equity: String(equityOn(dayIndex))}),
-      getOrders: async () => working.map(order => ({symbol: order.symbol, type: 'market'})),
+      getOrders: async () => [
+        ...working.map(order => ({symbol: order.symbol, type: 'market'})),
+        ...[...stops.keys()].map(symbol => ({symbol, type: 'stop'})),
+      ],
       getPositions: async () =>
         [...positions].map(([symbol, size]) => ({
           avg_entry_price: String(priceOn(symbol, dayIndex) ?? 0),
@@ -179,5 +214,5 @@ export async function replayIntervalStrategy(options: ReplayOptions): Promise<Re
 
   strategy.onMessage = undefined;
   const lastIndex = days.length - 1;
-  return {curve, drawdown: maxDrawdown(curve), fills, messages, wealth: equityOn(lastIndex)};
+  return {curve, drawdown: maxDrawdown(curve), fills, messages, stopped, wealth: equityOn(lastIndex)};
 }

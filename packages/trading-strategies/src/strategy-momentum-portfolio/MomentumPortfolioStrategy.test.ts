@@ -59,7 +59,7 @@ function venue(overrides: Partial<TriggerVenue> = {}): TriggerVenue {
 function context(overrides: Partial<TriggerContext> = {}): TriggerContext {
   return {
     api: venue(),
-    broker: {cancelOpenOrders: vi.fn(), placeMarketOrder: vi.fn()},
+    broker: {cancelOpenOrders: vi.fn(), placeMarketOrder: vi.fn(), placeStopOrder: vi.fn()},
     now: Date.now,
     ...overrides,
   };
@@ -170,5 +170,56 @@ describe('MomentumPortfolioStrategy', () => {
       await tickWithOpenOrder('stop'),
       'a floor rests for the life of the position, so reading it as work in flight would stop rebalancing for good'
     ).toHaveBeenCalled();
+  });
+
+  /** A tick inside a month the strategy has already traded, which is when floors go out. */
+  function tradedMonth(overrides: Partial<TriggerVenue> = {}) {
+    const strategy = new MomentumPortfolioStrategy(MomentumPortfolioSchema.parse({atrMultiple: 2, dryRun: false}));
+    strategy.restoreState({floors: {[UNIVERSE[0] ?? '']: '90.00'}, lastWindow: windowKey(Date.now())});
+    const ctx = context({
+      api: venue({
+        getPositions: () =>
+          Promise.resolve([{avg_entry_price: '100', current_price: '100', qty: '7', symbol: UNIVERSE[0] ?? ''}]),
+        ...overrides,
+      }),
+    });
+    return {ctx, strategy};
+  }
+
+  it('rests a floor under a holding once the rebalance that earned it has filled', async () => {
+    const {ctx, strategy} = tradedMonth();
+
+    await strategy.onTrigger(ctx);
+
+    expect(
+      ctx.broker.placeStopOrder,
+      'the floor is what the month’s ranking decided to protect with'
+    ).toHaveBeenCalledWith(expect.objectContaining({base: UNIVERSE[0]}), expect.objectContaining({stopPrice: '90.00'}));
+  });
+
+  it('leaves a floor that is already resting alone', async () => {
+    const {ctx, strategy} = tradedMonth({
+      getOrders: () => Promise.resolve([{symbol: UNIVERSE[0] ?? '', type: 'stop'}]),
+    });
+
+    await strategy.onTrigger(ctx);
+
+    expect(
+      ctx.broker.placeStopOrder,
+      'an hourly tick must not stack a second stop on a position that already has one'
+    ).not.toHaveBeenCalled();
+  });
+
+  it('waits for the rebalance to fill before sizing a floor against the position', async () => {
+    const {ctx, strategy} = tradedMonth({
+      getOrders: () => Promise.resolve([{symbol: UNIVERSE[1] ?? '', type: 'market'}]),
+    });
+
+    await strategy.onTrigger(ctx);
+
+    expect(
+      ctx.broker.placeStopOrder,
+      'a stop sized against a position still being built would protect the wrong number of shares'
+    ).not.toHaveBeenCalled();
   });
 });

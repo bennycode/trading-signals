@@ -62,4 +62,22 @@ describe('replayIntervalStrategy', () => {
       'and once enough days have passed the same decision goes through'
     ).toBe(true);
   });
+
+  it('sells a holding through its resting floor, at the open when the market gapped past it', async () => {
+    const {bySymbol, days} = risingUniverse(SP500_TICKERS.slice(0, 25), 500);
+    /* A crash on the final sessions, far enough through a floor that the open is the honest fill. */
+    for (const bars of bySymbol.values()) {
+      for (const bar of bars.slice(-3)) {
+        bar.open *= 0.5;
+        bar.close *= 0.5;
+        bar.high *= 0.5;
+        bar.low *= 0.5;
+      }
+    }
+    const strategy = new MomentumPortfolioStrategy(MomentumPortfolioSchema.parse({atrMultiple: 2, dryRun: false}));
+
+    const result = await replayIntervalStrategy({bySymbol, days, fromIndex: 440, startCash: 100_000, strategy});
+
+    expect(result.stopped, 'a halving goes through a floor set two average ranges down').toBeGreaterThan(0);
+  });
 });

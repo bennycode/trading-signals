@@ -32,6 +32,7 @@ const {values} = parseArgs({
     data: {short: 'd', type: 'string'},
     from: {type: 'string'},
     live: {default: false, type: 'boolean'},
+    multiple: {default: '0', type: 'string'},
     top: {default: `${DEFAULT_MOMENTUM_CONFIG.topN}`, type: 'string'},
     years: {default: '6', type: 'string'},
   },
@@ -124,9 +125,10 @@ const fromIndex = Math.max(
   values.from === undefined ? warmUp : days.findIndex(day => day >= (values.from ?? ''))
 );
 const startCash = Number(values.cash);
+const atrMultiple = Number(values.multiple);
 
 const strategy = new MomentumPortfolioStrategy(
-  MomentumPortfolioSchema.parse({dryRun: false, topN: Number(values.top)})
+  MomentumPortfolioSchema.parse({atrMultiple, dryRun: false, topN: Number(values.top)})
 );
 const replay = await replayIntervalStrategy({bySymbol, days, fromIndex, startCash, strategy});
 
@@ -142,12 +144,13 @@ const draw = (value: number) => `${(value * 100).toFixed(1)}%`;
 console.info('');
 console.info(`  window            ${days[fromIndex]} to ${days.at(-1)}`);
 console.info(`  universe          ${bySymbol.size} symbols, top ${config.topN}`);
+console.info(`  live exit         ${atrMultiple > 0 ? `${atrMultiple}x ATR floor, re-armed each rebalance` : 'none'}`);
 console.info('');
 console.info(
   `  ${values.benchmark}, held        ${pct(held.wealth).padStart(9)}   drawdown ${draw(held.drawdown).padStart(7)}`
 );
 console.info(
-  `  live path         ${pct(replay.wealth / startCash).padStart(9)}   drawdown ${draw(replay.drawdown).padStart(7)}   ${replay.fills} fills`
+  `  live path         ${pct(replay.wealth / startCash).padStart(9)}   drawdown ${draw(replay.drawdown).padStart(7)}   ${replay.fills} fills, ${atrMultiple > 0 ? `${atrMultiple}x floor, ${replay.stopped} stopped` : 'no floor'}`
 );
 console.info(
   `  simulation        ${pct(simulated.wealth).padStart(9)}   drawdown ${draw(simulated.drawdown).padStart(7)}   stopped ${simulated.stoppedPct.toFixed(0)}%`
