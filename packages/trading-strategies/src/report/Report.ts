@@ -13,6 +13,16 @@ export abstract class Report<T extends Record<string, unknown> = Record<string, 
 
   readonly config: T;
 
+  /**
+   * When this report last ran, set by whatever schedules it before each run.
+   *
+   * A report whose content only changes on its own calendar — a monthly ranking read daily, say —
+   * needs this to tell a first run of the period from a repeat, so the parts that should be
+   * announced once are not announced on every run. Left unset for a one-off run, which is treated
+   * as a first run.
+   */
+  previousRunAt?: number | undefined;
+
   constructor(config: T) {
     this.config = config;
   }
