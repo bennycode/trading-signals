@@ -45,6 +45,14 @@ export const IBKR_LIVE_ORDER_STATUSES = new Set(['PendingSubmit', 'PreSubmitted'
 
 export const IbkrLiveOrderSchema = z.looseObject({
   account: z.string().nullish(),
+  /**
+   * The stop trigger, alongside {@link IbkrLiveOrderSchema.shape.stop_price} which carries the same
+   * figure. Read back it is populated for a plain `Stop` too, which is the opposite of the
+   * submission convention {@link IbkrOrderRequestSchema} describes: there a plain stop's trigger
+   * goes in `price`, while here `price` comes back empty for one and holds the limit for a
+   * `Stop Limit`.
+   */
+  auxPrice: z.union([z.string(), z.number()]).nullish(),
   avgPrice: z.union([z.string(), z.number()]).nullish(),
   conid: z.union([z.string(), z.number()]).nullish(),
   filledQuantity: z.union([z.string(), z.number()]).nullish(),
@@ -55,6 +63,8 @@ export const IbkrLiveOrderSchema = z.looseObject({
   remainingQuantity: z.union([z.string(), z.number()]).nullish(),
   side: z.string().nullish(),
   status: z.string().nullish(),
+  /** The stop trigger under its explicit name; see {@link IbkrLiveOrderSchema.shape.auxPrice}. */
+  stop_price: z.union([z.string(), z.number()]).nullish(),
   ticker: z.string().nullish(),
   totalSize: z.union([z.string(), z.number()]).nullish(),
 });
@@ -122,17 +132,30 @@ export const IbkrOrderSubmitErrorSchema = z.looseObject({
   error: z.string(),
 });
 
+const IbkrOrderSubmitEntrySchema = z.union([
+  IbkrOrderSubmitSuccessSchema,
+  IbkrOrderReplyMessageSchema,
+  IbkrOrderSubmitErrorSchema,
+]);
+
 /**
  * A submission answers with any of these shapes under HTTP 200, so the caller discriminates on
  * the fields rather than on the status code.
+ *
+ * A bare object counts as one entry. IBKR wraps a success or a prompt in an array but answers a
+ * rejection with the object alone, and refusing to read that turned every rejected order into an
+ * `IbkrAmbiguousOrderError` — telling the caller to go and look up an order the venue had plainly
+ * refused, with the reason it gave discarded.
  */
-export const IbkrOrderSubmitResponseSchema = z.array(
-  z.union([IbkrOrderSubmitSuccessSchema, IbkrOrderReplyMessageSchema, IbkrOrderSubmitErrorSchema])
-);
+function isEntryList(value: unknown): value is readonly unknown[] {
+  return Array.isArray(value);
+}
 
-export const IbkrOrderReplyResponseSchema = z.array(
-  z.union([IbkrOrderSubmitSuccessSchema, IbkrOrderReplyMessageSchema, IbkrOrderSubmitErrorSchema])
-);
+const toOrderSubmitEntries = (value: unknown): readonly unknown[] => (isEntryList(value) ? value : [value]);
+
+export const IbkrOrderSubmitResponseSchema = z.preprocess(toOrderSubmitEntries, z.array(IbkrOrderSubmitEntrySchema));
+
+export const IbkrOrderReplyResponseSchema = z.preprocess(toOrderSubmitEntries, z.array(IbkrOrderSubmitEntrySchema));
 
 /**
  * What a `whatif` preview reports. `commission` is IBKR's own projection for this exact order,

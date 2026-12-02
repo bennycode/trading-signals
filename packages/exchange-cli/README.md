@@ -23,6 +23,7 @@ exchange-cli buy AAPL 1 --broker alpaca --limit 100 --dry-run
 exchange-cli buy AAPL 1 --broker alpaca --limit 100
 exchange-cli buy AAPL 1 --broker alpaca --stop-atr
 exchange-cli buy AAPL 1 --broker alpaca --stop-atr 2.5
+exchange-cli trail AAPL --broker alpaca --dry-run
 exchange-cli wait AAPL <orderId> --broker alpaca --timeout 5m
 exchange-cli cancel AAPL <orderId> --broker alpaca
 exchange-cli candles AAPL --broker alpaca --count 10 --interval 5m
@@ -66,10 +67,11 @@ Paper trading is a separate login rather than a separate endpoint: IBKR issues t
 | `rules <ticker>` | Show trading rules for a ticker. |
 | `orders <ticker>` | List open orders for a ticker. |
 | `fills <ticker>` | List order fills for a ticker. |
-| `buy <ticker> <quantity>` | Place a market buy, or use `--limit <price>` for a limit order. With `--stop-atr` it waits for the fill and places a protective stop 3 average ranges below the price paid; `--stop-atr <multiple>` picks a different multiple. Without the flag no stop is placed. |
+| `buy <ticker> <quantity>` | Place a market buy, or use `--limit <price>` for a limit order. With `--stop-atr` it waits for the fill and places a protective stop 3 average ranges below the price paid; `--stop-atr <multiple>` picks a different multiple. The stop is a stop-limit, so the triggered order carries a worst acceptable price instead of taking whatever the book offers. `--stop-limit-atr <multiple>` sets how far under the trigger that limit sits, half an average range by default, and `0` puts it on the trigger itself. A gap through both prices leaves the position held rather than sold at the gap price, which is the same thing as saying it may not sell at all. Without `--stop-atr` no stop is placed. |
 | `sell <ticker> <quantity>` | Place a market sell, or use `--limit <price>` for a limit order. |
 | `cancel <ticker> <orderId>` | Request cancellation of one order; use `--all` instead of the order ID to target all open orders for the ticker. |
 | `wait <ticker> <orderId>` | Wait for a fill or for the order to close. |
+| `trail <ticker>` | Bring the ticker's resting stop to the configured distances. The trigger ratchets to `--stop-atr` average ranges below the latest daily high and never falls; the limit does not ratchet, so a trigger that cannot rise still gets its limit corrected to `--stop-limit-atr`, which is how a changed multiple reaches a stop already resting at the right trigger. Needs exactly one resting stop on the ticker, refuses a stop at or above the market, and leaves a plain stop alone rather than converting it to a stop-limit on a run with nothing else to do. `--dry-run` reports the move without replacing the order. Each run reads only the newest daily bar, so a peak from a session the command did not run on is not collected later. |
 | `candles <ticker>` | Fetch recent candles. |
 | `health <ticker>` | Score chart health on daily bars, from 100 (nothing against it) down to 0, reading eight checks across trend, momentum, volume, volatility and relative strength. `--benchmark <ticker>` adds the relative strength check, `--table` prints the card for a reader instead of JSON, `--date <YYYY-MM-DD>` reads the card as of that day instead of the newest bar, so every period counts back from it, and `--count <n>` sets the candles requested for the warm-up (120 by default, against a warm-up of 69 daily bars). |
 | `watch-candles <ticker>` | Stream candles as NDJSON. |

@@ -140,6 +140,36 @@ export class AlpacaBrokerMapper {
       return pendingOrder;
     }
 
+    /*
+     * A resting stop has to come back as a stop. Reported as a limit it reads as an ordinary
+     * working order, which cannot tell a protected position from a bare one, and its trigger — the
+     * only price that matters about it — would be dropped on the floor.
+     */
+    if (order.stop_price !== null) {
+      if (order.limit_price !== null) {
+        const pendingStopLimit: PendingStopLimitOrder = {
+          id: order.id,
+          pair,
+          price: order.limit_price,
+          side,
+          size: `${order.qty}`,
+          stopPrice: order.stop_price,
+          type: OrderType.STOP_LIMIT,
+        };
+        return pendingStopLimit;
+      }
+
+      const pendingStop: PendingStopOrder = {
+        id: order.id,
+        pair,
+        side,
+        size: `${order.qty}`,
+        stopPrice: order.stop_price,
+        type: OrderType.STOP,
+      };
+      return pendingStop;
+    }
+
     const pendingOrder: PendingLimitOrder = {
       id: order.id,
       pair,

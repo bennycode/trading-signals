@@ -51,11 +51,12 @@ export class IbkrAPI {
   static readonly URL = URL;
 
   /**
-   * The gateway's default address, which is where `root/conf.yaml` in IBKR's own distribution
-   * listens (`listenPort: 5001`). It serves HTTPS with a self-signed certificate.
+   * The gateway's address, serving HTTPS with a self-signed certificate.
    *
-   * The launcher and the `gateway:ibkr:status` script read the port from here, so a gateway
-   * configured onto another port only has to be named once.
+   * Not IBKR's own default of 5000, which macOS hands to AirPlay Receiver, so a gateway following
+   * the distribution loses the bind on any Mac that has it switched on. The launcher writes this
+   * port into `root/conf.yaml` and the `gateway:ibkr:status` script reads it from here, so the
+   * address is named once.
    */
   static readonly URL_GATEWAY = 'https://localhost:5001';
 

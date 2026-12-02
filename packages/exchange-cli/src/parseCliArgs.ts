@@ -3,6 +3,7 @@ import {Argument, Command, CommanderError, InvalidArgumentError, Option} from 'c
 import {parse} from 'ms';
 import {DEFAULT_ATR_TRAIL_MULTIPLE} from 'trading-strategies';
 import {BROKERS, type BrokerKey} from './cliBroker.js';
+import {DEFAULT_STOP_LIMIT_ATR_MULTIPLE} from './cliStop.js';
 import {CalendarDaySchema, type CalendarDay} from './cliHealth.js';
 
 interface Options {
@@ -15,6 +16,7 @@ interface Options {
   dryRun?: boolean;
   interval?: number;
   limit?: string;
+  stopLimitAtr?: string;
   live?: boolean;
   poll?: number;
   stopAtr?: string;
@@ -70,6 +72,21 @@ function positiveDecimal(value: string): string {
     // Report the CLI argument rather than big.js internals.
   }
   throw new InvalidArgumentError('Use a positive decimal.');
+}
+
+/**
+ * Zero is a distance somebody may mean. It puts a stop's limit on the trigger itself, which refuses
+ * every fill below it: the triggered order sells at the trigger or does not sell at all.
+ */
+function unsignedDecimal(value: string): string {
+  try {
+    if (new Big(value).gte(0)) {
+      return value;
+    }
+  } catch {
+    // Report the CLI argument rather than big.js internals.
+  }
+  throw new InvalidArgumentError('Use zero or a positive decimal.');
 }
 
 function invocation(command: Command) {
@@ -163,6 +180,11 @@ export function parseCliArgs(argv: string[]) {
           .preset(`${DEFAULT_ATR_TRAIL_MULTIPLE}`)
       )
       .addOption(
+        new Option('--stop-limit-atr <multiple>', 'Average ranges between the stop and the limit it fills at')
+          .argParser(unsignedDecimal)
+          .default(DEFAULT_STOP_LIMIT_ATR_MULTIPLE)
+      )
+      .addOption(
         new Option('--timeout <duration>', 'How long to wait for the fill the stop anchors to')
           .argParser(positiveDuration)
           .default(parse('5m'), '5m')
@@ -176,6 +198,25 @@ export function parseCliArgs(argv: string[]) {
         .default(parse('5m'), '5m')
     )
     .option('--poll <duration>', 'Poll interval (default: broker rate limit)', positiveDuration);
+  command(
+    'trail <ticker>',
+    "Move the ticker's resting stop up to a multiple of the average range below the latest high"
+  )
+    .addOption(
+      new Option('--stop-atr <multiple>', 'Average ranges between the latest high and the stop')
+        .argParser(positiveDecimal)
+        .default(`${DEFAULT_ATR_TRAIL_MULTIPLE}`)
+    )
+    .addOption(
+      /*
+       * The triggered order is a limit rather than a market order, so it needs a worst acceptable
+       * price. {@link DEFAULT_STOP_LIMIT_ATR_MULTIPLE} says what the default distance buys.
+       */
+      new Option('--stop-limit-atr <multiple>', 'Average ranges between the stop and the limit it fills at')
+        .argParser(unsignedDecimal)
+        .default(DEFAULT_STOP_LIMIT_ATR_MULTIPLE)
+    )
+    .option('--dry-run', 'Report the move without replacing the order');
   command('cancel <ticker> [orderId]', 'Cancel one order, or all with --all').option(
     '--all',
     'Cancel every open order for the ticker'
