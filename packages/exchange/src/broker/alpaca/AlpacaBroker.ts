@@ -12,11 +12,14 @@ import {
   type Fill,
   type LimitOrderOptions,
   type MarketOrderOptions,
+  type OrderUpdate,
   type OrderOptions,
   OrderPosition,
   OrderType,
   type PendingLimitOrder,
   type PendingMarketOrder,
+  type PendingStopOrder,
+  type StopOrderOptions,
   type PendingOrder,
   type TradingRules,
 } from '../Broker.js';
@@ -88,6 +91,7 @@ export class AlpacaBroker extends Broker implements MarketDataSource {
   static DEFAULT_CRYPTO_FEE_RATES: FeeRate = {
     [OrderType.LIMIT]: new Big(0.0015),
     [OrderType.MARKET]: new Big(0.0025),
+    [OrderType.STOP]: new Big(0.0025),
   };
 
   /**
@@ -99,6 +103,7 @@ export class AlpacaBroker extends Broker implements MarketDataSource {
   static DEFAULT_STOCK_FEE_RATES: FeeRate = {
     [OrderType.LIMIT]: new Big(0),
     [OrderType.MARKET]: new Big(0),
+    [OrderType.STOP]: new Big(0),
   };
 
   /**
@@ -276,6 +281,23 @@ export class AlpacaBroker extends Broker implements MarketDataSource {
     }
   }
 
+  /**
+   * Alpaca replaces an order in a single call, so this overrides the base implementation's cancel
+   * and re-place: the order never leaves the venue, and a rejected change leaves the original
+   * resting instead of nothing. Alpaca still answers with a new order ID, as the base contract
+   * says to expect.
+   *
+   * @see https://docs.alpaca.markets/reference/patchorderbyorderid
+   */
+  override async updateOrder(pair: TradingPair, orderId: string, changes: OrderUpdate): Promise<PendingOrder> {
+    const patched = await this.#alpacaAPI.patchOrder(orderId, {
+      limit_price: changes.price,
+      qty: changes.size,
+      stop_price: changes.stopPrice,
+    });
+    return AlpacaBrokerMapper.toOpenOrder(patched, pair);
+  }
+
   /** @see https://docs.alpaca.markets/reference/getallorders */
   async getOpenOrders(pair: TradingPair): Promise<PendingOrder[]> {
     const symbol = await this.#createReliableSymbol(pair);
@@ -349,6 +371,7 @@ export class AlpacaBroker extends Broker implements MarketDataSource {
    */
   protected override async placeOrder(pair: TradingPair, options: LimitOrderOptions): Promise<PendingLimitOrder>;
   protected override async placeOrder(pair: TradingPair, options: MarketOrderOptions): Promise<PendingMarketOrder>;
+  protected override async placeOrder(pair: TradingPair, options: StopOrderOptions): Promise<PendingStopOrder>;
   protected override async placeOrder(pair: TradingPair, options: OrderOptions): Promise<PendingOrder> {
     const isCrypto = await isAlpacaCryptoSymbol(this.#alpacaAPI, pair);
     const symbol = createAlpacaSymbol(pair, isCrypto);

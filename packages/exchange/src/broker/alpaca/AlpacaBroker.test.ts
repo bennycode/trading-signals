@@ -3,7 +3,13 @@ import {describe, expect, it, vi, beforeEach} from 'vitest';
 import {z} from 'zod';
 import {TradingPair} from '../TradingPair.js';
 import {OrderPosition, OrderSide, OrderType} from '../Broker.js';
-import {AlpacaAssetClass, AlpacaOrderSide, AlpacaOrderStatus, AlpacaOrderType} from './api/schema/OrderSchema.js';
+import {
+  AlpacaAssetClass,
+  AlpacaOrderSide,
+  AlpacaOrderStatus,
+  AlpacaOrderType,
+  type Order,
+} from './api/schema/OrderSchema.js';
 import {PositionSide} from './api/schema/PositionSchema.js';
 import {TradeUpdateEvent} from './api/schema/TradingStreamSchema.js';
 import type {AlpacaAPI} from './api/AlpacaAPI.js';
@@ -21,8 +27,45 @@ const mockMethods = {
   getPositions: vi.fn(),
   getStockBars: vi.fn(),
   getStockBarsLatest: vi.fn(),
+  patchOrder: vi.fn<AlpacaAPI['patchOrder']>(),
   postOrder: vi.fn(),
 };
+
+/**
+ * A complete Alpaca order, so a typed mock of `patchOrder` can return one without each test
+ * restating the two dozen fields it does not care about.
+ */
+function createAlpacaOrder(overrides: Partial<Order> & Pick<Order, 'id'>): Order {
+  return {
+    asset_class: 'us_equity',
+    asset_id: 'asset-1',
+    canceled_at: null,
+    client_order_id: 'client-1',
+    created_at: '2026-10-30T00:00:00Z',
+    expired_at: null,
+    extended_hours: false,
+    failed_at: null,
+    filled_at: null,
+    filled_avg_price: null,
+    filled_qty: '0',
+    legs: null,
+    limit_price: null,
+    notional: null,
+    qty: '10',
+    replaced_at: null,
+    replaced_by: null,
+    replaces: null,
+    side: AlpacaOrderSide.SELL,
+    status: 'accepted',
+    stop_price: null,
+    submitted_at: '2026-10-30T00:00:00Z',
+    symbol: 'SHOP',
+    time_in_force: 'gtc',
+    type: AlpacaOrderType.STOP,
+    updated_at: '2026-10-30T00:00:00Z',
+    ...overrides,
+  };
+}
 
 vi.mock(import('./api/AlpacaAPI.js'), () => ({
   AlpacaAPI: class {
@@ -33,6 +76,7 @@ vi.mock(import('./api/AlpacaAPI.js'), () => ({
     getCryptoBars = mockMethods.getCryptoBars;
     getCryptoBarsLatest = mockMethods.getCryptoBarsLatest;
     getOrders = mockMethods.getOrders;
+    patchOrder = mockMethods.patchOrder;
     getPositions = mockMethods.getPositions;
     getStockBars = mockMethods.getStockBars;
     getStockBarsLatest = mockMethods.getStockBarsLatest;
@@ -279,6 +323,83 @@ describe('AlpacaBroker', {concurrent: false}, () => {
         symbol: 'SHOP',
         time_in_force: 'day',
         type: 'market',
+      });
+    });
+
+    it('places a stock STOP SELL order, resting until cancelled for whole shares', async () => {
+      mockMethods.postOrder.mockResolvedValue({
+        id: 'order-789',
+        limit_price: null,
+        notional: null,
+        qty: '5',
+        side: AlpacaOrderSide.SELL,
+        stop_price: '90',
+        type: AlpacaOrderType.STOP,
+      });
+
+      const pair = new TradingPair('SHOP', 'USD');
+      const order = await exchange.placeStopOrder(pair, {side: OrderSide.SELL, size: '5', stopPrice: '90'});
+
+      expect(order.type).toBe(OrderType.STOP);
+      expect(order.stopPrice).toBe('90');
+      expect(mockMethods.postOrder).toHaveBeenCalledWith({
+        client_order_id: uuidMatcher,
+        qty: '5',
+        side: 'sell',
+        stop_price: '90',
+        symbol: 'SHOP',
+        time_in_force: 'gtc',
+        type: 'stop',
+      });
+    });
+
+    it('sends day validity for a fractional stop, which is all Alpaca accepts', async () => {
+      mockMethods.postOrder.mockResolvedValue({
+        id: 'order-790',
+        limit_price: null,
+        notional: null,
+        qty: '0.5',
+        side: AlpacaOrderSide.SELL,
+        stop_price: '90',
+        type: AlpacaOrderType.STOP,
+      });
+
+      await exchange.placeStopOrder(new TradingPair('SHOP', 'USD'), {
+        side: OrderSide.SELL,
+        size: '0.5',
+        stopPrice: '90',
+      });
+
+      expect(mockMethods.postOrder).toHaveBeenCalledWith(expect.objectContaining({time_in_force: 'day'}));
+    });
+
+    it('replaces an order in one call instead of cancelling and re-placing it', async () => {
+      mockMethods.patchOrder.mockResolvedValue(createAlpacaOrder({id: 'order-replaced', qty: '20', stop_price: '90'}));
+
+      const updated = await exchange.updateOrder(new TradingPair('SHOP', 'USD'), 'order-123', {size: '20'});
+
+      expect(mockMethods.patchOrder).toHaveBeenCalledWith('order-123', {
+        limit_price: undefined,
+        qty: '20',
+        stop_price: undefined,
+      });
+      expect(
+        mockMethods.deleteOrder,
+        'Alpaca amends in place, so the order never leaves the venue'
+      ).not.toHaveBeenCalled();
+      expect(updated.size).toBe('20');
+      expect(updated.id, 'Alpaca answers with a new order ID').toBe('order-replaced');
+    });
+
+    it('passes a new trigger price through to the replacement', async () => {
+      mockMethods.patchOrder.mockResolvedValue(createAlpacaOrder({id: 'order-replaced', qty: '10', stop_price: '95'}));
+
+      await exchange.updateOrder(new TradingPair('SHOP', 'USD'), 'order-123', {stopPrice: '95'});
+
+      expect(mockMethods.patchOrder).toHaveBeenCalledWith('order-123', {
+        limit_price: undefined,
+        qty: undefined,
+        stop_price: '95',
       });
     });
 
