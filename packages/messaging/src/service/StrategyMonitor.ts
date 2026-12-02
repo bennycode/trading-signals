@@ -178,7 +178,7 @@ export class StrategyMonitor {
     exchange: ReturnType<typeof getAccountBrokerClient>,
     intervalMs: number
   ): ActiveSession['stop'] {
-    const context: TriggerContext = {api: getAccountAlpacaAPI(account), broker: exchange};
+    const context: TriggerContext = {api: getAccountAlpacaAPI(account), broker: exchange, now: Date.now};
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
 

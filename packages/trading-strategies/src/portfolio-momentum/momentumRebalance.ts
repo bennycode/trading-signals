@@ -5,8 +5,16 @@ import {type MomentumBar, type MomentumConfig, type Ranked, rankByMomentum, toUn
  * Turns a ranking and a set of holdings into the orders that close the gap between them.
  *
  * Kept free of the broker and of the clock so it can be tested: the caller fetches bars, reads
- * positions and places what comes back. The same arithmetic the backtest runs decides the live
- * orders, which is the only way the two can be expected to agree.
+ * positions and places what comes back.
+ *
+ * It decides the live orders only. `simulateMomentumPortfolio` carries its own copy of this
+ * arithmetic, and the two have drifted: the simulation has no dust filter, no order cap and no
+ * refusal, it sizes buys from equity rather than from settled cash, and it both places and honours
+ * the protective floors that the live path does not place at all. Its figures therefore describe a
+ * strategy slightly better than the one that trades, so they are not the ones to judge this path by.
+ *
+ * `replayIntervalStrategy` measures this path instead, by driving the strategy that calls it through
+ * history. The gap between the two numbers is what the live path currently gives up.
  */
 
 export interface Holding {

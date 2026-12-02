@@ -1,4 +1,5 @@
 import {AlpacaAPI} from '@typedtrader/exchange';
+import type {TriggerVenue} from '../strategy/StrategyTrigger.js';
 import type {MomentumBar, MomentumConfig} from './momentumPortfolio.js';
 
 /**
@@ -25,14 +26,16 @@ export interface MomentumBarsResult {
 }
 
 export async function fetchMomentumBars(
-  api: AlpacaAPI,
+  api: Pick<TriggerVenue, 'getStockBars'>,
   symbols: readonly string[],
-  config: Pick<MomentumConfig, 'formationDays' | 'skipDays'>
+  config: Pick<MomentumConfig, 'formationDays' | 'skipDays'>,
+  /** The moment the history ends at, so a replay reads what was knowable on a past day. */
+  atMillis = Date.now()
 ): Promise<MomentumBarsResult> {
   const needed = config.formationDays + config.skipDays + ATR_WARM_UP;
   /* Calendar days rather than trading days, with room for weekends and holidays. */
-  const start = new Date(Date.now() - needed * 1.6 * 86_400_000).toISOString();
-  const end = new Date().toISOString();
+  const start = new Date(atMillis - needed * 1.6 * 86_400_000).toISOString();
+  const end = new Date(atMillis).toISOString();
   const bySymbol = new Map<string, MomentumBar[]>();
 
   for (let index = 0; index < symbols.length; index += BATCH) {

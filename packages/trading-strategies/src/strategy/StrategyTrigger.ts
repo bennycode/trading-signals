@@ -1,5 +1,4 @@
-import type {AlpacaAPI} from '@typedtrader/exchange';
-import type {TradingSessionBroker} from '../trader/index.js';
+import type {Account, AlpacaAPI, MarketOrderOptions, Position, TradingPair} from '@typedtrader/exchange';
 
 /**
  * How the runtime wakes a strategy.
@@ -11,6 +10,28 @@ import type {TradingSessionBroker} from '../trader/index.js';
 export type StrategyTrigger = {kind: 'candle'} | {kind: 'interval'; intervalMs: number};
 
 /**
+ * The venue reads an interval strategy makes beyond what the broker interface covers: bars across a
+ * universe, positions, account equity.
+ *
+ * Narrowed to those three rather than typed as the whole `AlpacaAPI`, so it states what a strategy
+ * depends on and so a backtest can answer them from history instead of implementing a venue.
+ */
+export interface TriggerVenue extends Pick<AlpacaAPI, 'getStockBars'> {
+  getAccount(): Promise<Pick<Account, 'cash' | 'equity'>>;
+  getPositions(): Promise<Pick<Position, 'avg_entry_price' | 'current_price' | 'qty' | 'symbol'>[]>;
+}
+
+/**
+ * The order-placing calls an interval strategy makes. Narrowed from `TradingSessionBroker` for the
+ * same reason as {@link TriggerVenue}; no caller reads either result back, so widen them when one
+ * needs to.
+ */
+export interface TriggerBroker {
+  cancelOpenOrders(pair: TradingPair): Promise<unknown>;
+  placeMarketOrder(pair: TradingPair, options: Omit<MarketOrderOptions, 'type'>): Promise<unknown>;
+}
+
+/**
  * What an interval-driven strategy is handed on each wake-up. User-facing text goes through the
  * strategy's own `onMessage`, as a candle-driven strategy's does.
  */
@@ -19,6 +40,11 @@ export interface TriggerContext {
    * Venue endpoints the broker interface does not cover, present when the account is an Alpaca one.
    * Built by the runtime, as a report's is, so a strategy never holds the account's credentials.
    */
-  api: AlpacaAPI | undefined;
-  broker: TradingSessionBroker;
+  api: TriggerVenue | undefined;
+  broker: TriggerBroker;
+  /**
+   * Reads the clock. Injected rather than taken from `Date.now()` so a replay can drive the same
+   * decision through a past month, which is what lets a backtest measure the code that trades.
+   */
+  now: () => number;
 }

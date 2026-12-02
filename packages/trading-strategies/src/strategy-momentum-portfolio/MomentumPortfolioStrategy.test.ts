@@ -1,5 +1,4 @@
 import {describe, expect, it, vi} from 'vitest';
-import type {AlpacaAPI} from '@typedtrader/exchange';
 import type {MomentumBar} from '../portfolio-momentum/momentumPortfolio.js';
 import type {TriggerContext} from '../strategy/StrategyTrigger.js';
 import type {fetchMomentumBars} from '../portfolio-momentum/fetchMomentumBars.js';
@@ -33,13 +32,14 @@ function risingUniverse(symbols: readonly string[], barCount: number) {
 }
 
 function context(overrides: Partial<TriggerContext> = {}): TriggerContext {
-  const api = {
-    getAccount: vi.fn(() => Promise.resolve({cash: '100000', equity: '100000'})),
-    getPositions: vi.fn(() => Promise.resolve([])),
-  };
   return {
-    api: api as unknown as AlpacaAPI,
-    broker: {cancelOpenOrders: vi.fn(), placeMarketOrder: vi.fn()} as unknown as TriggerContext['broker'],
+    api: {
+      getAccount: () => Promise.resolve({cash: '100000', equity: '100000'}),
+      getPositions: () => Promise.resolve([]),
+      getStockBars: () => Promise.resolve({bars: {}, next_page_token: null}),
+    },
+    broker: {cancelOpenOrders: vi.fn(), placeMarketOrder: vi.fn()},
+    now: Date.now,
     ...overrides,
   };
 }
@@ -103,6 +103,34 @@ describe('MomentumPortfolioStrategy', () => {
     expect(
       strategy.state?.['lastWindow'],
       'a month only counts as traded once orders went out, so a dry run must not consume it'
+    ).toBeNull();
+  });
+
+  it('leaves the month open when the sells went out but the buys had to wait for the cash', async () => {
+    const symbols = Array.from({length: 25}, (_, index) => `SYM${index}`);
+    fetchBars.mockResolvedValue(risingUniverse(symbols, 400));
+
+    const strategy = new MomentumPortfolioStrategy(MomentumPortfolioSchema.parse({dryRun: false}));
+    const messages: string[] = [];
+    strategy.onMessage = text => messages.push(text);
+    const ctx = context({
+      api: {
+        /* Equity is in the account, but none of it has settled yet. */
+        getAccount: () => Promise.resolve({cash: '0', equity: '100000'}),
+        getPositions: () =>
+          Promise.resolve([{avg_entry_price: '100', current_price: '100', qty: '10', symbol: 'SYM24'}]),
+        getStockBars: () => Promise.resolve({bars: {}, next_page_token: null}),
+      },
+    });
+
+    await strategy.onTrigger(ctx);
+
+    const report = messages.join('\n');
+    expect(ctx.broker.placeMarketOrder, 'the name that left the ranking is sold on this tick').toHaveBeenCalledTimes(1);
+    expect(report, 'a portfolio of crumbs is worse than waiting a tick').toContain('No buys');
+    expect(
+      strategy.state?.['lastWindow'],
+      'a half-rebalanced portfolio must not be held for a month because the window was marked traded'
     ).toBeNull();
   });
 });

@@ -77,6 +77,11 @@ export {
   type RebalanceOrder,
   type RebalancePlan,
 } from './portfolio-momentum/momentumRebalance.js';
+export {
+  replayIntervalStrategy,
+  type ReplayOptions,
+  type ReplayResult,
+} from './portfolio-momentum/replayIntervalStrategy.js';
 export {SP500_TICKERS, SP500_TIMEZONE} from './util/sp500Tickers.js';
 export {
   MomentumPortfolioSchema,

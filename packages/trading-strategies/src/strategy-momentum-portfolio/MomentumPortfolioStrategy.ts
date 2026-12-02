@@ -70,19 +70,20 @@ export class MomentumPortfolioStrategy extends Strategy {
   }
 
   override async onTrigger(context: TriggerContext): Promise<void> {
-    const {api, broker} = context;
+    const {api, broker, now} = context;
     if (!api) {
       this.onMessage?.('This portfolio needs an Alpaca account: its ranking is read from Alpaca bars.');
       return;
     }
 
-    const window = windowKey(Date.now());
+    const atMillis = now();
+    const window = windowKey(atMillis);
     if (this.#lastWindow() === window) {
       return;
     }
 
     const config = {...DEFAULT_MOMENTUM_CONFIG, topN: this.#settings.topN};
-    const {bySymbol, days} = await fetchMomentumBars(api, SP500_TICKERS, config);
+    const {bySymbol, days} = await fetchMomentumBars(api, SP500_TICKERS, config, atMillis);
     const target = rankLatest(bySymbol, days, config);
     const prices = new Map(
       [...bySymbol.entries()]
@@ -133,15 +134,25 @@ export class MomentumPortfolioStrategy extends Strategy {
     }
 
     const placed = await this.#place(broker, api, plan, prices);
+    const complete = placed.count === plan.orders.length;
 
     /*
-     * Recorded only once the orders are out. A crash before this leaves the window untraded, so the
-     * next tick plans again from whatever actually filled rather than assuming the month is done.
+     * The window counts as traded only once every order of the plan is out. Anything short of that
+     * (a rejection, or buys deferred until the sells settle) leaves it open, so the next tick plans
+     * again from whatever actually filled instead of holding a half-rebalanced portfolio for a month.
      */
-    this.setState({lastWindow: window});
+    if (complete) {
+      this.setState({lastWindow: window});
+    }
 
     this.onMessage?.(
-      [...header, ...placed.lines, '', `${placed.count} of ${plan.orders.length} order(s) placed.`].join('\n')
+      [
+        ...header,
+        ...placed.lines,
+        '',
+        `${placed.count} of ${plan.orders.length} order(s) placed.`,
+        ...(complete ? [] : ['The rest is replanned on the next tick, from what has filled by then.']),
+      ].join('\n')
     );
   }
 
