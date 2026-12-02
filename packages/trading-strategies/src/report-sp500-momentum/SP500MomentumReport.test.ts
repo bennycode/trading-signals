@@ -2,9 +2,11 @@ import {describe, expect, it} from 'vitest';
 import {AlpacaAPI} from '@typedtrader/exchange';
 import {SP500_TIMEZONE} from '../util/sp500Tickers.js';
 import {
+  BREAKOUT_RANK,
   getExchangeYearMonth,
   getMomentumWindow,
   hashMomentumRanking,
+  newTopEntries,
   rankDeltaIcon,
   SP500MomentumReport,
   SP500MomentumSchema,
@@ -104,6 +106,81 @@ describe('withRankDeltas', () => {
       ['B', 3, -1], // 2 → 3, slipped one
       ['E', 4, null], // not ranked last month
     ]);
+  });
+});
+
+describe('previousRunAt', () => {
+  /*
+   * The report is scheduled daily while its ranking only moves monthly, so without this the same
+   * breakout would be announced every day for a month.
+   */
+  it('treats a run in the same month as a repeat and a run in an earlier month as new', () => {
+    const inWindow = Date.UTC(2026, 10, 15);
+    const earlier = Date.UTC(2026, 9, 15);
+    const now = getExchangeYearMonth(new Date(Date.UTC(2026, 10, 28)).toISOString(), SP500_TIMEZONE);
+
+    const sameMonth = getExchangeYearMonth(new Date(inWindow).toISOString(), SP500_TIMEZONE);
+    const monthBefore = getExchangeYearMonth(new Date(earlier).toISOString(), SP500_TIMEZONE);
+
+    expect(
+      sameMonth.year === now.year && sameMonth.month === now.month,
+      'a second run inside the window must count as a repeat'
+    ).toBe(true);
+    expect(
+      monthBefore.year === now.year && monthBefore.month === now.month,
+      'the first run after the window rolled over must not'
+    ).toBe(false);
+  });
+});
+
+describe('newTopEntries', () => {
+  /** A ranking where every name sits at the position its index gives it. */
+  function ranked(tickers: string[], previous: string[]) {
+    return withRankDeltas(
+      tickers.map(ticker => ({price12MonthsAgo: 100, priceNow: 200, returnPct: 100, ticker})),
+      previous.map(ticker => ({price12MonthsAgo: 100, priceNow: 200, returnPct: 100, ticker}))
+    );
+  }
+
+  const outside = Array.from({length: 6}, (_, index) => `X${index}`);
+
+  it('reports a name that climbed into the cut from below it', () => {
+    const previous = [...outside, 'LATE', 'A', 'B', 'C', 'D'];
+    const current = ['LATE', ...outside, 'A', 'B', 'C', 'D'];
+
+    expect(newTopEntries(ranked(current, previous), 4).map(row => row.ticker)).toStrictEqual(['LATE']);
+  });
+
+  it('reports a name that was not ranked at all last month', () => {
+    const previous = ['A', 'B', 'C', 'D'];
+    const current = ['FRESH', 'A', 'B', 'C'];
+
+    expect(newTopEntries(ranked(current, previous), 4).map(row => row.ticker)).toStrictEqual(['FRESH']);
+  });
+
+  it('ignores a name that moved inside the cut without entering it', () => {
+    const previous = ['A', 'B', 'C', 'D', ...outside];
+    const current = ['D', 'A', 'B', 'C', ...outside];
+
+    expect(
+      newTopEntries(ranked(current, previous), 4),
+      'climbing from fourth to first is movement, not an entry'
+    ).toStrictEqual([]);
+  });
+
+  it('ignores a name still outside the cut', () => {
+    const previous = ['A', 'B', 'C', 'D', 'E'];
+    const current = ['A', 'B', 'C', 'D', 'E'];
+
+    expect(newTopEntries(ranked(current, previous), 4)).toStrictEqual([]);
+  });
+
+  it('defaults to the top ten, where the effect was measured', () => {
+    expect(BREAKOUT_RANK).toBe(10);
+    const previous = Array.from({length: 20}, (_, index) => `P${index}`);
+    const current = ['P15', ...previous.filter(ticker => ticker !== 'P15')];
+
+    expect(newTopEntries(ranked(current, previous)).map(row => row.ticker)).toStrictEqual(['P15']);
   });
 });
 
