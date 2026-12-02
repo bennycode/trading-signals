@@ -32,7 +32,7 @@ const {values} = parseArgs({
     data: {short: 'd', type: 'string'},
     from: {type: 'string'},
     live: {default: false, type: 'boolean'},
-    multiple: {default: '0', type: 'string'},
+    multiple: {type: 'string'},
     top: {default: `${DEFAULT_MOMENTUM_CONFIG.topN}`, type: 'string'},
     years: {default: '6', type: 'string'},
   },
@@ -125,11 +125,15 @@ const fromIndex = Math.max(
   values.from === undefined ? warmUp : days.findIndex(day => day >= (values.from ?? ''))
 );
 const startCash = Number(values.cash);
-const atrMultiple = Number(values.multiple);
 
-const strategy = new MomentumPortfolioStrategy(
-  MomentumPortfolioSchema.parse({atrMultiple, dryRun: false, topN: Number(values.top)})
-);
+/* Left to the schema unless asked, so the run reports the exit the bot would actually place. */
+const settings = MomentumPortfolioSchema.parse({
+  dryRun: false,
+  topN: Number(values.top),
+  ...(values.multiple === undefined ? {} : {atrMultiple: Number(values.multiple)}),
+});
+const atrMultiple = settings.atrMultiple;
+const strategy = new MomentumPortfolioStrategy(settings);
 const replay = await replayIntervalStrategy({bySymbol, days, fromIndex, startCash, strategy});
 
 const held = simulateBuyAndHold(benchmarkBars, days, fromIndex, config.costPerSide);

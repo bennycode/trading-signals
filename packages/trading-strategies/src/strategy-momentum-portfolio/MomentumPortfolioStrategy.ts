@@ -22,11 +22,12 @@ export const MomentumPortfolioSchema = z
      * Re-armed at each rebalance from the price then, which steps it up as a position runs without
      * ratcheting it on every tick the way a daily trail does.
      *
-     * Off by default, because it is expensive protection: replayed over 2022-03 to 2026-12, a 2x
-     * floor took the fall from 37.8% to 24.0% and the return from 170.1% to 93.7%, stopping out most
-     * of the positions it protected. Measure a change to it with `runMomentumReplay` first.
+     * Replayed over 2022-03 to 2026-12, `2` took the fall from 37.8% to 24.0% and the return from
+     * 170.1% to 93.7%: the index's own risk, at more than the index's return. That is the trade this
+     * default is choosing, and it is an expensive one, so measure a change to it with
+     * `runMomentumReplay` rather than reasoning about it.
      */
-    atrMultiple: z.number().nonnegative().default(0),
+    atrMultiple: z.number().nonnegative().default(2),
     /**
      * Reports the orders it would place and places nothing. On by default, because the first
      * rebalance sells everything the account holds that is not in the ranking, and that is not a
