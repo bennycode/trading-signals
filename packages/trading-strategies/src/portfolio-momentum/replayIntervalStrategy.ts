@@ -42,6 +42,36 @@ export interface ReplayOptions {
   strategy: Strategy;
 }
 
+/**
+ * Answers a bars request out of a history already in memory, honouring the window the caller asked
+ * for. Serving everything regardless of `end` would let a decision read the bars it is about to
+ * trade on, which is the one thing a replay must not allow.
+ */
+export function barsFromHistory(bySymbol: Map<string, MomentumBar[]>): TriggerVenue['getStockBars'] {
+  return async params => {
+    const bars: Record<string, Bar[]> = {};
+    for (const symbol of params.symbols.split(',')) {
+      const series = bySymbol.get(symbol);
+      if (!series) {
+        continue;
+      }
+      bars[symbol] = series
+        .filter(bar => bar.day <= params.end.slice(0, 10) && bar.day >= params.start.slice(0, 10))
+        .map(bar => ({
+          c: bar.close,
+          h: bar.high,
+          l: bar.low,
+          n: 0,
+          o: bar.open,
+          t: `${bar.day}T00:00:00Z`,
+          v: 0,
+          vw: bar.close,
+        }));
+    }
+    return {bars, next_page_token: null};
+  };
+}
+
 export async function replayIntervalStrategy(options: ReplayOptions): Promise<ReplayResult> {
   const {bySymbol, costPerSide = 0.0005, days, fromIndex, startCash = 100_000, strategy} = options;
 
@@ -130,33 +160,7 @@ export async function replayIntervalStrategy(options: ReplayOptions): Promise<Re
           qty: String(size),
           symbol,
         })),
-      getStockBars: async params => {
-        const wanted = params.symbols.split(',');
-        const bars: Record<string, Bar[]> = {};
-        for (const symbol of wanted) {
-          const series = bySymbol.get(symbol);
-          if (!series) {
-            continue;
-          }
-          /*
-           * Cut at the request's own `end`, which the strategy derives from the injected clock. A
-           * replay that served everything would let a decision see the bars it is about to trade on.
-           */
-          bars[symbol] = series
-            .filter(bar => bar.day <= params.end.slice(0, 10) && bar.day >= params.start.slice(0, 10))
-            .map(bar => ({
-              c: bar.close,
-              h: bar.high,
-              l: bar.low,
-              n: 0,
-              o: bar.open,
-              t: `${bar.day}T00:00:00Z`,
-              v: 0,
-              vw: bar.close,
-            }));
-        }
-        return {bars, next_page_token: null};
-      },
+      getStockBars: barsFromHistory(bySymbol),
     };
 
     /*
