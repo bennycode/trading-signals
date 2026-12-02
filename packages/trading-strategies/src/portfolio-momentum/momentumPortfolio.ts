@@ -276,6 +276,10 @@ export function simulateMomentumPortfolio(
 ): MomentumResult {
   const warmUp = config.formationDays + config.skipDays;
   const rebalances = new Set(rebalanceIndices(universe.days, Math.max(warmUp, fromIndex), config.cadence));
+  if (rebalances.size === 0) {
+    /* A calendar too short for the formation window has no decision to make, which is not a loss. */
+    return {curve: [], drawdown: 0, rebalances: 0, stoppedPct: 0, wealth: 1};
+  }
   const firstIndex = Math.min(...rebalances);
   const curve: number[] = [];
   /** Open positions by symbol, which survive a rebalance that did not touch them. */

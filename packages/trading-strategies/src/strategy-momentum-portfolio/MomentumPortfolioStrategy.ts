@@ -19,8 +19,12 @@ export const MomentumPortfolioSchema = z
   .object({
     /**
      * How many average ranges below the price a holding's protective floor rests, or `0` for none.
-     * Re-armed at each rebalance from the price then, which steps it up as a position runs without
-     * ratcheting it on every tick the way a daily trail does.
+     *
+     * A floor is re-armed only when the rebalance trades that name, because replacing a resting stop
+     * is what cancelling its pair's orders does. A holding whose drift stayed under
+     * {@link MIN_TRADE_FRACTION} keeps the floor it was given, so the step up a rebalance would have
+     * earned it does not happen. `simulateMomentumPortfolio` re-arms every holding and so reports a
+     * slightly different strategy; `replayIntervalStrategy` reproduces what is described here.
      *
      * Replayed over 2022-03 to 2026-12, `2` took the fall from 37.8% to 24.0% and the return from
      * 170.1% to 93.7%: the index's own risk, at more than the index's return. That is the trade this
@@ -224,6 +228,10 @@ export class MomentumPortfolioStrategy extends Strategy {
    * Idempotent on purpose, because it runs on every tick of a traded month: a holding whose stop is
    * already working is left alone, and one whose stop was hit is not given another, since the
    * position it protected is gone.
+   *
+   * "Already working" is judged by the symbol alone, not by the price the stop rests at, so a stop
+   * left over from an earlier month is not moved to this month's floor. See {@link
+   * MomentumPortfolioSchema}'s `atrMultiple` for what that costs.
    */
   async #armFloors(api: NonNullable<TriggerContext['api']>, broker: TriggerContext['broker']): Promise<void> {
     const floors = this.#floors();

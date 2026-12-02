@@ -358,3 +358,15 @@ describe('simulateBuyAndHold', () => {
     expect(result.wealth).toBeCloseTo(2, 10);
   });
 });
+
+describe('simulateMomentumPortfolio', () => {
+  it('reports no trades rather than an empty curve when the calendar is too short to rank on', () => {
+    const days = ['2024-01-01', '2024-01-02'];
+    const bySymbol = new Map([['AAPL', days.map(day => ({close: 100, day, high: 102, low: 98, open: 100}))]]);
+
+    const result = simulateMomentumPortfolio(toUniverse(bySymbol, days), DEFAULT_MOMENTUM_CONFIG);
+
+    expect(result.wealth, 'a window with no decision in it neither made nor lost anything').toBe(1);
+    expect(result.rebalances, 'and it rebalanced nothing').toBe(0);
+  });
+});
