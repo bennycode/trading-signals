@@ -78,3 +78,9 @@ export {
   type RebalancePlan,
 } from './portfolio-momentum/momentumRebalance.js';
 export {SP500_TICKERS, SP500_TIMEZONE} from './util/sp500Tickers.js';
+export {
+  MomentumPortfolioSchema,
+  MomentumPortfolioStrategy,
+  windowKey,
+  type MomentumPortfolioConfig,
+} from './strategy-momentum-portfolio/MomentumPortfolioStrategy.js';

@@ -1,0 +1,215 @@
+import Big from 'big.js';
+import {z} from 'zod';
+import {OrderSide, TradingPair, type OneMinuteBatchedCandle} from '@typedtrader/exchange';
+import {fetchMomentumBars} from '../portfolio-momentum/fetchMomentumBars.js';
+import {DEFAULT_MOMENTUM_CONFIG} from '../portfolio-momentum/momentumPortfolio.js';
+import {planRebalance, rankLatest, type Holding, type RebalancePlan} from '../portfolio-momentum/momentumRebalance.js';
+import {MarketType} from '../strategy/MarketType.js';
+import {Strategy} from '../strategy/Strategy.js';
+import type {StrategyTrigger, TriggerContext} from '../strategy/StrategyTrigger.js';
+import type {OrderAdvice} from '../trader/index.js';
+import {SP500_TICKERS} from '../util/sp500Tickers.js';
+
+/** Least fraction of the target the settled cash must cover before any buy is sent. */
+const MIN_BUY_SCALE = 0.9;
+
+const ONE_HOUR_IN_MS = 60 * 60 * 1000;
+
+export const MomentumPortfolioSchema = z
+  .object({
+    /**
+     * Reports the orders it would place and places nothing. On by default, because the first
+     * rebalance sells everything the account holds that is not in the ranking, and that is not a
+     * thing to find out afterwards. Turn it off with `/strategyConfig` once the plan looks right.
+     */
+    dryRun: z.boolean().default(true),
+    /**
+     * How often the clock asks whether the formation window has rolled over. Hourly rather than
+     * monthly: a tick that finds the window already traded does nothing, so a month missed while
+     * the process was down is picked up by the next tick instead of being skipped entirely.
+     */
+    intervalMs: z.number().int().positive().default(ONE_HOUR_IN_MS),
+    /** Largest number of orders one rebalance may place before it refuses and reports instead. */
+    maxOrders: z.number().int().positive().default(60),
+    /**
+     * Names to hold. The measured edge sits near the head of the ranking and has faded by about
+     * rank thirty, where the portfolio tracks the index instead.
+     */
+    topN: z.number().int().positive().default(20),
+  })
+  .strict();
+
+export type MomentumPortfolioConfig = z.input<typeof MomentumPortfolioSchema>;
+type Settings = z.output<typeof MomentumPortfolioSchema>;
+
+/** The formation window a moment belongs to, which is what the strategy's state records. */
+export function windowKey(atMillis: number): string {
+  return new Date(atMillis).toISOString().slice(0, 7);
+}
+
+/**
+ * Holds the S&P 500's strongest names by 12-1 momentum, equal weighted, rebalanced monthly.
+ *
+ * Interval-driven rather than candle-driven: the decision is about a whole universe at once, so
+ * there is no single pair whose candles could carry it.
+ */
+export class MomentumPortfolioStrategy extends Strategy {
+  static override NAME = '@typedtrader/strategy-momentum-portfolio';
+  static override marketTypes: readonly MarketType[] = [MarketType.BULLISH];
+  static schema = MomentumPortfolioSchema;
+
+  readonly #settings: Settings;
+
+  constructor(config: Settings) {
+    super({config, state: {lastWindow: null}});
+    this.#settings = config;
+  }
+
+  override get trigger(): StrategyTrigger {
+    return {intervalMs: this.#settings.intervalMs, kind: 'interval'};
+  }
+
+  override async onTrigger(context: TriggerContext): Promise<void> {
+    const {api, broker} = context;
+    if (!api) {
+      this.onMessage?.('This portfolio needs an Alpaca account: its ranking is read from Alpaca bars.');
+      return;
+    }
+
+    const window = windowKey(Date.now());
+    if (this.#lastWindow() === window) {
+      return;
+    }
+
+    const config = {...DEFAULT_MOMENTUM_CONFIG, topN: this.#settings.topN};
+    const {bySymbol, days} = await fetchMomentumBars(api, SP500_TICKERS, config);
+    const target = rankLatest(bySymbol, days, config);
+    const prices = new Map(
+      [...bySymbol.entries()]
+        .map(([symbol, series]) => [symbol, series.at(-1)?.close] as const)
+        .filter((entry): entry is readonly [string, number] => entry[1] !== undefined)
+        .map(([symbol, close]) => [symbol, new Big(close)])
+    );
+
+    const positions = await api.getPositions();
+    const holdings: Holding[] = positions.map(position => ({
+      price: new Big(position.current_price ?? position.avg_entry_price),
+      size: new Big(position.qty).abs(),
+      symbol: position.symbol,
+    }));
+    const equity = new Big((await api.getAccount()).equity);
+    const plan = planRebalance({config, equity, holdings, prices, target});
+
+    if (plan.refusal) {
+      this.onMessage?.(`Momentum rebalance refused: ${plan.refusal}`);
+      return;
+    }
+    if (plan.orders.length > this.#settings.maxOrders) {
+      this.onMessage?.(
+        `Momentum rebalance refused: ${plan.orders.length} orders exceeds the cap of ${this.#settings.maxOrders}.`
+      );
+      return;
+    }
+
+    const header = [
+      `**Momentum rebalance ${window}**${this.#settings.dryRun ? ' (dry run, nothing placed)' : ''}`,
+      '',
+      `Equity ${equity.toFixed(2)}, ${plan.target.length} names, ${plan.perName.toFixed(2)} each.`,
+    ];
+
+    if (this.#settings.dryRun) {
+      this.onMessage?.(
+        [
+          ...header,
+          ...plan.orders.map(
+            order =>
+              `${order.kind === 'sell' ? 'SELL' : 'BUY '} ${order.symbol} ${order.size.round(4, Big.roundDown).toFixed()} (${order.reason})`
+          ),
+          '',
+          'Turn `dryRun` off with /strategyConfig to place these.',
+        ].join('\n')
+      );
+      return;
+    }
+
+    const placed = await this.#place(broker, api, plan, prices);
+
+    /*
+     * Recorded only once the orders are out. A crash before this leaves the window untraded, so the
+     * next tick plans again from whatever actually filled rather than assuming the month is done.
+     */
+    this.setState({lastWindow: window});
+
+    this.onMessage?.(
+      [...header, ...placed.lines, '', `${placed.count} of ${plan.orders.length} order(s) placed.`].join('\n')
+    );
+  }
+
+  /* Interval-driven: the runtime never feeds this strategy candles. */
+  protected override async processCandle(_candle: OneMinuteBatchedCandle): Promise<OrderAdvice | void> {
+    throw new Error(`"${MomentumPortfolioStrategy.NAME}" runs on a clock and does not process candles.`);
+  }
+
+  #lastWindow(): string | undefined {
+    const value = this.state?.['lastWindow'];
+    return typeof value === 'string' ? value : undefined;
+  }
+
+  /** Sells first, then buys sized from the cash those sells actually realised. */
+  async #place(
+    broker: TriggerContext['broker'],
+    api: NonNullable<TriggerContext['api']>,
+    plan: RebalancePlan,
+    prices: Map<string, Big>
+  ): Promise<{count: number; lines: string[]}> {
+    const lines: string[] = [];
+    let count = 0;
+
+    const send = async (symbol: string, side: OrderSide, size: Big) => {
+      const pair = new TradingPair(symbol, 'USD');
+      const quantity = size.round(4, Big.roundDown).toFixed();
+      try {
+        /* Cancel first: a resting protective order holds the shares a sell needs. */
+        await broker.cancelOpenOrders(pair);
+        await broker.placeMarketOrder(pair, {side, size: quantity, sizeInCounter: false});
+        count++;
+        lines.push(`${side === OrderSide.SELL ? 'SELL' : 'BUY '} ${symbol} ${quantity}`);
+      } catch (error) {
+        lines.push(`FAILED ${symbol}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    };
+
+    for (const order of plan.orders.filter(entry => entry.kind === 'sell')) {
+      await send(order.symbol, OrderSide.SELL, order.size);
+    }
+
+    const buys = plan.orders.filter(order => order.kind === 'buy');
+    if (buys.length === 0) {
+      return {count, lines};
+    }
+
+    /*
+     * Buys are sized from settled cash, never from equity: equity counts positions just sold, and
+     * spending it would have the broker fund the difference on margin.
+     */
+    const cash = new Big((await api.getAccount()).cash);
+    const wanted = buys.reduce((sum, order) => {
+      const price = prices.get(order.symbol);
+      return price === undefined ? sum : sum.plus(order.size.times(price));
+    }, new Big(0));
+    const scale = wanted.lte(0) || cash.gte(wanted) ? new Big(1) : cash.div(wanted);
+
+    if (scale.lt(MIN_BUY_SCALE)) {
+      /* Scaling to a fraction would build a portfolio of crumbs; the next tick sizes from real cash. */
+      lines.push(
+        `No buys: cash ${cash.toFixed(2)} covers ${scale.times(100).toFixed(1)}% of the target. Sells are working.`
+      );
+      return {count, lines};
+    }
+
+    for (const order of buys) {
+      await send(order.symbol, OrderSide.BUY, order.size.times(scale));
+    }
+    return {count, lines};
+  }
+}

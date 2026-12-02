@@ -13,8 +13,6 @@ import {
   strategyAdd,
   strategyConfig,
   strategyCopy,
-  momentumList,
-  setMomentumEnabled,
   strategyList,
   strategyRemove,
   strategyState,
@@ -30,7 +28,6 @@ import type {MessagingPlatform} from './platform/index.js';
 import {TelegramPlatform} from './platform/TelegramPlatform.js';
 import {
   PlatformDispatcher,
-  MomentumScheduler,
   ReportScheduler,
   StrategyMonitor,
   WatchMonitor,
@@ -40,7 +37,6 @@ import {
 interface Monitors {
   watchMonitor: WatchMonitor;
   strategyMonitor: StrategyMonitor;
-  momentumScheduler: MomentumScheduler;
   reportScheduler: ReportScheduler;
 }
 
@@ -151,18 +147,6 @@ function registerCommands(platform: MessagingPlatform, monitors: Monitors): void
     }
   });
 
-  platform.registerCommand('momentumList', async ctx => {
-    await ctx.reply(momentumList(ctx.senderId));
-  });
-
-  platform.registerCommand('momentumEnable', async ctx => {
-    await ctx.reply(setMomentumEnabled(ctx.content, ctx.senderId, true));
-  });
-
-  platform.registerCommand('momentumDisable', async ctx => {
-    await ctx.reply(setMomentumEnabled(ctx.content, ctx.senderId, false));
-  });
-
   platform.registerCommand('strategyList', async ctx => {
     await ctx.reply(await strategyList(ctx.senderId));
   });
@@ -261,7 +245,6 @@ export async function startServer() {
 
   const dispatcher = new PlatformDispatcher(platforms);
   const monitors: Monitors = {
-    momentumScheduler: new MomentumScheduler(dispatcher),
     reportScheduler: new ReportScheduler(dispatcher),
     strategyMonitor: new StrategyMonitor(dispatcher),
     watchMonitor: new WatchMonitor(dispatcher),
@@ -300,15 +283,12 @@ export async function startServer() {
     logger.error({err: error}, 'Error starting report scheduler');
   });
 
-  monitors.momentumScheduler.start();
-
   // Graceful shutdown
   const shutdown = async () => {
     try {
       monitors.watchMonitor.stop();
       await monitors.strategyMonitor.stop();
       monitors.reportScheduler.stop();
-      monitors.momentumScheduler.stop();
 
       for (const platform of platforms.values()) {
         await platform.stop();

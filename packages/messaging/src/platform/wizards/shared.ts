@@ -24,7 +24,6 @@ export const ACCOUNT_ADD_WIZARD_ID = 'accountAdd';
 export const ACCOUNT_EDIT_WIZARD_ID = 'accountEdit';
 export const WATCH_ADD_WIZARD_ID = 'watchAdd';
 export const STRATEGY_ADD_WIZARD_ID = 'strategyAdd';
-export const MOMENTUM_ADD_WIZARD_ID = 'momentumAdd';
 
 /**
  * Waits for a text message. If the user sends a `/command` instead of the
