@@ -35,13 +35,18 @@ A kill switch is one-way. When one fires the engine keeps re-placing the exit un
 
 Stop-loss and take-profit are independent, so configure both, either or neither. Setting none of the thresholds runs the strategy unprotected.
 
-Each switch can be told where it fires in three equivalent units, of which exactly one may be set — they are one exit said in different ways, and a config that sets two is rejected.
+Each switch can be told where it fires in equivalent units, of which exactly one may be set — they are one exit said in different ways, and a config that sets two is rejected.
 
 | Setting | Where it fires |
 | --- | --- |
 | `stopLossPct` / `takeProfitPct` | Percent away from the average entry price. `"5"` on an entry at $100 → $95 (or $105). |
 | `stopLossNominal` / `takeProfitNominal` | Counter currency away from it, spread over the position. `"10"` on 10 shares at $100 → $99. |
 | `stopLossPrice` / `takeProfitPrice` | The price itself, wherever the position was entered. `"95"` → $95. |
+| `stopLossAtr` | Average ranges away from it, scaled by `stopLossAtrMultiple` (2 by default). `"4"` on an entry at $100 → $92. |
+
+`stopLossAtr` is the instrument's average true range as a price, not a multiple — the multiple is its own setting, so the two read the same way as `trailAtr` and `trailAtrMultiple` on [strategy-trailing-stop](../strategy-trailing-stop). Supplying the range rather than computing it keeps the floor still: a range re-read later would creep the floor up into a position it was already protecting. `exchange-cli trail <ticker> --dry-run` reports the current reading to seed it.
+
+The floor never moves once set, which is the point of choosing it over a trail. A trail ratchets up and so eventually sells every position it protects, including the winners that pay for the losers.
 
 The order each exit goes out as is configured per direction, and both default to a limit:
 

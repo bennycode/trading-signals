@@ -91,4 +91,75 @@ describe('Protected', () => {
 
     expect(result.trades, 'nothing fills above a market that has gapped below it').toHaveLength(0);
   });
+
+  describe('stopLossAtr', () => {
+    it('places the floor a multiple of the average range below the entry', async () => {
+      const result = await backtest(
+        new Protected({stopLossAtr: '4', stopLossAtrMultiple: '2'}),
+        candlesAt(['100', '100', '92', '92', '92']),
+        holdingFromTheStart
+      );
+
+      expect(limitPriceOf(result.trades[0]?.advice), 'two ranges of 4 below an entry of 100').toBe('92');
+    });
+
+    it('scales the distance to the instrument, which a percentage cannot', async () => {
+      /* Market exits, because what is under test is whether the threshold tripped, not how it filled. */
+      const quiet = await backtest(
+        new Protected({stopLossAtr: '1', stopLossAtrMultiple: '2', stopLossOrder: 'market'}),
+        candlesAt(['100', '100', '97', '97']),
+        holdingFromTheStart
+      );
+      const wild = await backtest(
+        new Protected({stopLossAtr: '8', stopLossAtrMultiple: '2', stopLossOrder: 'market'}),
+        candlesAt(['100', '100', '97', '97']),
+        holdingFromTheStart
+      );
+
+      expect(quiet.trades, 'a 3% fall clears a floor two ranges below a quiet instrument').toHaveLength(1);
+      expect(wild.trades, 'the same fall is ordinary noise on a volatile one').toHaveLength(0);
+    });
+
+    /*
+     * The whole point of a floor over a trail: the position runs up and gives the gain back, and the
+     * floor is still where it was put rather than having followed the peak into a sale.
+     */
+    it('does not follow the price up', async () => {
+      const heldThroughTheGiveBack = await backtest(
+        new Protected({stopLossAtr: '4', stopLossAtrMultiple: '2'}),
+        candlesAt(['100', '150', '200', '150', '120', '95']),
+        holdingFromTheStart
+      );
+
+      expect(
+        heldThroughTheGiveBack.trades,
+        'a trail anchored on the 200 peak would have sold on the way back down'
+      ).toHaveLength(0);
+
+      const soldAtTheFloor = await backtest(
+        new Protected({stopLossAtr: '4', stopLossAtrMultiple: '2'}),
+        candlesAt(['100', '150', '200', '150', '120', '95', '92', '92']),
+        holdingFromTheStart
+      );
+
+      expect(
+        soldAtTheFloor.trades.map(trade => limitPriceOf(trade.advice)),
+        'the floor is still two ranges below the entry, not below the peak'
+      ).toStrictEqual(['92']);
+    });
+
+    it('stays inert when only the multiple is set, since that names no distance', async () => {
+      const result = await backtest(
+        new Protected({stopLossAtrMultiple: '2'}),
+        candlesAt(['100', '50', '20']),
+        holdingFromTheStart
+      );
+
+      expect(result.trades, 'a multiple with no range behind it is not an exit').toHaveLength(0);
+    });
+
+    it('refuses a config that says the same floor twice', () => {
+      expect(() => new Protected({stopLossAtr: '4', stopLossPct: '5'})).toThrow(/only one of them/);
+    });
+  });
 });

@@ -1,17 +1,18 @@
 import {TradingPair} from '@typedtrader/exchange';
 import type {Fill} from '@typedtrader/exchange';
 import {createStrategy, TradingSession} from 'trading-strategies';
-import type {Strategy as TradingStrategy} from 'trading-strategies';
+import type {Strategy as TradingStrategy, TriggerContext} from 'trading-strategies';
 import {z} from 'zod';
-import {getAccountBrokerClient} from '../broker/getAccountBrokerClient.js';
-import {Account} from '../database/models/Account.js';
+import {getAccountAlpacaAPI, getAccountBrokerClient} from '../broker/getAccountBrokerClient.js';
+import {Account, type AccountAttributes} from '../database/models/Account.js';
 import {Strategy, type StrategyAttributes} from '../database/models/Strategy.js';
 import {logger} from '../logger.js';
 import type {PlatformDispatcher} from './PlatformDispatcher.js';
 
 interface ActiveSession {
   strategyId: number;
-  session: TradingSession;
+  /** Tears the session down, whichever way the strategy is driven. */
+  stop: (options: {cancelOpenOrders: boolean}) => Promise<void>;
   strategy: TradingStrategy;
 }
 
@@ -53,7 +54,7 @@ export class StrategyMonitor {
    */
   async stop(): Promise<void> {
     for (const active of this.#sessions.values()) {
-      await active.session.stop({cancelOpenOrders: false});
+      await active.stop({cancelOpenOrders: false});
     }
     this.#sessions.clear();
   }
@@ -72,7 +73,6 @@ export class StrategyMonitor {
       return;
     }
 
-    const pair = TradingPair.fromString(row.pair, ',');
     const config: unknown = JSON.parse(row.config);
 
     const strategy = createStrategy(row.strategyName, config);
@@ -84,12 +84,6 @@ export class StrategyMonitor {
     }
 
     const exchange = getAccountBrokerClient(account);
-
-    const session = new TradingSession({
-      broker: exchange,
-      pair,
-      strategy,
-    });
 
     // Wire up auto-persistence via onSave (after restore, before start)
     let pendingSave = false;
@@ -104,6 +98,12 @@ export class StrategyMonitor {
       });
     };
 
+    const trigger = strategy.trigger;
+    const stop =
+      trigger.kind === 'interval'
+        ? this.#driveOnInterval(row, account, strategy, exchange, trigger.intervalMs)
+        : await this.#driveOnCandles(row, strategy, exchange);
+
     /*
      * Auto-remove when the strategy signals it is terminally done (e.g. the kill-switch
      * sell has fully filled). Cancel any still-open orders on the way out so we don't
@@ -111,7 +111,7 @@ export class StrategyMonitor {
      */
     strategy.onFinish = async () => {
       try {
-        await session.stop({cancelOpenOrders: true});
+        await stop({cancelOpenOrders: true});
         this.#sessions.delete(row.id);
         Strategy.destroy(row.id);
         await this.#sendFinishNotification(row);
@@ -119,6 +119,25 @@ export class StrategyMonitor {
         logger.error({err: error, strategyId: row.id}, 'Error auto-removing finished strategy');
       }
     };
+
+    this.#sessions.set(row.id, {stop, strategy, strategyId: row.id});
+    logger.info(
+      {pair: row.pair, strategyId: row.id, strategyName: row.strategyName, trigger: trigger.kind},
+      'Started strategy'
+    );
+  }
+
+  /** A strategy that trades one instrument, driven by that pair's candle stream. */
+  async #driveOnCandles(
+    row: StrategyAttributes,
+    strategy: TradingStrategy,
+    exchange: ReturnType<typeof getAccountBrokerClient>
+  ): Promise<ActiveSession['stop']> {
+    const session = new TradingSession({
+      broker: exchange,
+      pair: TradingPair.fromString(row.pair, ','),
+      strategy,
+    });
 
     session.on('fill', async (fill: Fill) => {
       try {
@@ -141,9 +160,58 @@ export class StrategyMonitor {
     });
 
     await session.start();
+    return options => session.stop(options);
+  }
 
-    this.#sessions.set(row.id, {session, strategy, strategyId: row.id});
-    logger.info({pair: row.pair, strategyId: row.id, strategyName: row.strategyName}, 'Started strategy');
+  /**
+   * A strategy that decides on a clock rather than on one instrument's prices. Ticks run one after
+   * another, never concurrently: a tick that overlapped the previous one would read positions the
+   * previous one has already decided to change and place the same orders twice.
+   *
+   * Nothing is cancelled on the way out, because an interval strategy owns no pair whose book could
+   * be cleared; what keeps it from repeating work across a restart is its own persisted state.
+   */
+  #driveOnInterval(
+    row: StrategyAttributes,
+    account: AccountAttributes,
+    strategy: TradingStrategy,
+    exchange: ReturnType<typeof getAccountBrokerClient>,
+    intervalMs: number
+  ): ActiveSession['stop'] {
+    const context: TriggerContext = {api: getAccountAlpacaAPI(account), broker: exchange, now: Date.now};
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let stopped = false;
+
+    strategy.onMessage = text => {
+      void this.#sendStrategyMessage(row, text).catch((error: unknown) => {
+        logger.error({err: error, strategyId: row.id}, 'Error handling strategy message');
+      });
+    };
+
+    const tick = async (): Promise<void> => {
+      try {
+        await strategy.onTrigger(context);
+      } catch (error) {
+        await this.#handleSessionError(row, error instanceof Error ? error : new Error(String(error)));
+        return;
+      }
+      if (!stopped) {
+        timer = setTimeout(() => void tick(), intervalMs);
+      }
+    };
+
+    /*
+     * First tick right away, so a freshly added portfolio reports what it would do instead of
+     * leaving the user to wait out an interval to find out. Repeating work is prevented by the
+     * strategy's own state, not by the delay.
+     */
+    timer = setTimeout(() => void tick(), 0);
+
+    return async () => {
+      stopped = true;
+      clearTimeout(timer);
+      strategy.onMessage = undefined;
+    };
   }
 
   /**
@@ -152,7 +220,7 @@ export class StrategyMonitor {
   async unsubscribeFromStrategy(strategyId: number): Promise<void> {
     const active = this.#sessions.get(strategyId);
     if (active) {
-      await active.session.stop({cancelOpenOrders: true});
+      await active.stop({cancelOpenOrders: true});
       this.#sessions.delete(strategyId);
       logger.info({strategyId}, 'Stopped strategy');
     }
@@ -173,7 +241,7 @@ export class StrategyMonitor {
       }
       try {
         this.#persistStrategy(row.id, active.strategy);
-        await active.session.stop({cancelOpenOrders: false});
+        await active.stop({cancelOpenOrders: false});
         this.#sessions.delete(row.id);
 
         const freshRow = Strategy.findByPk(row.id);
@@ -203,7 +271,7 @@ export class StrategyMonitor {
     this.#sessions.delete(row.id);
 
     try {
-      await active.session.stop({cancelOpenOrders: true});
+      await active.stop({cancelOpenOrders: true});
     } catch (stopError) {
       logger.error({err: stopError, strategyId: row.id}, 'Error stopping strategy after failure');
     }
