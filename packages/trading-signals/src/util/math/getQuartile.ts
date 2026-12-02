@@ -4,6 +4,11 @@ export function getQuartile(values: number[], q: 0.25 | 0.5 | 0.75) {
   const sorted = [...values].sort((a, b) => a - b);
   const n = sorted.length;
 
+  // A single observation is its own minimum, median and maximum, so every quartile collapses onto it.
+  if (n === 1) {
+    return sorted[0];
+  }
+
   const medianIndex = Math.floor(n / 2);
 
   if (q === 0.25) {
