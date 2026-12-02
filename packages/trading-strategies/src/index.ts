@@ -62,3 +62,30 @@ export {
   ScalpScannerSchema,
   type ScalpScannerConfig,
 } from './report-scalp-scanner/ScalpScannerReport.js';
+
+export {fetchMomentumBars, type MomentumBarsResult} from './portfolio-momentum/fetchMomentumBars.js';
+export {
+  DEFAULT_MOMENTUM_CONFIG,
+  type MomentumBar,
+  type MomentumConfig,
+  type Ranked,
+} from './portfolio-momentum/momentumPortfolio.js';
+export {
+  type Holding,
+  planRebalance,
+  rankLatest,
+  type RebalanceOrder,
+  type RebalancePlan,
+} from './portfolio-momentum/momentumRebalance.js';
+export {
+  replayIntervalStrategy,
+  type ReplayOptions,
+  type ReplayResult,
+} from './portfolio-momentum/replayIntervalStrategy.js';
+export {SP500_TICKERS, SP500_TIMEZONE} from './util/sp500Tickers.js';
+export {
+  MomentumPortfolioSchema,
+  MomentumPortfolioStrategy,
+  windowKey,
+  type MomentumPortfolioConfig,
+} from './strategy-momentum-portfolio/MomentumPortfolioStrategy.js';

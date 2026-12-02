@@ -2,6 +2,7 @@ import {BuyBelowSellAbove} from '../strategy-buy-below-sell-above/buyBelowSellAb
 import {BuyOnce} from '../strategy-buy-once/buyOnce.js';
 import {CoinFlip} from '../strategy-coin-flip/coinFlip.js';
 import {MeanReversion} from '../strategy-mean-reversion/meanReversion.js';
+import {MomentumPortfolioStrategy} from '../strategy-momentum-portfolio/MomentumPortfolioStrategy.js';
 import {MultiIndicatorConfluence} from '../strategy-multi-indicator-confluence/multiIndicatorConfluence.js';
 import {NoopStrategy, NoopSchema} from '../strategy-noop/NoopStrategy.js';
 import {Protected} from '../strategy-protected/protected.js';
@@ -42,6 +43,8 @@ const registry: Record<string, StrategyFactory> = {
   [BuyOnce.NAME]: config => new BuyOnce(BuyOnce.schema.parse(settingsOf(config))),
   [CoinFlip.NAME]: config => new CoinFlip(CoinFlip.schema.parse(settingsOf(config))),
   [MeanReversion.NAME]: config => new MeanReversion(MeanReversion.schema.parse(settingsOf(config))),
+  [MomentumPortfolioStrategy.NAME]: config =>
+    new MomentumPortfolioStrategy(MomentumPortfolioStrategy.schema.parse(settingsOf(config))),
   [MultiIndicatorConfluence.NAME]: config =>
     new MultiIndicatorConfluence(MultiIndicatorConfluence.schema.parse(settingsOf(config))),
   [NoopStrategy.NAME]: config => new NoopStrategy(NoopSchema.parse(settingsOf(config))),
