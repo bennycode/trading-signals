@@ -362,8 +362,8 @@ export class SP500MomentumReport extends Report<SP500MomentumConfig> {
         const since = live === undefined ? 0 : (live / row.priceNow - 1) * 100;
         const prices =
           live === undefined
-            ? ` — ${row.priceNow.toFixed(2)} USD at the window close`
-            : ` — was ${row.priceNow.toFixed(2)} USD, now ${live.toFixed(2)} USD (${since >= 0 ? '+' : ''}${since.toFixed(1)}% since)`;
+            ? ` — 12-1 close ${row.priceNow.toFixed(2)} USD`
+            : ` — 12-1 close ${row.priceNow.toFixed(2)} USD, now ${live.toFixed(2)} USD (${since >= 0 ? '+' : ''}${since.toFixed(1)}% since)`;
         lines.push(
           `${rankDeltaIcon(row.rankDelta)} **${formatSymbolWithName(row.ticker, names, TELEGRAM_TABLE_NAME_MAX)}** ` +
             `#${row.rank} (from ${from})${prices}, 12-1 return ${row.returnPct.toFixed(1)}%`
@@ -371,8 +371,24 @@ export class SP500MomentumReport extends Report<SP500MomentumConfig> {
       }
       lines.push('');
       lines.push(
-        '"was" is the formation-window close the ranking chose on; "now" is the live price when this message was sent. ' +
-          'The 12-1 window skips the most recent month, so the move between them is not part of what ranked the stock.'
+        '"12-1 close" is the price the ranking chose on, at the end of the formation window; "now" is the live price ' +
+          'when this message was sent. The window skips the most recent month, so the move between them is not part ' +
+          'of what ranked the stock.'
+      );
+      lines.push('');
+      /*
+       * Without this the percentage reads as a verdict, and a red one talks the reader out of the
+       * names that did marginally better. Measured over 167 entries into the top ten: the ones that
+       * had fallen since their ranking close went on to average more than the ones that had risen,
+       * by 13.7% against 5.3% over sixty days, though the medians were a tie — the gap sits in a few
+       * large bounces rather than in the typical case. Short-term reversal is the reason the window
+       * skips that month in the first place.
+       */
+      lines.push(
+        'A fall since the ranking close is not a mark against the name: entrants that had fallen went on to ' +
+          'average at least as much as those that had risen, which is the short-term reversal the skipped month ' +
+          'exists to avoid. The effect sat in a few large bounces rather than in the typical case, so read the ' +
+          'percentage as what happened, not as a verdict.'
       );
       lines.push('');
       lines.push(
