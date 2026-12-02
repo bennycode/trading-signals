@@ -12,6 +12,8 @@ export {uptime} from './uptime.js';
 export {strategyAdd} from './strategy/strategyAdd.js';
 export {strategyConfig} from './strategy/strategyConfig.js';
 export {strategyCopy} from './strategy/strategyCopy.js';
+export {momentumList} from './momentum/momentumList.js';
+export {setMomentumEnabled} from './momentum/momentumEnable.js';
 export {strategyList} from './strategy/strategyList.js';
 export {strategyRemove} from './strategy/strategyRemove.js';
 export {strategyState} from './strategy/strategyState.js';

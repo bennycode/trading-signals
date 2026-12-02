@@ -11,12 +11,14 @@ import {logger} from '../logger.js';
 import {
   ACCOUNT_ADD_WIZARD_ID,
   ACCOUNT_EDIT_WIZARD_ID,
+  MOMENTUM_ADD_WIZARD_ID,
   STRATEGY_ADD_WIZARD_ID,
   WATCH_ADD_WIZARD_ID,
   type WizardContext,
 } from './wizards/shared.js';
 import {makeAccountAddWizard} from './wizards/accountAddWizard.js';
 import {makeAccountEditWizard} from './wizards/accountEditWizard.js';
+import {makeMomentumAddWizard} from './wizards/momentumAddWizard.js';
 import {makeWatchAddWizard} from './wizards/watchAddWizard.js';
 import {makeStrategyAddWizard} from './wizards/strategyAddWizard.js';
 import {
@@ -34,6 +36,7 @@ const WIZARD_COMMANDS = new Map([
   ['accountedit', ACCOUNT_EDIT_WIZARD_ID],
   ['watchadd', WATCH_ADD_WIZARD_ID],
   ['strategyadd', STRATEGY_ADD_WIZARD_ID],
+  ['momentumadd', MOMENTUM_ADD_WIZARD_ID],
 ]);
 
 export class TelegramPlatform implements MessagingPlatform {
@@ -123,6 +126,7 @@ export class TelegramPlatform implements MessagingPlatform {
         parallel: true,
       })
     );
+    this.#bot.use(createConversation(makeMomentumAddWizard(), {id: MOMENTUM_ADD_WIZARD_ID, parallel: true}));
 
     /*
      * Trade commands are Telegram-specific: they need inline keyboards and

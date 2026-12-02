@@ -13,6 +13,8 @@ import {
   strategyAdd,
   strategyConfig,
   strategyCopy,
+  momentumList,
+  setMomentumEnabled,
   strategyList,
   strategyRemove,
   strategyState,
@@ -147,6 +149,18 @@ function registerCommands(platform: MessagingPlatform, monitors: Monitors): void
         logger.error({err: error}, 'Error starting strategy');
       }
     }
+  });
+
+  platform.registerCommand('momentumList', async ctx => {
+    await ctx.reply(momentumList(ctx.senderId));
+  });
+
+  platform.registerCommand('momentumEnable', async ctx => {
+    await ctx.reply(setMomentumEnabled(ctx.content, ctx.senderId, true));
+  });
+
+  platform.registerCommand('momentumDisable', async ctx => {
+    await ctx.reply(setMomentumEnabled(ctx.content, ctx.senderId, false));
   });
 
   platform.registerCommand('strategyList', async ctx => {
