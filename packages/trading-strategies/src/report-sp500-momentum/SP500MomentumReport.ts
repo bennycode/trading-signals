@@ -189,10 +189,21 @@ export class SP500MomentumReport extends Report<SP500MomentumConfig> {
      * Only the breakouts get a live price, because that is the one the message quotes and the
      * ranking's own prices are a month old by construction. A handful of symbols is one request.
      */
-    const breakouts = newTopEntries(ranked);
+    /*
+     * The ranking only moves when the formation window rolls over, so a report read daily would
+     * announce the same entries every day for a month. Announce them on the first run of the window
+     * and stay quiet for the rest of it.
+     */
+    const lastRun =
+      this.previousRunAt === undefined
+        ? undefined
+        : getExchangeYearMonth(new Date(this.previousRunAt).toISOString(), SP500_TIMEZONE);
+    const firstRunOfWindow = lastRun === undefined || lastRun.year !== year || lastRun.month !== month;
+
+    const breakouts = firstRunOfWindow ? newTopEntries(ranked) : [];
     const livePrices = await this.#getLatestPrices(breakouts.map(row => row.ticker));
 
-    return this.#formatResults(ranked, fromDate, toDate, names, livePrices);
+    return this.#formatResults(ranked, fromDate, toDate, names, livePrices, breakouts);
   }
 
   async #getClosingPrices(symbols: string[], targetDate: Date): Promise<Map<string, number>> {
@@ -271,7 +282,8 @@ export class SP500MomentumReport extends Report<SP500MomentumConfig> {
     fromDate: string,
     toDate: string,
     names: Map<string, string>,
-    livePrices: Map<string, number>
+    livePrices: Map<string, number>,
+    breakouts: RankedMomentum[]
   ) {
     const top = 20;
     const lines: string[] = [];
@@ -346,7 +358,6 @@ export class SP500MomentumReport extends Report<SP500MomentumConfig> {
         'Always do your own research and make informed decisions before trading.'
     );
 
-    const breakouts = newTopEntries(results);
     if (breakouts.length > 0) {
       /* Its own message, so a breakout is not buried under the tables in a chat client. */
       lines.push(MESSAGE_BREAK);

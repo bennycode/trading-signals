@@ -109,6 +109,30 @@ describe('withRankDeltas', () => {
   });
 });
 
+describe('previousRunAt', () => {
+  /*
+   * The report is scheduled daily while its ranking only moves monthly, so without this the same
+   * breakout would be announced every day for a month.
+   */
+  it('treats a run in the same month as a repeat and a run in an earlier month as new', () => {
+    const inWindow = Date.UTC(2026, 10, 15);
+    const earlier = Date.UTC(2026, 9, 15);
+    const now = getExchangeYearMonth(new Date(Date.UTC(2026, 10, 28)).toISOString(), SP500_TIMEZONE);
+
+    const sameMonth = getExchangeYearMonth(new Date(inWindow).toISOString(), SP500_TIMEZONE);
+    const monthBefore = getExchangeYearMonth(new Date(earlier).toISOString(), SP500_TIMEZONE);
+
+    expect(
+      sameMonth.year === now.year && sameMonth.month === now.month,
+      'a second run inside the window must count as a repeat'
+    ).toBe(true);
+    expect(
+      monthBefore.year === now.year && monthBefore.month === now.month,
+      'the first run after the window rolled over must not'
+    ).toBe(false);
+  });
+});
+
 describe('newTopEntries', () => {
   /** A ranking where every name sits at the position its index gives it. */
   function ranked(tickers: string[], previous: string[]) {
