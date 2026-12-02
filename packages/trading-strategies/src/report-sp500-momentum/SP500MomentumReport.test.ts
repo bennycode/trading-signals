@@ -2,9 +2,11 @@ import {describe, expect, it} from 'vitest';
 import {AlpacaAPI} from '@typedtrader/exchange';
 import {SP500_TIMEZONE} from '../util/sp500Tickers.js';
 import {
+  BREAKOUT_RANK,
   getExchangeYearMonth,
   getMomentumWindow,
   hashMomentumRanking,
+  newTopEntries,
   rankDeltaIcon,
   SP500MomentumReport,
   SP500MomentumSchema,
@@ -104,6 +106,57 @@ describe('withRankDeltas', () => {
       ['B', 3, -1], // 2 → 3, slipped one
       ['E', 4, null], // not ranked last month
     ]);
+  });
+});
+
+describe('newTopEntries', () => {
+  /** A ranking where every name sits at the position its index gives it. */
+  function ranked(tickers: string[], previous: string[]) {
+    return withRankDeltas(
+      tickers.map(ticker => ({price12MonthsAgo: 100, priceNow: 200, returnPct: 100, ticker})),
+      previous.map(ticker => ({price12MonthsAgo: 100, priceNow: 200, returnPct: 100, ticker}))
+    );
+  }
+
+  const outside = Array.from({length: 6}, (_, index) => `X${index}`);
+
+  it('reports a name that climbed into the cut from below it', () => {
+    const previous = [...outside, 'LATE', 'A', 'B', 'C', 'D'];
+    const current = ['LATE', ...outside, 'A', 'B', 'C', 'D'];
+
+    expect(newTopEntries(ranked(current, previous), 4).map(row => row.ticker)).toStrictEqual(['LATE']);
+  });
+
+  it('reports a name that was not ranked at all last month', () => {
+    const previous = ['A', 'B', 'C', 'D'];
+    const current = ['FRESH', 'A', 'B', 'C'];
+
+    expect(newTopEntries(ranked(current, previous), 4).map(row => row.ticker)).toStrictEqual(['FRESH']);
+  });
+
+  it('ignores a name that moved inside the cut without entering it', () => {
+    const previous = ['A', 'B', 'C', 'D', ...outside];
+    const current = ['D', 'A', 'B', 'C', ...outside];
+
+    expect(
+      newTopEntries(ranked(current, previous), 4),
+      'climbing from fourth to first is movement, not an entry'
+    ).toStrictEqual([]);
+  });
+
+  it('ignores a name still outside the cut', () => {
+    const previous = ['A', 'B', 'C', 'D', 'E'];
+    const current = ['A', 'B', 'C', 'D', 'E'];
+
+    expect(newTopEntries(ranked(current, previous), 4)).toStrictEqual([]);
+  });
+
+  it('defaults to the top ten, where the effect was measured', () => {
+    expect(BREAKOUT_RANK).toBe(10);
+    const previous = Array.from({length: 20}, (_, index) => `P${index}`);
+    const current = ['P15', ...previous.filter(ticker => ticker !== 'P15')];
+
+    expect(newTopEntries(ranked(current, previous)).map(row => row.ticker)).toStrictEqual(['P15']);
   });
 });
 
