@@ -80,9 +80,21 @@ describe('getQuartile', () => {
     expect(q3).toBe(3.85);
   });
 
+  it('returns the only value for every quartile of a single-element series', () => {
+    expect(getQuartile([5], 0.25), 'a lone observation is its own lower quartile').toBe(5);
+    expect(getQuartile([5], 0.5), 'a lone observation is its own median').toBe(5);
+    expect(getQuartile([5], 0.75), 'a lone observation is its own upper quartile').toBe(5);
+  });
+
   it('throws error for empty arrays', () => {
-    expect(() => {
-      getQuartile([], 0.25);
-    }).toThrow('Cannot calculate median of empty array');
+    const quartiles = [0.25, 0.5, 0.75] as const;
+
+    quartiles.forEach(quartile => {
+      expect(() => {
+        getQuartile([], quartile);
+      }, `an empty series has no quartile at ${quartile}, so it must refuse rather than report a number`).toThrow(
+        'Cannot calculate median of empty array'
+      );
+    });
   });
 });
