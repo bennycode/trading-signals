@@ -33,6 +33,8 @@
     "dist": "npm run clean && npm run build",
     "backtest": "tsx --import ../../loadEnv.ts src/start/runBacktest.ts",
     "backtest:op": "op run --env-file=../../.env.op -- npm run backtest --",
+    "momentum:replay": "tsx --import ../../loadEnv.ts src/start/runMomentumReplay.ts",
+    "momentum:replay:op": "op run --env-file=../../.env.op -- npm run momentum:replay --",
     "strategy": "tsx --import ../../loadEnv.ts src/start/runStrategy.ts",
     "strategy:op": "op run --env-file=../../.env.op -- npm run strategy",
     "fix": "npm run fix:code && npm run fix:other",

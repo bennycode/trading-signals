@@ -80,6 +80,12 @@ export interface MomentumConfig {
  * A faster cadence returns more and hurts more (daily with a fixed floor made 147.4% and fell
  * 33.6%), and re-arming only pays on this monthly calendar: re-armed weekly or daily it is an
  * ordinary trail again, and gives back most of the return for a worse fall.
+ *
+ * Those figures are this simulation's, and {@link ExitRule} is the half of them the live path does
+ * not implement: it places no floors at all. Over 2022-01 to 2026-12, `replayIntervalStrategy` has
+ * the live path at 159.2% against the index's 54.5%, falling 37.8% against its 25.3%. So what trades
+ * today is not "more return at the index's own risk" — it is more return at a materially deeper
+ * fall, and the floors are what closes that gap.
  */
 export const DEFAULT_MOMENTUM_CONFIG: MomentumConfig = {
   cadence: 'monthly',
