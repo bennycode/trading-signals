@@ -35,6 +35,7 @@ function context(overrides: Partial<TriggerContext> = {}): TriggerContext {
   return {
     api: {
       getAccount: () => Promise.resolve({cash: '100000', equity: '100000'}),
+      getOrders: () => Promise.resolve([]),
       getPositions: () => Promise.resolve([]),
       getStockBars: () => Promise.resolve({bars: {}, next_page_token: null}),
     },
@@ -50,7 +51,12 @@ describe('windowKey', () => {
   });
 });
 
-describe('MomentumPortfolioStrategy', () => {
+/*
+ * Sequential: every test here drives the one module-level `fetchMomentumBars` mock, and the suite
+ * runs concurrently with `restoreMocks` on. Run in parallel, one test's restore wipes another's call
+ * records mid-flight and a `not.toHaveBeenCalled()` can be satisfied by a neighbour's call.
+ */
+describe('MomentumPortfolioStrategy', {concurrent: false}, () => {
   it('is driven by a clock rather than by one pair’s candles', () => {
     const strategy = new MomentumPortfolioStrategy(MomentumPortfolioSchema.parse({}));
     expect(strategy.trigger).toEqual({intervalMs: 60 * 60 * 1000, kind: 'interval'});
@@ -117,6 +123,7 @@ describe('MomentumPortfolioStrategy', () => {
       api: {
         /* Equity is in the account, but none of it has settled yet. */
         getAccount: () => Promise.resolve({cash: '0', equity: '100000'}),
+        getOrders: () => Promise.resolve([]),
         getPositions: () =>
           Promise.resolve([{avg_entry_price: '100', current_price: '100', qty: '10', symbol: 'SYM24'}]),
         getStockBars: () => Promise.resolve({bars: {}, next_page_token: null}),
@@ -132,5 +139,38 @@ describe('MomentumPortfolioStrategy', () => {
       strategy.state?.['lastWindow'],
       'a half-rebalanced portfolio must not be held for a month because the window was marked traded'
     ).toBeNull();
+  });
+
+  /** A tick that finds work in flight, with that work's order type as the venue reports it. */
+  async function tickWithOpenOrder(type: string) {
+    const symbols = Array.from({length: 25}, (_, index) => `SYM${index}`);
+    fetchBars.mockResolvedValue(risingUniverse(symbols, 400));
+
+    const strategy = new MomentumPortfolioStrategy(MomentumPortfolioSchema.parse({dryRun: false}));
+    const ctx = context({
+      api: {
+        getAccount: () => Promise.resolve({cash: '100000', equity: '100000'}),
+        getOrders: () => Promise.resolve([{symbol: 'SYM0', type}]),
+        getPositions: () => Promise.resolve([]),
+        getStockBars: () => Promise.resolve({bars: {}, next_page_token: null}),
+      },
+    });
+
+    await strategy.onTrigger(ctx);
+    return ctx.broker.placeMarketOrder;
+  }
+
+  it('waits rather than resending a plan whose orders are still in flight', async () => {
+    expect(
+      await tickWithOpenOrder('market'),
+      'resending it hourly would cancel and requeue the same order until the venue opens'
+    ).not.toHaveBeenCalled();
+  });
+
+  it('is not held up by a protective order resting under a holding', async () => {
+    expect(
+      await tickWithOpenOrder('stop'),
+      'a floor rests for the life of the position, so reading it as work in flight would stop rebalancing for good'
+    ).toHaveBeenCalled();
   });
 });

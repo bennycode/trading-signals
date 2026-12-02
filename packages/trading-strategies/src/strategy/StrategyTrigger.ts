@@ -1,4 +1,4 @@
-import type {Account, AlpacaAPI, MarketOrderOptions, Position, TradingPair} from '@typedtrader/exchange';
+import type {Account, AlpacaAPI, MarketOrderOptions, Order, Position, TradingPair} from '@typedtrader/exchange';
 
 /**
  * How the runtime wakes a strategy.
@@ -11,13 +11,14 @@ export type StrategyTrigger = {kind: 'candle'} | {kind: 'interval'; intervalMs: 
 
 /**
  * The venue reads an interval strategy makes beyond what the broker interface covers: bars across a
- * universe, positions, account equity.
+ * universe, positions, account equity, and the orders already working.
  *
- * Narrowed to those three rather than typed as the whole `AlpacaAPI`, so it states what a strategy
+ * Narrowed to those four rather than typed as the whole `AlpacaAPI`, so it states what a strategy
  * depends on and so a backtest can answer them from history instead of implementing a venue.
  */
 export interface TriggerVenue extends Pick<AlpacaAPI, 'getStockBars'> {
   getAccount(): Promise<Pick<Account, 'cash' | 'equity'>>;
+  getOrders(params: {status: string; symbols?: string}): Promise<Pick<Order, 'symbol' | 'type'>[]>;
   getPositions(): Promise<Pick<Position, 'avg_entry_price' | 'current_price' | 'qty' | 'symbol'>[]>;
 }
 

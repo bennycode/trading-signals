@@ -122,6 +122,7 @@ export async function replayIntervalStrategy(options: ReplayOptions): Promise<Re
 
     const api: TriggerVenue = {
       getAccount: async () => ({cash: String(cash), equity: String(equityOn(dayIndex))}),
+      getOrders: async () => working.map(order => ({symbol: order.symbol, type: 'market'})),
       getPositions: async () =>
         [...positions].map(([symbol, size]) => ({
           avg_entry_price: String(priceOn(symbol, dayIndex) ?? 0),
@@ -158,10 +159,16 @@ export async function replayIntervalStrategy(options: ReplayOptions): Promise<Re
       },
     };
 
-    /* Noon UTC: inside the simulated day, so the day's own bar is the newest one it can read. */
-    const atMillis = Date.parse(`${day}T12:00:00Z`);
-    await strategy.onTrigger({api, broker, now: () => atMillis});
-    working = placed;
+    /*
+     * Not woken on the final day: its orders would have no session to fill in, and an unfilled plan
+     * left in the result would read as a rebalance that silently did not happen.
+     */
+    if (dayIndex < days.length - 1) {
+      /* Noon UTC: inside the simulated day, so the day's own bar is the newest one it can read. */
+      const atMillis = Date.parse(`${day}T12:00:00Z`);
+      await strategy.onTrigger({api, broker, now: () => atMillis});
+      working = placed;
+    }
 
     curve.push(equityOn(dayIndex));
   }

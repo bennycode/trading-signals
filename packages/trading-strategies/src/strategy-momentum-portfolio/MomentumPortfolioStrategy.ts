@@ -1,6 +1,6 @@
 import Big from 'big.js';
 import {z} from 'zod';
-import {OrderSide, TradingPair, type OneMinuteBatchedCandle} from '@typedtrader/exchange';
+import {AlpacaOrderType, OrderSide, TradingPair, type OneMinuteBatchedCandle} from '@typedtrader/exchange';
 import {fetchMomentumBars} from '../portfolio-momentum/fetchMomentumBars.js';
 import {DEFAULT_MOMENTUM_CONFIG} from '../portfolio-momentum/momentumPortfolio.js';
 import {planRebalance, rankLatest, type Holding, type RebalancePlan} from '../portfolio-momentum/momentumRebalance.js';
@@ -109,6 +109,22 @@ export class MomentumPortfolioStrategy extends Strategy {
       this.onMessage?.(
         `Momentum rebalance refused: ${plan.orders.length} orders exceeds the cap of ${this.#settings.maxOrders}.`
       );
+      return;
+    }
+
+    /*
+     * A plan from an earlier tick can still be working: a market order sent while the venue is shut
+     * sits there until the open. Cancelling and resending it every hour would churn all night and
+     * give up its place in the queue each time, so a plan whose names are already in flight waits.
+     *
+     * Only market orders count. A protective floor rests by design, and reading one as work in
+     * progress would stop the portfolio rebalancing for as long as it is held.
+     */
+    const inFlight = await api.getOrders({
+      status: 'open',
+      symbols: [...new Set(plan.orders.map(order => order.symbol))].join(','),
+    });
+    if (inFlight.some(order => order.type === AlpacaOrderType.MARKET)) {
       return;
     }
 
