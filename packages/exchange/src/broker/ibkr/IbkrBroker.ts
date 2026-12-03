@@ -457,6 +457,14 @@ export class IbkrBroker extends Broker implements CandleFeed {
     return this.#marketData.getRecentCandles(pair, count, intervalInMillis);
   }
 
+  getRecentCandlesForPairs(
+    pairs: readonly TradingPair[],
+    count: number,
+    intervalInMillis: number
+  ): Promise<Map<string, Candle[]>> {
+    return this.#marketData.getRecentCandlesForPairs(pairs, count, intervalInMillis);
+  }
+
   async watchCandles(pair: TradingPair, intervalInMillis: number, openTimeInISO: string): Promise<string> {
     const topicId = await this.#marketData.watchCandles(pair, intervalInMillis, openTimeInISO);
 

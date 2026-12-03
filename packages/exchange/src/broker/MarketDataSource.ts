@@ -15,6 +15,11 @@ export interface CandleFeed {
   getCandles(pair: TradingPair, request: CandleImportRequest): Promise<Candle[]>;
   getLatestCandle(pair: TradingPair, intervalInMillis: number): Promise<Candle>;
   getRecentCandles(pair: TradingPair, count: number, intervalInMillis: number): Promise<Candle[]>;
+  getRecentCandlesForPairs(
+    pairs: readonly TradingPair[],
+    count: number,
+    intervalInMillis: number
+  ): Promise<Map<string, Candle[]>>;
   unwatchCandles(topicId: string): void;
   watchCandles(pair: TradingPair, intervalInMillis: number, openTimeInISO: string): Promise<string>;
 }
@@ -85,6 +90,37 @@ export abstract class MarketDataSource extends EventEmitter implements CandleFee
 
     const untilInMillis = closed.at(-1)?.openTimeInMillis ?? newest.openTimeInMillis - 1;
     return getCandlesUntil(this, pair, count, intervalInMillis, untilInMillis);
+  }
+
+  /**
+   * The same as {@link getRecentCandles}, for many instruments at once, keyed by
+   * `pair.asString('/')`.
+   *
+   * Here rather than left to the caller because venues answer this in one request — Alpaca's bars
+   * endpoint takes a list of symbols — while a caller looping one pair at a time pays a round trip
+   * per instrument. Ranking a stock index is 490 of them, which is the difference between eight
+   * seconds and eight minutes.
+   *
+   * An instrument the source cannot answer for is left out rather than failing the batch: a
+   * universe read is about the names that have prices, and one delisted ticker should not cost the
+   * other 489.
+   */
+  async getRecentCandlesForPairs(
+    pairs: readonly TradingPair[],
+    count: number,
+    intervalInMillis: number
+  ): Promise<Map<string, Candle[]>> {
+    const bySymbol = new Map<string, Candle[]>();
+
+    for (const pair of pairs) {
+      try {
+        bySymbol.set(pair.asString('/'), await this.getRecentCandles(pair, count, intervalInMillis));
+      } catch {
+        /* Left out on purpose: see above. */
+      }
+    }
+
+    return bySymbol;
   }
 
   /**
