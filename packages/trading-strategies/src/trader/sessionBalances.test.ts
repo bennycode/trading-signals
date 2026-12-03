@@ -58,6 +58,7 @@ describe('sessionBalances', () => {
 
 function stateWith(base: string, baseOnHold: string, minimumSize = '0.000000001'): TradingSessionState {
   return {
+    balances: [],
     baseBalance: new Big(base),
     baseBalanceOnHold: new Big(baseOnHold),
     counterBalance: new Big(0),

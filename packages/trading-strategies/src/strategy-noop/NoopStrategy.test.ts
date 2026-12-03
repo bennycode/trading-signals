@@ -23,6 +23,7 @@ function createCandle(): Candle {
 
 function createState(): TradingSessionState {
   return {
+    balances: [],
     baseBalance: new Big(0),
     baseBalanceOnHold: new Big(0),
     counterBalance: new Big(1000),

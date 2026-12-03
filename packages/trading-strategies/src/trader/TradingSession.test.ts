@@ -53,7 +53,9 @@ function createMockExchange() {
     getLatestCandle: vi.fn().mockResolvedValue(sampleCandle),
     getOpenOrders: vi.fn<TradingSessionBroker['getOpenOrders']>().mockResolvedValue([]),
     getRecentCandles: vi.fn().mockResolvedValue([]),
-    getTradingRules: vi.fn().mockResolvedValue(AlpacaBroker.DEFAULT_FRACTIONAL_TRADING_RULES),
+    getTradingRules: vi
+      .fn<TradingSessionBroker['getTradingRules']>()
+      .mockImplementation(async asked => ({...AlpacaBroker.DEFAULT_FRACTIONAL_TRADING_RULES, pair: asked})),
     listBalances: vi.fn<TradingSessionBroker['listBalances']>().mockResolvedValue(balanceSnapshot('10', '5000')),
     placeLimitOrder: vi.fn().mockResolvedValue({
       id: 'order-1',
@@ -63,7 +65,7 @@ function createMockExchange() {
       size: '10',
       type: OrderType.LIMIT,
     } satisfies PendingLimitOrder),
-    placeMarketOrder: vi.fn().mockResolvedValue({
+    placeMarketOrder: vi.fn<TradingSessionBroker['placeMarketOrder']>().mockResolvedValue({
       id: 'order-2',
       pair,
       side: OrderSide.BUY,
@@ -767,6 +769,69 @@ describe('TradingSession', {concurrent: false}, () => {
       expect(exchange.unwatchOrders).toHaveBeenCalledWith('order-topic-1');
       expect(session.running).toBe(false);
       expect(onStopped).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('advice about more than one instrument', () => {
+    const other = new TradingPair('SHOP', 'USD');
+
+    it('places a list in the order it was given, so sells pay for the buys', async () => {
+      strategy.onCandle.mockResolvedValue([
+        {
+          amount: '1',
+          amountIn: 'base',
+          pair: other,
+          reason: 'left the ranking',
+          side: OrderSide.SELL,
+          type: OrderType.MARKET,
+        },
+        {amount: '2', amountIn: 'base', reason: 'entered the ranking', side: OrderSide.BUY, type: OrderType.MARKET},
+      ]);
+
+      await session.start();
+      exchange.emit('candle-topic-1', sampleCandle);
+      await vi.waitFor(() => expect(exchange.placeMarketOrder).toHaveBeenCalledTimes(2));
+
+      const pairsTraded = exchange.placeMarketOrder.mock.calls.map(([tradedPair]) => tradedPair.base);
+      expect(pairsTraded, 'a rebalance that bought before it sold would spend cash it has not raised').toEqual([
+        'SHOP',
+        pair.base,
+      ]);
+    });
+
+    it('reads the rules of the instrument the advice names, not the one the session runs on', async () => {
+      strategy.onCandle.mockResolvedValue({
+        amount: '1',
+        amountIn: 'base',
+        pair: other,
+        side: OrderSide.SELL,
+        type: OrderType.MARKET,
+      });
+
+      await session.start();
+      exchange.emit('candle-topic-1', sampleCandle);
+      await vi.waitFor(() => expect(exchange.placeMarketOrder).toHaveBeenCalledTimes(1));
+
+      expect(
+        exchange.getTradingRules,
+        'sizing an order by another instrument\u2019s minimum is how a venue rejects it'
+      ).toHaveBeenCalledWith(other);
+    });
+
+    it('keeps one executor per instrument, so a monthly rebalance does not re-read the same rules', async () => {
+      strategy.onCandle.mockResolvedValue([
+        {amount: '1', amountIn: 'base', pair: other, side: OrderSide.SELL, type: OrderType.MARKET},
+        {amount: '1', amountIn: 'base', pair: other, side: OrderSide.SELL, type: OrderType.MARKET},
+      ]);
+
+      await session.start();
+      exchange.emit('candle-topic-1', sampleCandle);
+      await vi.waitFor(() => expect(exchange.placeMarketOrder).toHaveBeenCalledTimes(2));
+
+      const lookups = exchange.getTradingRules.mock.calls.filter(([asked]) => asked.base === 'SHOP');
+      expect(lookups, 'forty instruments asked twice each is eighty requests a rebalance does not need').toHaveLength(
+        1
+      );
     });
   });
 });

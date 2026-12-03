@@ -1,6 +1,16 @@
+import Big from 'big.js';
 import {EventEmitter} from 'node:events';
 import {CandleBatcher, ONE_MINUTE_IN_MS, OrderSide} from '@typedtrader/exchange';
-import type {BatchedCandle, Candle, Fill, PendingOrder} from '@typedtrader/exchange';
+import type {
+  Balance,
+  BatchedCandle,
+  Candle,
+  FeeRate,
+  Fill,
+  PendingOrder,
+  TradingPair,
+  TradingRules,
+} from '@typedtrader/exchange';
 import {AdviceExecutor} from './AdviceExecutor.js';
 import {sameOrder} from './sameOrder.js';
 import {ownedBase} from './sessionBalances.js';
@@ -9,6 +19,8 @@ import type {SessionBalances} from './sessionBalances.js';
 
 /** What one read of the broker says: what is owned, and which of our orders are still working. */
 type BrokerSnapshot = SessionBalances & {
+  /** Every balance the account holds, which a multi-instrument strategy reads its positions from. */
+  all: readonly Balance[];
   hasOutstandingBuy: boolean;
   hasOutstandingSell: boolean;
 };
@@ -134,6 +146,7 @@ export class TradingSession extends EventEmitter<TradingSessionEventMap> {
     this.#ordersOnTheBook = [];
     this.#state = null;
     this.#adviceExecutor = null;
+    this.#executors.clear();
     this.emit('stopped');
   }
 
@@ -185,8 +198,14 @@ export class TradingSession extends EventEmitter<TradingSessionEventMap> {
 
       this.#state = {...this.#state, ...this.#stateFrom(snapshot)};
 
-      const advice = await this.#strategy.onCandle(batchedCandle, this.#state);
-      if (advice) {
+      const advised = await this.#strategy.onCandle(batchedCandle, this.#state);
+
+      /*
+       * Placed one after another, in the order the strategy gave them. A rebalance sells before it
+       * buys because the sells pay for the buys, and firing them together would size a buy against
+       * cash that has not arrived.
+       */
+      for (const advice of advised === undefined ? [] : [advised].flat()) {
         this.emit('advice', advice);
         await this.#executeAdvice(advice);
       }
@@ -227,41 +246,86 @@ export class TradingSession extends EventEmitter<TradingSessionEventMap> {
     }
   }
 
+  /**
+   * The executor for an instrument, built once and kept: its trading rules and fee rates are two
+   * requests each, and a portfolio asks about the same forty instruments every month.
+   */
+  readonly #executors = new Map<string, {executor: AdviceExecutor; feeRates: FeeRate; tradingRules: TradingRules}>();
+
+  async #executorFor(pair: TradingPair) {
+    const key = pair.asString('/');
+    const known = this.#executors.get(key);
+    if (known) {
+      return known;
+    }
+
+    const [tradingRules, feeRates] = await Promise.all([
+      this.#broker.getTradingRules(pair),
+      this.#broker.getFeeRates(pair),
+    ]);
+    const built = {
+      executor: new AdviceExecutor({broker: this.#broker, feeRates, pair, tradingRules}),
+      feeRates,
+      tradingRules,
+    };
+    this.#executors.set(key, built);
+    return built;
+  }
+
+  /** What the account holds of an instrument, for advice about one this session was not started on. */
+  #ownedOf(pair: TradingPair): Big {
+    const state = this.#state;
+    const held = state?.balances.find(balance => balance.currency === pair.base);
+    return held ? new Big(held.available).plus(held.hold) : new Big(0);
+  }
+
   async #executeAdvice(advice: OrderAdvice): Promise<void> {
+    const pair = advice.pair ?? this.#pair;
+    const ownPair = pair.asString('/') === this.#pair.asString('/');
+    const {executor, tradingRules} = ownPair
+      ? {executor: this.#adviceExecutor!, tradingRules: this.#state!.tradingRules}
+      : await this.#executorFor(pair);
+
     /*
      * A rule that keeps matching — a resting limit sell priced off a fill, say — produces the same
      * advice on every candle. Replacing the order with an identical one would send it to the back
      * of the exchange's queue each time and report a trade the user has already been told about,
      * so an order that is already working for this advice is left alone.
+     *
+     * The session's own pair compares against the book it reads every candle. Another instrument's
+     * book is read here instead, because reading forty of them on every candle would spend the
+     * whole minute on instruments no candle has arrived for.
      */
     const state = this.#state;
-    const resting =
-      state &&
-      this.#ordersOnTheBook.find(order =>
-        sameOrder(advice, order, {ownedBase: ownedBase(state), rules: state.tradingRules})
-      );
+    const onTheBook = ownPair ? this.#ordersOnTheBook : await this.#broker.getOpenOrders(pair);
+    const owned = ownPair && state ? ownedBase(state) : this.#ownedOf(pair);
+    const resting = state && onTheBook.find(order => sameOrder(advice, order, {ownedBase: owned, rules: tradingRules}));
     if (resting) {
       return;
     }
 
-    if (this.#ordersStillWorking().length > 0) {
+    if (ownPair ? this.#ordersStillWorking().length > 0 : onTheBook.length > 0) {
       /*
        * Only forget orders that were actually canceled. Any pending order missing
        * from the canceled list filled before our cancel reached the exchange —
        * keep it so the late FILL websocket event still matches and onFinish fires.
        */
-      const canceledIds = await this.#broker.cancelOpenOrders(this.#pair);
+      const canceledIds = await this.#broker.cancelOpenOrders(pair);
       for (const orderId of canceledIds) {
         this.#forget(orderId);
       }
-      this.#ordersOnTheBook = [];
+      if (ownPair) {
+        this.#ordersOnTheBook = [];
+      }
     }
 
-    const outcome = await this.#adviceExecutor!.execute(advice);
+    const outcome = await executor.execute(advice);
 
     if (outcome.status === 'PLACED') {
       this.#pendingOrders.set(outcome.order.id, outcome.order);
-      this.#ordersOnTheBook = [outcome.order];
+      if (ownPair) {
+        this.#ordersOnTheBook = [outcome.order];
+      }
       if (advice.reason) {
         this.#strategy.onMessage?.(advice.reason);
       }
@@ -299,6 +363,8 @@ export class TradingSession extends EventEmitter<TradingSessionEventMap> {
 
     return {
       ...balances,
+      /* The whole account's, for a strategy that owns more than this session's pair. */
+      all: rawBalances,
       /*
        * Answered from this session's own orders, not from the broker's book: someone else's
        * resting order is no reason to leave a holding unguarded. An order that has left the book
@@ -352,6 +418,7 @@ export class TradingSession extends EventEmitter<TradingSessionEventMap> {
   /** The state fields a snapshot of the broker decides, which every state build shares. */
   #stateFrom(snapshot: BrokerSnapshot) {
     return {
+      balances: snapshot.all,
       baseBalance: snapshot.base,
       baseBalanceOnHold: snapshot.baseOnHold,
       counterBalance: snapshot.counter,
