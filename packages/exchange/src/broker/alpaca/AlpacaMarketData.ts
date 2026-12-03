@@ -37,10 +37,12 @@ export class AlpacaMarketData extends MarketDataSource {
   /** Symbols per bars request. More than this and Alpaca rejects the query string. */
   static readonly #SYMBOLS_PER_REQUEST = 40;
   /**
-   * How much wider than `count` intervals the window is opened, to cover the sessions a market is
-   * shut. A year of daily bars spans about 1.6 years of calendar.
+   * Calendar time the window spans per bar asked for, since the endpoint takes a window and not a
+   * number of bars. A daily bar costs about 1.45 calendar days (252 trading days in 365), and the
+   * surplus covers holiday clusters; the extra bars are trimmed off. Calibrated for daily bars: an
+   * intraday interval has a session sitting inside a whole day, so its window comes back short.
    */
-  static readonly #CLOSURE_ALLOWANCE = 1.7;
+  static readonly #CALENDAR_SPAN_PER_BAR = 1.7;
 
   readonly #alpacaAPI: AlpacaAPI;
   readonly #connectStream: (source: string) => Promise<AlpacaConnection>;
@@ -145,7 +147,7 @@ export class AlpacaMarketData extends MarketDataSource {
      * one pass: a window that comes back short simply yields a shorter history for that symbol.
      */
     const end = new Date();
-    const start = new Date(end.getTime() - count * intervalInMillis * AlpacaMarketData.#CLOSURE_ALLOWANCE);
+    const start = new Date(end.getTime() - count * intervalInMillis * AlpacaMarketData.#CALENDAR_SPAN_PER_BAR);
     const symbols = [...byPair.keys()];
 
     for (let index = 0; index < symbols.length; index += AlpacaMarketData.#SYMBOLS_PER_REQUEST) {
