@@ -62,7 +62,11 @@ async function outcome(
   return `${backtested}\nlive orders placed: ${live.ordersPlaced}`;
 }
 
-describe('strategy outcomes', () => {
+/*
+ * Every run here replays real prices twice, and under coverage, side by side with the others, even
+ * a short window outgrows the default timeout.
+ */
+describe('strategy outcomes', {timeout: WEEK_LONG_TIMEOUT}, () => {
   it('Noop', async ({expect}) => {
     expect(await outcome(expect, () => new NoopStrategy(), week.slice(0, 60), flatWithCash)).toMatchInlineSnapshot(`
       "end: 50000 USDT, 0 BTC
@@ -70,7 +74,7 @@ describe('strategy outcomes', () => {
     `);
   });
 
-  it('BuyOnce, with a stop loss', {timeout: WEEK_LONG_TIMEOUT}, async ({expect}) => {
+  it('BuyOnce, with a stop loss', async ({expect}) => {
     expect(await outcome(expect, () => new BuyOnce({spend: '10000', stopLossPct: '5'}), week, flatWithCash))
       .toMatchInlineSnapshot(`
       "BUY 0.19322907 @ 51622.99
@@ -80,7 +84,7 @@ describe('strategy outcomes', () => {
     `);
   });
 
-  it('BuyBelowSellAbove', {timeout: WEEK_LONG_TIMEOUT}, async ({expect}) => {
+  it('BuyBelowSellAbove', async ({expect}) => {
     expect(
       await outcome(expect, () => new BuyBelowSellAbove({buyBelow: '47000', sellAbove: '52000'}), week, flatWithCash)
     ).toMatchInlineSnapshot(`
@@ -118,7 +122,7 @@ describe('strategy outcomes', () => {
     `);
   });
 
-  it('MeanReversion', {timeout: WEEK_LONG_TIMEOUT}, async ({expect}) => {
+  it('MeanReversion', async ({expect}) => {
     expect(await outcome(expect, () => new MeanReversion(), week.slice(0, 2880), flatWithCash)).toMatchInlineSnapshot(`
       "BUY 0.90268136 @ 55252.4
       SELL 0.9026 @ 57291.93
@@ -153,7 +157,7 @@ describe('strategy outcomes', () => {
     `);
   });
 
-  it('Protected', {timeout: WEEK_LONG_TIMEOUT}, async ({expect}) => {
+  it('Protected', async ({expect}) => {
     expect(await outcome(expect, () => new Protected({stopLossPct: '5'}), week, holdingFromTheStart))
       .toMatchInlineSnapshot(`
       "SELL 1 @ 49032.71
@@ -193,7 +197,7 @@ describe('strategy outcomes', () => {
     `);
   });
 
-  it('TrailingStop', {timeout: WEEK_LONG_TIMEOUT}, async ({expect}) => {
+  it('TrailingStop', async ({expect}) => {
     expect(
       await outcome(expect, () => new TrailingStop({exitOrder: 'market', trailDownPct: '5'}), week, holdingFromTheStart)
     ).toMatchInlineSnapshot(`
