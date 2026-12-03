@@ -144,16 +144,16 @@ export class Trading212Broker extends Broker implements CandleFeed {
     count: number,
     intervalInMillis: number
   ): Promise<Map<string, Candle[]>> {
-    const asked = new Map(pairs.map(pair => [Trading212Broker.toMarketDataPair(pair).asString('/'), pair]));
+    const asked = pairs.map(pair => ({pair, ticker: Trading212Broker.toMarketDataPair(pair)}));
     const byTicker = await this.#marketData.getRecentCandlesForPairs(
-      pairs.map(pair => Trading212Broker.toMarketDataPair(pair)),
+      asked.map(({ticker}) => ticker),
       count,
       intervalInMillis
     );
     const byPair = new Map<string, Candle[]>();
-    for (const [ticker, candles] of byTicker) {
-      const pair = asked.get(ticker);
-      if (pair) {
+    for (const {pair, ticker} of asked) {
+      const candles = byTicker.get(ticker.asString('/'));
+      if (candles) {
         byPair.set(pair.asString('/'), candles);
       }
     }

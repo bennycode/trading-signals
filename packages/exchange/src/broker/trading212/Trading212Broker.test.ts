@@ -1,5 +1,6 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import Big from 'big.js';
+import {ms} from 'ms';
 import {OrderSide, OrderType, type Candle} from '../Broker.js';
 import {TradingPair} from '../TradingPair.js';
 import {MarketDataSource} from '../MarketDataSource.js';
@@ -78,7 +79,7 @@ describe('Trading212Broker', {concurrent: false}, () => {
         .mockResolvedValue(new Map([['AAPL/USD', candles]]));
       const withData = new Trading212Broker({apiKey: 'test', apiSecret: 'test', marketData, usePaperTrading: true});
 
-      const bySymbol = await withData.getRecentCandlesForPairs([new TradingPair('AAPL_US_EQ', 'USD')], 10, 86_400_000);
+      const bySymbol = await withData.getRecentCandlesForPairs([new TradingPair('AAPL_US_EQ', 'USD')], 10, ms('1d'));
 
       expect(asked.mock.calls[0]?.[0].map(pair => pair.asString('/'))).toEqual(['AAPL/USD']);
       expect(bySymbol.get('AAPL_US_EQ/USD'), 'the caller looks the result up by its own pair').toBe(candles);
