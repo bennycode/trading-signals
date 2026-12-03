@@ -3,10 +3,10 @@ import {describe, expect, it, vi} from 'vitest';
 import {OrderSide, OrderType, TradingPair} from '@typedtrader/exchange';
 import type {FeeRate, TradingRules} from '@typedtrader/exchange';
 import {AdviceExecutor} from './AdviceExecutor.js';
-import type {AdviceExecution} from './AdviceExecutor.js';
+import type {AdviceExecution, AdviceExecutorBroker} from './AdviceExecutor.js';
 import {OrderSizeBelowMinimumError} from './OrderSizeBelowMinimumError.js';
 import {AllAvailableAmount} from './TradingSessionTypes.js';
-import type {OrderAdvice} from './TradingSessionTypes.js';
+import type {OrderAdvice, StopOrderAdvice} from './TradingSessionTypes.js';
 
 const pair = new TradingPair('BTC', 'USD');
 
@@ -44,6 +44,14 @@ function createExecutor(options: {baseBalance?: string; counterBalance?: string}
       side: OrderSide.BUY,
       size: '1',
       type: OrderType.MARKET,
+    }),
+    placeStopOrder: vi.fn<AdviceExecutorBroker['placeStopOrder']>().mockResolvedValue({
+      id: 'stop-1',
+      pair,
+      side: OrderSide.SELL,
+      size: '1',
+      stopPrice: '90',
+      type: OrderType.STOP,
     }),
   };
   return {broker, executor: new AdviceExecutor({broker, feeRates, pair, tradingRules})};
@@ -140,6 +148,58 @@ describe('AdviceExecutor', () => {
     assertSkipped(outcome);
     expect(outcome.error.message).toBe('Insufficient funds');
     expect(outcome.balances.counter.eq('5000')).toBe(true);
+  });
+
+  describe('stop advice', () => {
+    function stopSell(amount: StopOrderAdvice['amount'], stopPrice = '90'): StopOrderAdvice {
+      return {amount, amountIn: 'base', side: OrderSide.SELL, stopPrice, type: OrderType.STOP};
+    }
+
+    it('places a stop for the whole holding through the broker', async () => {
+      const {broker, executor} = createExecutor({baseBalance: '10'});
+
+      const outcome = await executor.execute(stopSell(AllAvailableAmount));
+
+      expect(outcome.status).toBe('PLACED');
+      expect(broker.placeStopOrder).toHaveBeenCalledWith(pair, {side: OrderSide.SELL, size: '10', stopPrice: '90'});
+    });
+
+    it('never protects more than is held', async () => {
+      const {broker, executor} = createExecutor({baseBalance: '4'});
+
+      await executor.execute(stopSell('10'));
+
+      expect(
+        broker.placeStopOrder.mock.calls[0]?.[1].size,
+        'a stop for more than the holding is rejected by the venue and protects nothing'
+      ).toBe('4');
+    });
+
+    it('places the trigger as the exchange would hold it', async () => {
+      const {broker, executor} = createExecutor({baseBalance: '10'});
+
+      await executor.execute(stopSell(AllAvailableAmount, '90.129'));
+
+      expect(broker.placeStopOrder.mock.calls[0]?.[1].stopPrice, 'rounded down to the counter increment').toBe('90.12');
+    });
+
+    it('skips a stop whose trigger rounds to zero rather than placing one that fires at once', async () => {
+      const {broker, executor} = createExecutor({baseBalance: '10'});
+
+      const outcome = await executor.execute(stopSell(AllAvailableAmount, '0.000001'));
+
+      expect(outcome.status).toBe('SKIPPED');
+      expect(broker.placeStopOrder).not.toHaveBeenCalled();
+    });
+
+    it('reports a broker that cannot place stops as skipped advice', async () => {
+      const {broker, executor} = createExecutor({baseBalance: '10'});
+      broker.placeStopOrder.mockRejectedValue(new Error('STOP orders are not simulated yet.'));
+
+      const outcome = await executor.execute(stopSell(AllAvailableAmount));
+
+      expect(outcome.status, 'a position left unprotected has to be heard about').toBe('SKIPPED');
+    });
   });
 });
 

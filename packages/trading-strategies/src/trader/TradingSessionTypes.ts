@@ -16,6 +16,8 @@ import type {
   PendingLimitOrder,
   PendingMarketOrder,
   PendingOrder,
+  PendingStopOrder,
+  StopOrderOptions,
   TradingPair,
   TradingRules,
 } from '@typedtrader/exchange';
@@ -79,7 +81,20 @@ export type LimitOrderAdvice = OrderAdviceBase & {
   price: BigSource;
 };
 
-export type OrderAdvice = MarketOrderAdvice | LimitOrderAdvice;
+/**
+ * The protective exit of a long position: rests on the book and sells once the market trades
+ * through `stopPrice`. Sell-only because the session is long-only, and sized in base because what
+ * it protects is a quantity held, not an amount of cash.
+ */
+export type StopOrderAdvice = OrderAdviceBase & {
+  type: 'STOP';
+  side: 'SELL';
+  amountIn: 'base';
+  amount: BigSource | AllAvailableAmount;
+  stopPrice: BigSource;
+};
+
+export type OrderAdvice = MarketOrderAdvice | LimitOrderAdvice | StopOrderAdvice;
 
 /**
  * What one candle produces. A list for a strategy that decides about several instruments at once,
@@ -138,6 +153,10 @@ export interface TradingSessionBroker extends Pick<EventEmitter, 'on'> {
     options: Omit<LimitOrderOptions, 'type' | 'sizeInCounter'>
   ): Promise<PendingLimitOrder>;
   placeMarketOrder(pair: TradingPair, options: Omit<MarketOrderOptions, 'type'>): Promise<PendingMarketOrder>;
+  placeStopOrder(
+    pair: TradingPair,
+    options: Omit<StopOrderOptions, 'type' | 'sizeInCounter'>
+  ): Promise<PendingStopOrder>;
   unwatchCandles(topicId: string): void;
   unwatchOrders(topicId: string): void;
   watchCandles(pair: TradingPair, intervalInMillis: number, openTimeInISO: string): Promise<string>;

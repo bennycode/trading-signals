@@ -8,7 +8,7 @@ import {applyPrecision} from './applyPrecision.js';
 
 export type AdviceExecutorBroker = Pick<
   TradingSessionBroker,
-  'getAvailableBalances' | 'placeLimitOrder' | 'placeMarketOrder'
+  'getAvailableBalances' | 'placeLimitOrder' | 'placeMarketOrder' | 'placeStopOrder'
 >;
 
 export type AdviceExecution =
@@ -54,37 +54,52 @@ export class AdviceExecutor {
   async execute(advice: OrderAdvice): Promise<AdviceExecution> {
     const balances = await this.#broker.getAvailableBalances(this.#pair);
 
-    if (advice.type === OrderType.LIMIT) {
-      const price = applyPrecision(new Big(advice.price), this.#tradingRules.counter_increment);
-
-      if (price.lte(0)) {
-        return {
-          balances,
-          error: new Error(`Limit price "${new Big(advice.price).toFixed()}" rounds to zero and cannot be placed`),
-          status: 'SKIPPED',
-        };
-      }
-
-      const resolved = this.#resolveLimitOrderSize(advice, balances, price);
-      const belowMinimum = this.#checkMinimumSize(advice, resolved);
-
-      if (belowMinimum) {
-        return {balances, error: belowMinimum, status: 'SKIPPED'};
-      }
-
-      try {
-        const order = await this.#broker.placeLimitOrder(this.#pair, {
-          price: price.toFixed(),
+    if (advice.type === OrderType.MARKET) {
+      const resolved = this.#resolveMarketOrderSize(advice, balances);
+      return this.#place(advice, resolved, balances, () =>
+        this.#broker.placeMarketOrder(this.#pair, {
           side: advice.side,
           size: resolved.size.toFixed(),
-        });
-        return {balances, order, status: 'PLACED'};
-      } catch (error) {
-        return {balances, error: toError(error), status: 'SKIPPED'};
-      }
+          sizeInCounter: resolved.sizeInCounter,
+        })
+      );
     }
 
-    const resolved = this.#resolveMarketOrderSize(advice, balances);
+    const priceSource = advice.type === OrderType.LIMIT ? advice.price : advice.stopPrice;
+    const price = applyPrecision(new Big(priceSource), this.#tradingRules.counter_increment);
+
+    if (price.lte(0)) {
+      return {
+        balances,
+        error: new Error(
+          `${advice.type} price "${new Big(priceSource).toFixed()}" rounds to zero and cannot be placed`
+        ),
+        status: 'SKIPPED',
+      };
+    }
+
+    const resolved = this.#resolveBaseOrderSize(advice, balances, price);
+    return this.#place(advice, resolved, balances, () =>
+      advice.type === OrderType.LIMIT
+        ? this.#broker.placeLimitOrder(this.#pair, {
+            price: price.toFixed(),
+            side: advice.side,
+            size: resolved.size.toFixed(),
+          })
+        : this.#broker.placeStopOrder(this.#pair, {
+            side: advice.side,
+            size: resolved.size.toFixed(),
+            stopPrice: price.toFixed(),
+          })
+    );
+  }
+
+  async #place(
+    advice: OrderAdvice,
+    resolved: ResolvedOrderSize,
+    balances: ExchangeAvailableBalance,
+    placeOrder: () => Promise<PendingOrder>
+  ): Promise<AdviceExecution> {
     const belowMinimum = this.#checkMinimumSize(advice, resolved);
 
     if (belowMinimum) {
@@ -92,20 +107,15 @@ export class AdviceExecutor {
     }
 
     try {
-      const order = await this.#broker.placeMarketOrder(this.#pair, {
-        side: advice.side,
-        size: resolved.size.toFixed(),
-        sizeInCounter: resolved.sizeInCounter,
-      });
-      return {balances, order, status: 'PLACED'};
+      return {balances, order: await placeOrder(), status: 'PLACED'};
     } catch (error) {
       return {balances, error: toError(error), status: 'SKIPPED'};
     }
   }
 
-  /** Limit advice is always sized in base currency (enforced by {@link LimitOrderAdvice}). */
-  #resolveLimitOrderSize(
-    advice: Extract<OrderAdvice, {type: 'LIMIT'}>,
+  /** Limit and stop advice are always sized in base currency, which their advice types enforce. */
+  #resolveBaseOrderSize(
+    advice: Extract<OrderAdvice, {type: 'LIMIT' | 'STOP'}>,
     balances: ExchangeAvailableBalance,
     price: Big
   ): ResolvedOrderSize {
