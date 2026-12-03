@@ -15,6 +15,11 @@ export interface CandleFeed {
   getCandles(pair: TradingPair, request: CandleImportRequest): Promise<Candle[]>;
   getLatestCandle(pair: TradingPair, intervalInMillis: number): Promise<Candle>;
   getRecentCandles(pair: TradingPair, count: number, intervalInMillis: number): Promise<Candle[]>;
+  getRecentCandlesForPairs(
+    pairs: readonly TradingPair[],
+    count: number,
+    intervalInMillis: number
+  ): Promise<Map<string, Candle[]>>;
   unwatchCandles(topicId: string): void;
   watchCandles(pair: TradingPair, intervalInMillis: number, openTimeInISO: string): Promise<string>;
 }
@@ -85,6 +90,34 @@ export abstract class MarketDataSource extends EventEmitter implements CandleFee
 
     const untilInMillis = closed.at(-1)?.openTimeInMillis ?? newest.openTimeInMillis - 1;
     return getCandlesUntil(this, pair, count, intervalInMillis, untilInMillis);
+  }
+
+  /**
+   * {@link getRecentCandles} for many instruments, keyed by `pair.asString('/')`.
+   *
+   * On the interface rather than left to the caller so that a source whose venue takes a list of
+   * symbols can answer a whole universe in one round trip. This per-pair loop is what a source that
+   * cannot gets, so none has to implement anything.
+   *
+   * An instrument the source cannot answer for is left out instead of failing the read: a universe
+   * read is about the names that have prices, and one delisted ticker should not cost the rest.
+   */
+  async getRecentCandlesForPairs(
+    pairs: readonly TradingPair[],
+    count: number,
+    intervalInMillis: number
+  ): Promise<Map<string, Candle[]>> {
+    const bySymbol = new Map<string, Candle[]>();
+
+    for (const pair of pairs) {
+      try {
+        bySymbol.set(pair.asString('/'), await this.getRecentCandles(pair, count, intervalInMillis));
+      } catch {
+        /* Left out on purpose: see above. */
+      }
+    }
+
+    return bySymbol;
   }
 
   /**

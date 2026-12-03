@@ -148,6 +148,14 @@ export class AlpacaBroker extends Broker implements CandleFeed {
     return this.#marketData.getRecentCandles(pair, count, intervalInMillis);
   }
 
+  async getRecentCandlesForPairs(
+    pairs: readonly TradingPair[],
+    count: number,
+    intervalInMillis: number
+  ): Promise<Map<string, Candle[]>> {
+    return this.#marketData.getRecentCandlesForPairs(pairs, count, intervalInMillis);
+  }
+
   getName() {
     return AlpacaBroker.NAME;
   }

@@ -34,6 +34,13 @@ export class AlpacaMarketData extends MarketDataSource {
   static readonly STOCK_STREAM_SOURCE_IEX = 'v2/iex';
   static readonly STOCK_STREAM_SOURCE_SIP = 'v2/sip';
   static readonly CRYPTO_STREAM_SOURCE = 'v1beta3/crypto/us';
+  /**
+   * Calendar time the window spans per bar asked for, since the endpoint takes a window and not a
+   * number of bars. A daily bar costs about 1.45 calendar days (252 trading days in 365), and the
+   * surplus covers holiday clusters; the extra bars are trimmed off. Calibrated for daily bars: an
+   * intraday interval has a session sitting inside a whole day, so its window comes back short.
+   */
+  static readonly #CALENDAR_SPAN_PER_BAR = 1.7;
 
   readonly #alpacaAPI: AlpacaAPI;
   readonly #connectStream: (source: string) => Promise<AlpacaConnection>;
@@ -107,6 +114,81 @@ export class AlpacaMarketData extends MarketDataSource {
     }
 
     return [...candles].sort((a, b) => a.openTimeInMillis - b.openTimeInMillis);
+  }
+
+  /**
+   * Alpaca's bars endpoint takes a list of symbols, so an index of 490 names is 23 requests and
+   * about 15 seconds, against roughly 3,400 requests and eight minutes one pair at a time.
+   *
+   * Only US equities go this way. A pair the stock endpoint has no bars for — a crypto pair, a
+   * delisted ticker — is left to the inherited per-pair path, which knows how to tell those apart.
+   * For an index of equities that fallback is empty.
+   */
+  override async getRecentCandlesForPairs(
+    pairs: readonly TradingPair[],
+    count: number,
+    intervalInMillis: number
+  ): Promise<Map<string, Candle[]>> {
+    const byPair = new Map(
+      pairs.filter(pair => pair.counter === 'USD').map(pair => [createAlpacaSymbol(pair, false), pair])
+    );
+    const symbols = [...byPair.keys()];
+    const [firstSymbol] = symbols;
+    if (count <= 0 || firstSymbol === undefined) {
+      return super.getRecentCandlesForPairs(pairs, count, intervalInMillis);
+    }
+
+    const feed = await this.#resolveStockFeed(firstSymbol);
+    const end = new Date();
+    /*
+     * A window rather than a bar count, because `limit` caps a page across all symbols and cannot
+     * mean "the newest `count` of each". Every symbol goes in one request: there is no symbol cap,
+     * so splitting the list only wastes a partial page at each seam.
+     */
+    const start = new Date(end.getTime() - count * intervalInMillis * AlpacaMarketData.#CALENDAR_SPAN_PER_BAR);
+    const bySymbol = new Map<string, Candle[]>();
+    let pageToken: string | undefined;
+
+    do {
+      const response = await this.#alpacaAPI.getStockBars({
+        adjustment: AlpacaAPI.CONTINUOUS_PRICE_ADJUSTMENT,
+        end: end.toISOString(),
+        feed,
+        limit: 10_000,
+        ...(pageToken === undefined ? {} : {page_token: pageToken}),
+        start: start.toISOString(),
+        symbols: symbols.join(','),
+        timeframe: AlpacaBrokerMapper.mapInterval(intervalInMillis),
+      });
+
+      for (const [symbol, bars] of Object.entries(response.bars)) {
+        const pair = byPair.get(symbol);
+        if (pair) {
+          const key = pair.asString('/');
+          bySymbol.set(key, [
+            ...(bySymbol.get(key) ?? []),
+            ...bars.map(bar => AlpacaBrokerMapper.toCandle(bar, pair, intervalInMillis)),
+          ]);
+        }
+      }
+      pageToken = response.next_page_token ?? undefined;
+    } while (pageToken);
+
+    const nowInMillis = Date.now();
+    for (const [key, candles] of bySymbol) {
+      const sorted = [...candles].sort((a, b) => a.openTimeInMillis - b.openTimeInMillis);
+      const newest = sorted.at(-1);
+      /* The endpoint serves the bar that is still being built, which no public accessor may return. */
+      const closed = newest && this.isForming(newest, intervalInMillis, nowInMillis) ? sorted.slice(0, -1) : sorted;
+      bySymbol.set(key, closed.slice(-count));
+    }
+
+    const missed = pairs.filter(pair => !bySymbol.has(pair.asString('/')));
+    for (const [key, candles] of await super.getRecentCandlesForPairs(missed, count, intervalInMillis)) {
+      bySymbol.set(key, candles);
+    }
+
+    return bySymbol;
   }
 
   /**

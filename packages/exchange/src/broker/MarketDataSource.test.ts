@@ -158,3 +158,25 @@ describe('MarketDataSource.getRecentCandles', () => {
     expect(result, 'only finished bars, so a warm-up never counts a partial bar').toEqual(dataset.slice(0, 2));
   });
 });
+
+describe('MarketDataSource.getRecentCandlesForPairs', () => {
+  it('answers for each instrument, keyed by the pair it was asked about', async () => {
+    const source = new TestMarketDataSource(buildDataset(10, ONE_DAY));
+
+    const bySymbol = await source.getRecentCandlesForPairs([PAIR, new TradingPair('OTHER', 'USD')], 3, ONE_DAY);
+
+    expect([...bySymbol.keys()]).toEqual(['ACME/USD', 'OTHER/USD']);
+    expect(bySymbol.get('ACME/USD')).toHaveLength(3);
+  });
+
+  it('leaves out an instrument it has no prices for rather than failing the batch', async () => {
+    const source = new TestMarketDataSource([]);
+
+    const bySymbol = await source.getRecentCandlesForPairs([PAIR], 3, ONE_DAY);
+
+    expect(
+      bySymbol.size,
+      'one delisted ticker in an index of five hundred must not cost the other four hundred and ninety-nine'
+    ).toBe(0);
+  });
+});

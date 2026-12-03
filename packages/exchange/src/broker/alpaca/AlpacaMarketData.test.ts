@@ -137,4 +137,69 @@ describe('AlpacaMarketData', () => {
       expect(await watch()).toBe('v2/iex');
     });
   });
+
+  describe('getRecentCandlesForPairs', {concurrent: false}, () => {
+    const ONE_DAY = 86_400_000;
+
+    function bar(openTimeInMillis: number) {
+      return {c: 100, h: 101, l: 99, n: 1, o: 100, t: new Date(openTimeInMillis).toISOString(), v: 1, vw: 100};
+    }
+
+    it('asks for every symbol in one request instead of one request per symbol', async () => {
+      mockMethods.getStockBarsLatest.mockResolvedValue({bars: {}});
+      mockMethods.getStockBars.mockResolvedValue({bars: {}, next_page_token: null});
+      const pairs = Array.from({length: 95}, (_unused, index) => new TradingPair(`SYM${index}`, 'USD'));
+
+      await new AlpacaMarketData(credentials).getRecentCandlesForPairs(pairs, 10, ONE_DAY);
+
+      const batches = mockMethods.getStockBars.mock.calls.map(([request]) => request.symbols.split(',').length);
+      expect(batches, 'ninety-five symbols is one request, not ninety-five').toEqual([95]);
+    });
+
+    it('follows the page token, asking again for the same symbols', async () => {
+      mockMethods.getStockBarsLatest.mockResolvedValue({bars: {}});
+      mockMethods.getStockBars
+        .mockResolvedValueOnce({bars: {}, next_page_token: 'second'})
+        .mockResolvedValueOnce({bars: {}, next_page_token: null});
+      const pairs = [new TradingPair('AAPL', 'USD'), new TradingPair('MSFT', 'USD')];
+
+      await new AlpacaMarketData(credentials).getRecentCandlesForPairs(pairs, 10, ONE_DAY);
+
+      const tokens = mockMethods.getStockBars.mock.calls.map(([request]) => request.page_token);
+      expect(tokens, 'a page token continues the read rather than starting a new one').toEqual([undefined, 'second']);
+    });
+
+    it('withholds the bar that is still being built', async () => {
+      mockMethods.getStockBarsLatest.mockResolvedValue({bars: {}});
+      const closed = Date.now() - 2 * ONE_DAY;
+      const forming = Date.now();
+      mockMethods.getStockBars.mockResolvedValue({
+        bars: {AAPL: [bar(closed), bar(forming)]},
+        next_page_token: null,
+      });
+
+      const bySymbol = await new AlpacaMarketData(credentials).getRecentCandlesForPairs([pair], 10, ONE_DAY);
+
+      expect(
+        bySymbol.get('AAPL/USD'),
+        'today\u2019s bar is still moving, so a caller acting on it would act on a price that changes'
+      ).toHaveLength(1);
+    });
+
+    it('returns no more than the count asked for, newest last', async () => {
+      mockMethods.getStockBarsLatest.mockResolvedValue({bars: {}});
+      const start = Date.now() - 10 * ONE_DAY;
+      mockMethods.getStockBars.mockResolvedValue({
+        bars: {AAPL: Array.from({length: 6}, (_unused, index) => bar(start + index * ONE_DAY))},
+        next_page_token: null,
+      });
+
+      const candles = (await new AlpacaMarketData(credentials).getRecentCandlesForPairs([pair], 2, ONE_DAY)).get(
+        'AAPL/USD'
+      );
+
+      expect(candles).toHaveLength(2);
+      expect(candles?.at(-1)?.openTimeInMillis).toBeGreaterThan(candles?.[0]?.openTimeInMillis ?? 0);
+    });
+  });
 });
