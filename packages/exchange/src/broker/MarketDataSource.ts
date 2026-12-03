@@ -93,17 +93,14 @@ export abstract class MarketDataSource extends EventEmitter implements CandleFee
   }
 
   /**
-   * The same as {@link getRecentCandles}, for many instruments at once, keyed by
-   * `pair.asString('/')`.
+   * {@link getRecentCandles} for many instruments, keyed by `pair.asString('/')`.
    *
-   * Here rather than left to the caller because venues answer this in one request — Alpaca's bars
-   * endpoint takes a list of symbols — while a caller looping one pair at a time pays a round trip
-   * per instrument. Ranking a stock index is 490 of them, which is the difference between eight
-   * seconds and eight minutes.
+   * On the interface rather than left to the caller so that a source whose venue takes a list of
+   * symbols can answer a whole universe in one round trip. This per-pair loop is what a source that
+   * cannot gets, so none has to implement anything.
    *
-   * An instrument the source cannot answer for is left out rather than failing the batch: a
-   * universe read is about the names that have prices, and one delisted ticker should not cost the
-   * other 489.
+   * An instrument the source cannot answer for is left out instead of failing the read: a universe
+   * read is about the names that have prices, and one delisted ticker should not cost the rest.
    */
   async getRecentCandlesForPairs(
     pairs: readonly TradingPair[],
