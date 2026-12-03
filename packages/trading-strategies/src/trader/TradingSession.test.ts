@@ -871,5 +871,22 @@ describe('TradingSession', {concurrent: false}, () => {
         1
       );
     });
+
+    it('keeps an order on another instrument out of the state of its own pair', async () => {
+      strategy.onCandle.mockResolvedValueOnce([
+        {amount: '100', amountIn: 'counter', pair: other, side: OrderSide.BUY, type: OrderType.MARKET},
+      ]);
+
+      await session.start();
+      exchange.emit('candle-topic-1', sampleCandle);
+      await vi.waitFor(() => expect(exchange.placeMarketOrder).toHaveBeenCalledTimes(1));
+      exchange.emit('candle-topic-1', sampleCandle);
+      await vi.waitFor(() => expect(strategy.onCandle).toHaveBeenCalledTimes(2));
+
+      expect(
+        strategy.onCandle.mock.calls[1]?.[1].hasOutstandingBuy,
+        'a buy of another instrument would otherwise stop this pair adopting a position it holds'
+      ).toBe(false);
+    });
   });
 });

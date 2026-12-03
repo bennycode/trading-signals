@@ -273,17 +273,30 @@ export class TradingSession extends EventEmitter<TradingSessionEventMap> {
   }
 
   /** What the account holds of an instrument, for advice about one this session was not started on. */
-  #ownedOf(pair: TradingPair): Big {
-    const state = this.#state;
-    const held = state?.balances.find(balance => balance.currency === pair.base);
+  #ownedOf(pair: TradingPair, state: TradingSessionState): Big {
+    const held = state.balances.find(balance => balance.currency === pair.base);
     return held ? new Big(held.available).plus(held.hold) : new Big(0);
   }
 
+  /**
+   * The session follows one pair closely: its orders are remembered until they fill, its fills reach
+   * the strategy, and its outstanding buys and sells are part of the state. Advice about another
+   * instrument is placed with the same sizing and the same check against what is already working,
+   * but is not followed afterwards. Following it would mean reading every instrument's book on every
+   * candle, and a strategy that trades many instruments learns what happened from the balances the
+   * next candle brings, not from a fill.
+   */
   async #executeAdvice(advice: OrderAdvice): Promise<void> {
+    const state = this.#state;
+    const ownExecutor = this.#adviceExecutor;
+    if (!state || !ownExecutor) {
+      return;
+    }
+
     const pair = advice.pair ?? this.#pair;
     const ownPair = pair.asString('/') === this.#pair.asString('/');
     const {executor, tradingRules} = ownPair
-      ? {executor: this.#adviceExecutor!, tradingRules: this.#state!.tradingRules}
+      ? {executor: ownExecutor, tradingRules: state.tradingRules}
       : await this.#executorFor(pair);
 
     /*
@@ -293,13 +306,11 @@ export class TradingSession extends EventEmitter<TradingSessionEventMap> {
      * so an order that is already working for this advice is left alone.
      *
      * The session's own pair compares against the book it reads every candle. Another instrument's
-     * book is read here instead, because reading forty of them on every candle would spend the
-     * whole minute on instruments no candle has arrived for.
+     * book is read here, when its advice arrives.
      */
-    const state = this.#state;
     const onTheBook = ownPair ? this.#ordersOnTheBook : await this.#broker.getOpenOrders(pair);
-    const owned = ownPair && state ? ownedBase(state) : this.#ownedOf(pair);
-    const resting = state && onTheBook.find(order => sameOrder(advice, order, {ownedBase: owned, rules: tradingRules}));
+    const owned = ownPair ? ownedBase(state) : this.#ownedOf(pair, state);
+    const resting = onTheBook.find(order => sameOrder(advice, order, {ownedBase: owned, rules: tradingRules}));
     if (resting) {
       return;
     }
@@ -322,8 +333,8 @@ export class TradingSession extends EventEmitter<TradingSessionEventMap> {
     const outcome = await executor.execute(advice);
 
     if (outcome.status === 'PLACED') {
-      this.#pendingOrders.set(outcome.order.id, outcome.order);
       if (ownPair) {
+        this.#pendingOrders.set(outcome.order.id, outcome.order);
         this.#ordersOnTheBook = [outcome.order];
       }
       if (advice.reason) {
