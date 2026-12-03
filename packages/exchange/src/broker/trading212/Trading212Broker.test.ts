@@ -69,6 +69,22 @@ describe('Trading212Broker', {concurrent: false}, () => {
     });
   });
 
+  describe('getRecentCandlesForPairs', () => {
+    it('keys the candles by the pairs asked for, not by the tickers the data source knows them as', async () => {
+      const marketData = new MarketDataSourceStub();
+      const candles: Candle[] = [];
+      const asked = vi
+        .spyOn(marketData, 'getRecentCandlesForPairs')
+        .mockResolvedValue(new Map([['AAPL/USD', candles]]));
+      const withData = new Trading212Broker({apiKey: 'test', apiSecret: 'test', marketData, usePaperTrading: true});
+
+      const bySymbol = await withData.getRecentCandlesForPairs([new TradingPair('AAPL_US_EQ', 'USD')], 10, 86_400_000);
+
+      expect(asked.mock.calls[0]?.[0].map(pair => pair.asString('/'))).toEqual(['AAPL/USD']);
+      expect(bySymbol.get('AAPL_US_EQ/USD'), 'the caller looks the result up by its own pair').toBe(candles);
+    });
+  });
+
   describe('verifyCredentials', () => {
     it('resolves when the authenticated account-cash probe succeeds', async () => {
       mockMethods.getAccountCash.mockResolvedValue({

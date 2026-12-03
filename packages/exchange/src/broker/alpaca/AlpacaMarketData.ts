@@ -129,33 +129,27 @@ export class AlpacaMarketData extends MarketDataSource {
     count: number,
     intervalInMillis: number
   ): Promise<Map<string, Candle[]>> {
-    if (count <= 0) {
-      return new Map();
+    const byPair = new Map(
+      pairs.filter(pair => pair.counter === 'USD').map(pair => [createAlpacaSymbol(pair, false), pair])
+    );
+    const symbols = [...byPair.keys()];
+    const [firstSymbol] = symbols;
+    if (count <= 0 || firstSymbol === undefined) {
+      return super.getRecentCandlesForPairs(pairs, count, intervalInMillis);
     }
 
-    const stocks = pairs.filter(pair => pair.counter === 'USD');
-    const bySymbol = new Map<string, Candle[]>();
-    const byPair = new Map(stocks.map(pair => [createAlpacaSymbol(pair, false), pair]));
-    const feed = await this.#resolveStockFeed([...byPair.keys()][0] ?? 'SPY');
-    const timeframe = AlpacaBrokerMapper.mapInterval(intervalInMillis);
-
-    /*
-     * A window of `count` intervals holds fewer than `count` candles, because nights, weekends and
-     * holidays are not bars. Widening it here rather than walking backwards keeps the whole read to
-     * one pass: a window that comes back short simply yields a shorter history for that symbol.
-     */
+    const feed = await this.#resolveStockFeed(firstSymbol);
     const end = new Date();
-    const start = new Date(end.getTime() - count * intervalInMillis * AlpacaMarketData.#CALENDAR_SPAN_PER_BAR);
-    const symbols = [...byPair.keys()].join(',');
-
     /*
-     * Every symbol goes in one request: there is no symbol cap, and `limit` bounds a page at 10,000
-     * bars across all of them, so the page token is what the read is really paced by. Splitting the
-     * list into batches only wastes a partial page at each seam.
+     * A window rather than a bar count, because `limit` caps a page across all symbols and cannot
+     * mean "the newest `count` of each". Every symbol goes in one request: there is no symbol cap,
+     * so splitting the list only wastes a partial page at each seam.
      */
+    const start = new Date(end.getTime() - count * intervalInMillis * AlpacaMarketData.#CALENDAR_SPAN_PER_BAR);
+    const bySymbol = new Map<string, Candle[]>();
     let pageToken: string | undefined;
 
-    while (symbols.length > 0) {
+    do {
       const response = await this.#alpacaAPI.getStockBars({
         adjustment: AlpacaAPI.CONTINUOUS_PRICE_ADJUSTMENT,
         end: end.toISOString(),
@@ -163,28 +157,22 @@ export class AlpacaMarketData extends MarketDataSource {
         limit: 10_000,
         ...(pageToken === undefined ? {} : {page_token: pageToken}),
         start: start.toISOString(),
-        symbols,
-        timeframe,
+        symbols: symbols.join(','),
+        timeframe: AlpacaBrokerMapper.mapInterval(intervalInMillis),
       });
 
       for (const [symbol, bars] of Object.entries(response.bars)) {
         const pair = byPair.get(symbol);
-        if (!pair) {
-          continue;
+        if (pair) {
+          const key = pair.asString('/');
+          bySymbol.set(key, [
+            ...(bySymbol.get(key) ?? []),
+            ...bars.map(bar => AlpacaBrokerMapper.toCandle(bar, pair, intervalInMillis)),
+          ]);
         }
-        const key = pair.asString('/');
-        const candles = bySymbol.get(key) ?? [];
-        for (const bar of bars) {
-          candles.push(AlpacaBrokerMapper.toCandle(bar, pair, intervalInMillis));
-        }
-        bySymbol.set(key, candles);
       }
-
       pageToken = response.next_page_token ?? undefined;
-      if (pageToken === undefined) {
-        break;
-      }
-    }
+    } while (pageToken);
 
     const nowInMillis = Date.now();
     for (const [key, candles] of bySymbol) {
@@ -196,10 +184,8 @@ export class AlpacaMarketData extends MarketDataSource {
     }
 
     const missed = pairs.filter(pair => !bySymbol.has(pair.asString('/')));
-    if (missed.length > 0) {
-      for (const [key, candles] of await super.getRecentCandlesForPairs(missed, count, intervalInMillis)) {
-        bySymbol.set(key, candles);
-      }
+    for (const [key, candles] of await super.getRecentCandlesForPairs(missed, count, intervalInMillis)) {
+      bySymbol.set(key, candles);
     }
 
     return bySymbol;

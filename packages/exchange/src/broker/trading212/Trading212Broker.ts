@@ -138,16 +138,26 @@ export class Trading212Broker extends Broker implements CandleFeed {
     return this.#marketData.getRecentCandles(Trading212Broker.toMarketDataPair(pair), count, intervalInMillis);
   }
 
+  /** Keyed by the pairs asked for, not by the tickers the data source was asked with. */
   async getRecentCandlesForPairs(
     pairs: readonly TradingPair[],
     count: number,
     intervalInMillis: number
   ): Promise<Map<string, Candle[]>> {
-    return this.#marketData.getRecentCandlesForPairs(
+    const asked = new Map(pairs.map(pair => [Trading212Broker.toMarketDataPair(pair).asString('/'), pair]));
+    const byTicker = await this.#marketData.getRecentCandlesForPairs(
       pairs.map(pair => Trading212Broker.toMarketDataPair(pair)),
       count,
       intervalInMillis
     );
+    const byPair = new Map<string, Candle[]>();
+    for (const [ticker, candles] of byTicker) {
+      const pair = asked.get(ticker);
+      if (pair) {
+        byPair.set(pair.asString('/'), candles);
+      }
+    }
+    return byPair;
   }
 
   async watchCandles(pair: TradingPair, intervalInMillis: number, openTimeInISO: string) {
