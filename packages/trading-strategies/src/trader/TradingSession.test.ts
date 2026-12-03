@@ -7,7 +7,7 @@ import {callArgs} from '../engine/testing.js';
 import {TradingSession} from './TradingSession.js';
 import {OrderSizeBelowMinimumError} from './OrderSizeBelowMinimumError.js';
 import {AllAvailableAmount} from './TradingSessionTypes.js';
-import type {OrderAdvice, TradingSessionBroker, TradingSessionStrategy} from './TradingSessionTypes.js';
+import type {OrderAdvice, StrategyAdvice, TradingSessionBroker, TradingSessionStrategy} from './TradingSessionTypes.js';
 
 const pair = new TradingPair('TSLA', 'USD');
 
@@ -823,7 +823,14 @@ describe('TradingSession', {concurrent: false}, () => {
           side: OrderSide.SELL,
           type: OrderType.MARKET,
         },
-        {amount: '2', amountIn: 'base', reason: 'entered the ranking', side: OrderSide.BUY, type: OrderType.MARKET},
+        {
+          amount: '2',
+          amountIn: 'base',
+          pair,
+          reason: 'entered the ranking',
+          side: OrderSide.BUY,
+          type: OrderType.MARKET,
+        },
       ]);
 
       await session.start();
@@ -870,6 +877,15 @@ describe('TradingSession', {concurrent: false}, () => {
       expect(lookups, 'forty instruments asked twice each is eighty requests a rebalance does not need').toHaveLength(
         1
       );
+    });
+
+    it('refuses a list entry that does not name its instrument', () => {
+      const advised: StrategyAdvice = [
+        // @ts-expect-error A list is about several instruments, so falling back to the session's own would be a guess.
+        {amount: '1', amountIn: 'base', side: OrderSide.SELL, type: OrderType.MARKET},
+      ];
+
+      expect(advised).toHaveLength(1);
     });
 
     it('keeps an order on another instrument out of the state of its own pair', async () => {
