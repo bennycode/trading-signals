@@ -145,7 +145,7 @@ describe('AlpacaMarketData', () => {
       return {c: 100, h: 101, l: 99, n: 1, o: 100, t: new Date(openTimeInMillis).toISOString(), v: 1, vw: 100};
     }
 
-    it('asks for many symbols per request instead of one request per symbol', async () => {
+    it('asks for every symbol in one request instead of one request per symbol', async () => {
       mockMethods.getStockBarsLatest.mockResolvedValue({bars: {}});
       mockMethods.getStockBars.mockResolvedValue({bars: {}, next_page_token: null});
       const pairs = Array.from({length: 95}, (_unused, index) => new TradingPair(`SYM${index}`, 'USD'));
@@ -153,7 +153,20 @@ describe('AlpacaMarketData', () => {
       await new AlpacaMarketData(credentials).getRecentCandlesForPairs(pairs, 10, ONE_DAY);
 
       const batches = mockMethods.getStockBars.mock.calls.map(([request]) => request.symbols.split(',').length);
-      expect(batches, 'ninety-five symbols is three requests, not ninety-five').toEqual([40, 40, 15]);
+      expect(batches, 'ninety-five symbols is one request, not ninety-five').toEqual([95]);
+    });
+
+    it('follows the page token, asking again for the same symbols', async () => {
+      mockMethods.getStockBarsLatest.mockResolvedValue({bars: {}});
+      mockMethods.getStockBars
+        .mockResolvedValueOnce({bars: {}, next_page_token: 'second'})
+        .mockResolvedValueOnce({bars: {}, next_page_token: null});
+      const pairs = [new TradingPair('AAPL', 'USD'), new TradingPair('MSFT', 'USD')];
+
+      await new AlpacaMarketData(credentials).getRecentCandlesForPairs(pairs, 10, ONE_DAY);
+
+      const tokens = mockMethods.getStockBars.mock.calls.map(([request]) => request.page_token);
+      expect(tokens, 'a page token continues the read rather than starting a new one').toEqual([undefined, 'second']);
     });
 
     it('withholds the bar that is still being built', async () => {

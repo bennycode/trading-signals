@@ -34,8 +34,6 @@ export class AlpacaMarketData extends MarketDataSource {
   static readonly STOCK_STREAM_SOURCE_IEX = 'v2/iex';
   static readonly STOCK_STREAM_SOURCE_SIP = 'v2/sip';
   static readonly CRYPTO_STREAM_SOURCE = 'v1beta3/crypto/us';
-  /** Symbols per bars request. More than this and Alpaca rejects the query string. */
-  static readonly #SYMBOLS_PER_REQUEST = 40;
   /**
    * Calendar time the window spans per bar asked for, since the endpoint takes a window and not a
    * number of bars. A daily bar costs about 1.45 calendar days (252 trading days in 365), and the
@@ -148,38 +146,44 @@ export class AlpacaMarketData extends MarketDataSource {
      */
     const end = new Date();
     const start = new Date(end.getTime() - count * intervalInMillis * AlpacaMarketData.#CALENDAR_SPAN_PER_BAR);
-    const symbols = [...byPair.keys()];
+    const symbols = [...byPair.keys()].join(',');
 
-    for (let index = 0; index < symbols.length; index += AlpacaMarketData.#SYMBOLS_PER_REQUEST) {
-      const batch = symbols.slice(index, index + AlpacaMarketData.#SYMBOLS_PER_REQUEST);
-      let pageToken: string | undefined;
+    /*
+     * Every symbol goes in one request: there is no symbol cap, and `limit` bounds a page at 10,000
+     * bars across all of them, so the page token is what the read is really paced by. Splitting the
+     * list into batches only wastes a partial page at each seam.
+     */
+    let pageToken: string | undefined;
 
-      do {
-        const response = await this.#alpacaAPI.getStockBars({
-          adjustment: AlpacaAPI.CONTINUOUS_PRICE_ADJUSTMENT,
-          end: end.toISOString(),
-          feed,
-          limit: 10_000,
-          ...(pageToken === undefined ? {} : {page_token: pageToken}),
-          start: start.toISOString(),
-          symbols: batch.join(','),
-          timeframe,
-        });
+    while (symbols.length > 0) {
+      const response = await this.#alpacaAPI.getStockBars({
+        adjustment: AlpacaAPI.CONTINUOUS_PRICE_ADJUSTMENT,
+        end: end.toISOString(),
+        feed,
+        limit: 10_000,
+        ...(pageToken === undefined ? {} : {page_token: pageToken}),
+        start: start.toISOString(),
+        symbols,
+        timeframe,
+      });
 
-        for (const [symbol, bars] of Object.entries(response.bars)) {
-          const pair = byPair.get(symbol);
-          if (!pair) {
-            continue;
-          }
-          const key = pair.asString('/');
-          const candles = bySymbol.get(key) ?? [];
-          for (const bar of bars) {
-            candles.push(AlpacaBrokerMapper.toCandle(bar, pair, intervalInMillis));
-          }
-          bySymbol.set(key, candles);
+      for (const [symbol, bars] of Object.entries(response.bars)) {
+        const pair = byPair.get(symbol);
+        if (!pair) {
+          continue;
         }
-        pageToken = response.next_page_token ?? undefined;
-      } while (pageToken);
+        const key = pair.asString('/');
+        const candles = bySymbol.get(key) ?? [];
+        for (const bar of bars) {
+          candles.push(AlpacaBrokerMapper.toCandle(bar, pair, intervalInMillis));
+        }
+        bySymbol.set(key, candles);
+      }
+
+      pageToken = response.next_page_token ?? undefined;
+      if (pageToken === undefined) {
+        break;
+      }
     }
 
     const nowInMillis = Date.now();
