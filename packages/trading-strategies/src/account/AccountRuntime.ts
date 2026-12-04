@@ -1,9 +1,8 @@
 import {EventEmitter} from 'node:events';
-import {CandleBatcher, ONE_MINUTE_IN_MS} from '@typedtrader/exchange';
-import type {Broker, Candle, CandleFeed, Fill, OneMinuteBatchedCandle, TradingPair} from '@typedtrader/exchange';
+import type {Broker, CandleFeed, Fill, OneMinuteBatchedCandle, TradingPair} from '@typedtrader/exchange';
 import type {TradingSessionState} from '../trader/TradingSessionTypes.js';
 import type {AccountLedger, AccountSnapshot} from './AccountLedger.js';
-import {OrdersAwaitingFill, sessionStateOf} from './candleRun.js';
+import {CandleRun} from './CandleRun.js';
 import type {DesiredOrder, OrderRouter, RouteOutcome} from './OrderRouter.js';
 
 /** What a strategy decides from: one reading of the account, and the market. */
@@ -156,111 +155,40 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
       throw new Error(`A strategy "${id}" is already running on this account.`);
     }
     this.#running.add(id);
-    let stopped = false;
-    const cleanup: (() => void)[] = [() => this.#running.delete(id)];
-    /*
-     * Asked to cancel, it cancels every time it is called until nothing of the strategy is left on the
-     * book, and throws while something is: a cancel the broker has not confirmed may still fill.
-     */
-    const stop = async (options?: {cancelOpenOrders: boolean}) => {
-      if (!stopped) {
-        stopped = true;
-        cleanup.forEach(step => step());
-      }
-      await this.settled(id);
-      if (options?.cancelOpenOrders) {
-        const outcome = await this.#inTurn(id, () =>
-          this.#decide(
-            {id},
-            () => [{orders: [], pair}],
-            () => false
-          )
-        );
-        const left = outcome.flatMap(({outcomes}) => outcomes).filter(result => result.status !== 'cancelled');
-        if (left.length > 0) {
-          throw new Error(`Orders of strategy "${id}" on ${pair.asString('/')} are still being cancelled.`);
-        }
-      }
-      if (this.#ledger.ownerOf(pair) === undefined) {
-        this.#ledger.unfollow(pair);
-      }
-    };
-    await this.#ledger.start().catch(async (error: unknown) => {
-      await stop();
-      throw error;
+    const candleRun = new CandleRun({
+      host: {
+        decide: (decide, stopped) =>
+          this.#decide({id, onOutcome: outcome => strategy.onOutcome?.(outcome)}, decide, stopped, {keepOwned: true}),
+        fail: error => this.#fail(id, error),
+        heard: fill => this.emit('fill', id, fill),
+        inTurn: step => this.#inTurn(id, step),
+        ledger: this.#ledger,
+        market: this.#market,
+        now: this.#now,
+        router: this.#router,
+        settled: () => this.settled(id),
+      },
+      id,
+      pair,
+      source,
+      strategy,
     });
-    const ownedBefore = this.#ledger.ownerOf(pair);
     try {
-      const [rules, feeRates] = await Promise.all([source.getTradingRules(pair), source.getFeeRates(pair)]);
-      /*
-       * Adding a strategy on a pair is the user giving it that pair, with whatever is held there: the
-       * position it is to manage may well have been bought by hand. Another strategy's pair is refused.
-       */
-      await this.#ledger.claim(pair, id);
-      // Followed from the start, so the orders it left working before a restart are its own again.
-      this.#ledger.follow(pair);
-      const awaiting = new OrdersAwaitingFill([]);
-      const stateOf = (snapshot: AccountSnapshot) =>
-        sessionStateOf({awaiting, feeRates, now: this.#now(), pair, rules, snapshot});
-      // The orders it left working before a restart are the ones the journal says it placed.
-      for (const order of (await this.#ledger.read()).openOrders.get(pair.asString('/')) ?? []) {
-        if (await this.#router.placedBy(id, pair, order.id)) {
-          awaiting.note([order]);
-        }
-      }
-
-      // Listening before warming up, so a fill that lands meanwhile waits its turn rather than being lost.
-      cleanup.push(
-        this.#ledger.onFill(fill => {
-          if (fill.pair.asString('/') !== pair.asString('/')) {
-            return;
-          }
-          // Claimed in turn: a market order can fill before the decision that placed it has noted it.
-          void this.#inTurn(id, async () => {
-            // A placement whose answer was lost was never noted; the journal still knows it as the strategy's.
-            if (awaiting.claim(fill) || (await this.#router.placedBy(id, pair, fill.order_id))) {
-              this.emit('fill', id, fill);
-              await strategy.onFill?.(fill, stateOf(await this.#ledger.read()));
-            }
-            return [];
-          }).catch(error => this.#fail(id, error));
-        })
-      );
-      await this.#inTurn(id, async () => {
-        await strategy.init?.(this.#market, pair);
-        return [];
-      });
-
-      const topic = await source.watchCandles(pair, ONE_MINUTE_IN_MS, new Date(this.#now()).toISOString());
-      const onCandle = (raw: Candle) => {
-        void this.#inTurn(id, async () => {
-          const candle = oneMinute(raw);
-          const outcome = await this.#decide(
-            {id, onOutcome: outcome => strategy.onOutcome?.(outcome)},
-            async context =>
-              onlyOn(pair, await strategy.decide({...context, candle, pair, state: stateOf(context.snapshot)})),
-            () => stopped
-          );
-          awaiting.note(
-            outcome.flatMap(({outcomes}) => outcomes.flatMap(result => ('order' in result ? [result.order] : [])))
-          );
-          return outcome;
-        }).catch(error => this.#fail(id, error));
-      };
-      source.on(topic, onCandle);
-      cleanup.push(() => {
-        source.off(topic, onCandle);
-        source.unwatchCandles(topic);
-      });
+      await candleRun.start();
     } catch (error) {
-      await stop();
-      // A pair it took just now is given back; one it owned before, from an earlier run, stays its own.
-      if (ownedBefore === undefined && this.#ledger.ownerOf(pair) === id) {
-        await this.#ledger.releaseIfIdle(pair, id).catch(() => undefined);
-      }
+      this.#running.delete(id);
       throw error;
     }
-    return stop;
+    // The id stays taken until the run has stopped for good, so an old handle never stops a new run.
+    let finished = false;
+    return async options => {
+      if (finished) {
+        return;
+      }
+      await candleRun.stop(options);
+      finished = true;
+      this.#running.delete(id);
+    };
   }
 
   /** Resolves once no decision of the strategy is under way, so a stopped one has truly stopped. */
@@ -307,7 +235,8 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
   async #decide(
     strategy: Pick<AccountStrategy, 'id' | 'onOutcome'>,
     decide: (context: StrategyContext) => Promise<Decision> | Decision,
-    stopped: () => boolean
+    stopped: () => boolean,
+    options: {keepOwned?: boolean} = {}
   ): Promise<DecisionOutcome> {
     if (stopped()) {
       return [];
@@ -343,7 +272,7 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
           continue;
         }
         try {
-          outcome.push({outcomes: await this.#route(strategy.id, pair, orders, stopped, snapshot), pair});
+          outcome.push({outcomes: await this.#route(strategy.id, pair, orders, stopped, snapshot, options), pair});
         } catch (error) {
           this.#fail(strategy.id, error);
         }
@@ -366,7 +295,8 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
     pair: TradingPair,
     orders: readonly DesiredOrder[],
     stopped: () => boolean,
-    decidedOn: AccountSnapshot
+    decidedOn: AccountSnapshot,
+    options: {keepOwned?: boolean}
   ): Promise<RouteOutcome[]> {
     let outcomes: RouteOutcome[];
     try {
@@ -386,7 +316,8 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
         this.#fail(strategyId, result.reason);
       }
     }
-    if (orders.length === 0) {
+    // A candle strategy wanting nothing on its pair for now still has it; it gives it up when it stops.
+    if (orders.length === 0 && !options.keepOwned) {
       // A failed release is reported on its own, so the cancels the route did are still heard about.
       try {
         await this.#router.releaseIfIdle(strategyId, pair);
@@ -408,24 +339,4 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
       /* The failure was reported; what the listener did with it is its own concern. */
     }
   }
-}
-
-/** Strategies decide on one-minute candles; a feed that sends anything else is a wiring mistake. */
-function oneMinute(raw: Candle): OneMinuteBatchedCandle {
-  const candle = CandleBatcher.isBatchedCandle(raw) ? raw : CandleBatcher.toBatchedCandle(raw);
-  if (!CandleBatcher.isOneMinuteCandle(candle)) {
-    throw new Error(`Strategies decide on 1-minute candles, but received one of ${candle.sizeInMillis} ms.`);
-  }
-  return candle;
-}
-
-/** A candle strategy trades the pair it was given, and nothing else. */
-function onlyOn(pair: TradingPair, decision: Decision): Decision {
-  const elsewhere = decision.filter(entry => entry.pair.asString('/') !== pair.asString('/'));
-  if (elsewhere.length > 0) {
-    throw new Error(
-      `A candle strategy on ${pair.asString('/')} decided about ${elsewhere.map(entry => entry.pair.asString('/')).join(', ')}.`
-    );
-  }
-  return decision;
 }

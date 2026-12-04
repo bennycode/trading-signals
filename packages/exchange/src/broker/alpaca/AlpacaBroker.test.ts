@@ -466,7 +466,7 @@ describe('AlpacaBroker', {concurrent: false}, () => {
       expect(
         await exchange.findOrderByClientId(aapl, 'momentum:AAPL:buy:2026-12'),
         'a placement whose answer was lost turns out to have filled'
-      ).toEqual({filledSize: '5', kind: 'closed'});
+      ).toEqual({filledSize: '5', kind: 'closed', orderId: 'order-789'});
       expect(await exchange.findOrderByClientId(aapl, 'never-sent')).toBeUndefined();
       mockMethods.getOrderByClientOrderId.mockResolvedValueOnce({...filled, status: AlpacaOrderStatus.CALCULATED});
       expect(

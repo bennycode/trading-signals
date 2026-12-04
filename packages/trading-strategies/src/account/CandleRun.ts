@@ -1,0 +1,201 @@
+import {CandleBatcher, ONE_MINUTE_IN_MS} from '@typedtrader/exchange';
+import type {Candle, Fill, OneMinuteBatchedCandle, TradingPair} from '@typedtrader/exchange';
+import type {TradingSessionState} from '../trader/TradingSessionTypes.js';
+import type {AccountLedger, AccountSnapshot} from './AccountLedger.js';
+import type {CandleSource, CandleStrategy, Decision, DecisionOutcome, StrategyContext} from './AccountRuntime.js';
+import {OrdersAwaitingFill, sessionStateOf} from './fillGrace.js';
+import type {OrderRouter} from './OrderRouter.js';
+
+/** What a candle run needs from the runtime it runs on, already bound to the run's strategy. */
+export type RunHost = {
+  /** Decides in the strategy's turn and carries the decision out, without giving its pair up. */
+  decide(decide: (context: StrategyContext) => Promise<Decision>, stopped: () => boolean): Promise<DecisionOutcome>;
+  fail(error: unknown): void;
+  heard(fill: Fill): void;
+  inTurn(step: () => Promise<DecisionOutcome>): Promise<DecisionOutcome>;
+  ledger: AccountLedger;
+  market: StrategyContext['market'];
+  now: () => number;
+  router: OrderRouter;
+  settled(): Promise<void>;
+};
+
+/** One candle strategy on one pair: warmed up, listening to the pair's minutes, and hearing its fills. */
+export class CandleRun {
+  readonly #host: RunHost;
+  readonly #id: string;
+  readonly #pair: TradingPair;
+  readonly #source: CandleSource;
+  readonly #strategy: CandleStrategy;
+  readonly #awaiting = new OrdersAwaitingFill([]);
+  /** Fills on the pair not yet handed to the strategy, kept until one is, so none is ever dropped. */
+  readonly #undelivered: Fill[] = [];
+  readonly #cleanup: (() => void)[] = [];
+  #stateOf: ((snapshot: AccountSnapshot) => TradingSessionState) | undefined;
+  #stopped = false;
+
+  constructor(options: {host: RunHost; id: string; pair: TradingPair; source: CandleSource; strategy: CandleStrategy}) {
+    this.#host = options.host;
+    this.#id = options.id;
+    this.#pair = options.pair;
+    this.#source = options.source;
+    this.#strategy = options.strategy;
+  }
+
+  /** Resolves once warmed up and listening. A pair it took for this run is given back if it cannot get there. */
+  async start(): Promise<void> {
+    const {ledger} = this.#host;
+    await ledger.start();
+    // Listening first, so a fill that lands while it starts is kept for it rather than lost.
+    this.#cleanup.push(
+      ledger.onFill(fill => {
+        if (fill.pair.asString('/') === this.#pair.asString('/')) {
+          this.#undelivered.push(fill);
+          void this.#host.inTurn(() => this.#deliverFills()).catch(error => this.#host.fail(error));
+        }
+      })
+    );
+    const ownedBefore = ledger.ownerOf(this.#pair);
+    try {
+      await this.#prepare();
+    } catch (error) {
+      await this.stop();
+      // A pair it only just took goes back, whatever is held there; one it owned from an earlier run stays.
+      if (ownedBefore === undefined) {
+        await ledger.disown(this.#id).catch(() => undefined);
+      }
+      throw error;
+    }
+  }
+
+  async #prepare(): Promise<void> {
+    const {ledger, router} = this.#host;
+    const [rules, feeRates] = await Promise.all([
+      this.#source.getTradingRules(this.#pair),
+      this.#source.getFeeRates(this.#pair),
+    ]);
+    /*
+     * Adding a strategy on a pair is the user giving it that pair, with whatever is held there: the
+     * position it is to manage may well have been bought by hand. Another strategy's pair is refused.
+     */
+    await ledger.claim(this.#pair, this.#id);
+    // Followed from the start, so the orders it left working before a restart are its own again.
+    ledger.follow(this.#pair);
+    for (const order of (await ledger.read()).openOrders.get(this.#pair.asString('/')) ?? []) {
+      if (await router.placedBy(this.#id, this.#pair, order.id)) {
+        this.#awaiting.note([order]);
+      }
+    }
+    await this.#host.inTurn(async () => {
+      await this.#strategy.init?.(this.#host.market, this.#pair);
+      this.#stateOf = snapshot =>
+        sessionStateOf({awaiting: this.#awaiting, feeRates, now: this.#host.now(), pair: this.#pair, rules, snapshot});
+      // Fills that landed while it warmed up reach it now, before its first candle.
+      return this.#deliverFills();
+    });
+
+    const topic = await this.#source.watchCandles(
+      this.#pair,
+      ONE_MINUTE_IN_MS,
+      new Date(this.#host.now()).toISOString()
+    );
+    const onCandle = (raw: Candle) => {
+      void this.#host.inTurn(() => this.#onCandle(raw)).catch(error => this.#host.fail(error));
+    };
+    this.#source.on(topic, onCandle);
+    this.#cleanup.push(() => {
+      this.#source.off(topic, onCandle);
+      this.#source.unwatchCandles(topic);
+    });
+  }
+
+  async #onCandle(raw: Candle): Promise<DecisionOutcome> {
+    const candle = oneMinute(raw);
+    // A fill whose delivery failed is tried again first: the decision below depends on it.
+    await this.#deliverFills();
+    const stateOf = this.#stateOf;
+    if (!stateOf) {
+      return [];
+    }
+    const outcome = await this.#host.decide(
+      async context =>
+        onlyOn(
+          this.#pair,
+          await this.#strategy.decide({...context, candle, pair: this.#pair, state: stateOf(context.snapshot)})
+        ),
+      () => this.#stopped
+    );
+    this.#awaiting.note(
+      outcome.flatMap(({outcomes}) => outcomes.flatMap(result => ('order' in result ? [result.order] : [])))
+    );
+    return outcome;
+  }
+
+  /**
+   * Hands the strategy the fills of its own orders, oldest first. One that cannot be handed over, because
+   * the account could not be read, stays queued with those after it for the next try.
+   */
+  async #deliverFills(): Promise<DecisionOutcome> {
+    const stateOf = this.#stateOf;
+    while (stateOf && this.#undelivered[0]) {
+      const fill = this.#undelivered[0];
+      // A placement whose answer was lost was never noted; the journal still knows it as the strategy's.
+      const ours = this.#awaiting.has(fill) || (await this.#host.router.placedBy(this.#id, this.#pair, fill.order_id));
+      if (ours) {
+        const state = stateOf(await this.#host.ledger.read());
+        this.#host.heard(fill);
+        await this.#strategy.onFill?.(fill, state);
+        this.#awaiting.claim(fill);
+      }
+      this.#undelivered.shift();
+    }
+    return [];
+  }
+
+  /**
+   * Stops listening. With `cancelOpenOrders` it also takes the strategy's orders off the book and gives
+   * the pair up, and throws while anything is left there, since a cancel the broker has not confirmed
+   * may still fill: asked again, it cancels again.
+   */
+  async stop(options?: {cancelOpenOrders: boolean}): Promise<void> {
+    if (!this.#stopped) {
+      this.#stopped = true;
+      this.#cleanup.forEach(step => step());
+    }
+    await this.#host.settled();
+    const {ledger, router} = this.#host;
+    if (options?.cancelOpenOrders) {
+      await this.#host.inTurn(async () => {
+        const outcomes = await router.route(this.#id, this.#pair, [], {decidedOn: await ledger.read()});
+        if (outcomes.some(result => result.status !== 'cancelled')) {
+          throw new Error(`Orders of strategy "${this.#id}" on ${this.#pair.asString('/')} are still being cancelled.`);
+        }
+        await router.releaseIfIdle(this.#id, this.#pair);
+        return [];
+      });
+    }
+    if (ledger.ownerOf(this.#pair) === undefined) {
+      ledger.unfollow(this.#pair);
+    }
+  }
+}
+
+/** Strategies decide on one-minute candles; a feed that sends anything else is a wiring mistake. */
+function oneMinute(raw: Candle): OneMinuteBatchedCandle {
+  const candle = CandleBatcher.isBatchedCandle(raw) ? raw : CandleBatcher.toBatchedCandle(raw);
+  if (!CandleBatcher.isOneMinuteCandle(candle)) {
+    throw new Error(`Strategies decide on 1-minute candles, but received one of ${candle.sizeInMillis} ms.`);
+  }
+  return candle;
+}
+
+/** A candle strategy trades the pair it was given, and nothing else. */
+function onlyOn(pair: TradingPair, decision: Decision): Decision {
+  const elsewhere = decision.filter(entry => entry.pair.asString('/') !== pair.asString('/'));
+  if (elsewhere.length > 0) {
+    throw new Error(
+      `A candle strategy on ${pair.asString('/')} decided about ${elsewhere.map(entry => entry.pair.asString('/')).join(', ')}.`
+    );
+  }
+  return decision;
+}

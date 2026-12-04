@@ -54,7 +54,7 @@ export class Reconciler {
     }
     for (const entry of entries.filter(({status}) => status === 'placing')) {
       const found = await this.#broker.findOrderByClientId(pair, entry.clientOrderId);
-      if (found?.kind === 'open' ? found.order.id === orderId : new Big(found?.filledSize ?? 0).gt(0)) {
+      if ((found?.kind === 'open' ? found.order.id : found?.orderId) === orderId) {
         return true;
       }
     }

@@ -317,7 +317,7 @@ export abstract class BrokerMock extends Broker {
       .reduce((sum, fill) => sum.plus(fill.size), new Big(0))
       .toFixed();
     const open = this.#pendingOrders.find(order => order.id === orderId);
-    return open ? {filledSize, kind: 'open', order: open} : {filledSize, kind: 'closed'};
+    return open ? {filledSize, kind: 'open', order: open} : {filledSize, kind: 'closed', orderId};
   }
 
   /** Stop orders are simulated; stop-limit orders are not, see {@link placeOrder}. */

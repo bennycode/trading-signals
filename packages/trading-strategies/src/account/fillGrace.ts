@@ -34,6 +34,11 @@ export class OrdersAwaitingFill {
     }
   }
 
+  /** Whether the fill is of one of the strategy's orders. */
+  has(fill: Fill): boolean {
+    return this.#orders.has(fill.order_id);
+  }
+
   /** Whether the fill is of one of the strategy's orders; it is forgotten once heard. */
   claim(fill: Fill): boolean {
     return this.#orders.delete(fill.order_id);

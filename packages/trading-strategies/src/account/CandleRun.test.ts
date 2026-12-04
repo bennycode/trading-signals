@@ -6,7 +6,7 @@ import type {TradingSessionState} from '../trader/TradingSessionTypes.js';
 import {AccountLedger} from './AccountLedger.js';
 import {AccountRuntime} from './AccountRuntime.js';
 import type {CandleContext, CandleStrategy, Decision} from './AccountRuntime.js';
-import {OrdersAwaitingFill} from './candleRun.js';
+import {OrdersAwaitingFill} from './fillGrace.js';
 import {InMemoryOrderJournal} from './OrderJournal.js';
 import {InMemoryOwnershipStore} from './OwnershipStore.js';
 import {OrderRouter} from './OrderRouter.js';
@@ -342,6 +342,147 @@ describe('AccountRuntime on candles, when things go wrong', {concurrent: false},
     await runtime.settled('candles');
 
     expect(failures).toEqual([expect.stringMatching(/1-minute candles/)]);
+  });
+});
+
+describe('AccountRuntime on candles, second review', {concurrent: false}, () => {
+  const limitAt = (price: string, side: OrderSide = OrderSide.BUY) =>
+    ({
+      advice: {amount: '1', amountIn: 'base', price, side, type: OrderType.LIMIT},
+      slot: 'order',
+    }) as const;
+
+  it('fails a stop it cannot verify, instead of reporting the book clear', async () => {
+    const {broker, decided, minute, runtime} = createAccount();
+    const stop = await runtime.addOnCandles(
+      strategy(decided, ({pair}) => [{orders: [limitAt('50')], pair}]),
+      {id: 'candles', pair: aapl}
+    );
+    await minute(1, '100');
+    vi.spyOn(broker, 'listBalances').mockRejectedValueOnce(new Error('unreachable'));
+
+    await expect(stop({cancelOpenOrders: true})).rejects.toThrow('unreachable');
+    expect(await broker.getOpenOrders(aapl), 'its limit is still there').toHaveLength(1);
+  });
+
+  it('does not take a fill by hand for the fill of its own lost placement', async () => {
+    const {broker, decided, minute, runtime} = createAccount();
+    const buyer = strategy(decided, ({pair}) => (decided.length === 1 ? [{orders: [limitAt('90')], pair}] : []));
+    await runtime.addOnCandles(buyer, {id: 'candles', pair: aapl});
+    const place = broker.placeLimitOrder.bind(broker);
+    vi.spyOn(broker, 'placeLimitOrder').mockImplementationOnce(async (...args) => {
+      await place(...args);
+      throw Object.assign(new Error('timeout of 30000ms exceeded'), {status: 0});
+    });
+    await minute(1, '100');
+
+    await broker.placeLimitOrder(aapl, {price: '95', side: OrderSide.BUY, size: '1'});
+    await minute(2, '80');
+
+    expect(buyer.fills, 'its own lost limit filled, and so did the one placed by hand beside it').toHaveLength(1);
+  });
+
+  it('keeps a fill it could not hand over, and hands it over on the next minute', async () => {
+    const {broker, decided, minute, runtime} = createAccount();
+    const buyer = strategy(decided, ({pair}) => (decided.length === 1 ? [{orders: [limitAt('90')], pair}] : []));
+    await runtime.addOnCandles(buyer, {id: 'candles', pair: aapl});
+    await minute(1, '100');
+    const balances = broker.listBalances.bind(broker);
+    // The read after the fill fails once; the candle's own read succeeds.
+    vi.spyOn(broker, 'listBalances')
+      .mockRejectedValueOnce(new Error('unreachable'))
+      .mockImplementation(() => balances());
+
+    await minute(2, '80');
+    await minute(3, '80');
+
+    expect(buyer.fills, 'its limit at 90').toHaveLength(1);
+  });
+
+  it('hears a fill that lands while it starts up, before it read its orders', async () => {
+    const {broker, decided, minute, runtime} = createAccount();
+    const first = await runtime.addOnCandles(
+      strategy(decided, ({pair}) => [{orders: [limitAt('90')], pair}]),
+      {id: 'candles', pair: aapl}
+    );
+    await minute(1, '100');
+    await first();
+    const rules = Promise.withResolvers<void>();
+    const getRules = broker.getTradingRules.bind(broker);
+    vi.spyOn(broker, 'getTradingRules').mockImplementationOnce(async pair => {
+      await rules.promise;
+      return getRules(pair);
+    });
+    const again = strategy(decided, () => []);
+
+    const started = runtime.addOnCandles(again, {id: 'candles', pair: aapl});
+    await vi.waitFor(() => expect(broker.getTradingRules).toHaveBeenCalled());
+    broker.processCandle(candle(2, '80'));
+    await new Promise(resolve => setTimeout(resolve, 10));
+    rules.resolve();
+    await started;
+    await runtime.settled('candles');
+
+    expect(again.fills, 'its limit at 90, which filled while it was starting').toHaveLength(1);
+  });
+
+  it('keeps its id until it has stopped, so an old handle cannot stop a new run', async () => {
+    const {broker, decided, minute, runtime} = createAccount();
+    const stop = await runtime.addOnCandles(
+      strategy(decided, ({pair}) => [{orders: [limitAt('50')], pair}]),
+      {id: 'candles', pair: aapl}
+    );
+    await minute(1, '100');
+    vi.spyOn(broker, 'cancelOrderById').mockResolvedValueOnce(undefined);
+    await expect(stop({cancelOpenOrders: true})).rejects.toThrow(/still being cancelled/);
+
+    await expect(
+      runtime.addOnCandles(
+        strategy(decided, () => []),
+        {id: 'candles', pair: aapl}
+      )
+    ).rejects.toThrow(/already running/);
+    await stop({cancelOpenOrders: true}).catch(() => undefined);
+    await stop({cancelOpenOrders: true});
+    const next = await runtime.addOnCandles(
+      strategy(decided, ({pair}) => [{orders: [limitAt('60')], pair}]),
+      {id: 'candles', pair: aapl}
+    );
+    await minute(2, '100');
+    await stop({cancelOpenOrders: true});
+
+    expect(
+      (await broker.getOpenOrders(aapl)).map(order => order.type === 'LIMIT' && order.price),
+      'the new run keeps its order'
+    ).toEqual(['60']);
+    await next();
+  });
+
+  it('gives back a pair it just took when it cannot start, even with a position there', async () => {
+    const {broker, decided, ledger, runtime} = createAccount();
+    await broker.placeMarketOrder(aapl, {side: OrderSide.BUY, size: '100', sizeInCounter: true});
+    broker.processCandle(candle(1, '100'));
+    const broken = strategy(decided, () => []);
+    broken.init = async () => {
+      throw new Error('no history');
+    };
+
+    await expect(runtime.addOnCandles(broken, {id: 'candles', pair: aapl})).rejects.toThrow('no history');
+
+    expect(ledger.ownerOf(aapl), 'a held position does not keep a failed start its owner').toBeUndefined();
+  });
+
+  it('keeps its pair while it wants nothing on it for a while', async () => {
+    const {decided, ledger, minute, runtime} = createAccount();
+    await runtime.addOnCandles(
+      strategy(decided, ({pair}) => (decided.length === 1 ? [{orders: [limitAt('50')], pair}] : [{orders: [], pair}])),
+      {id: 'candles', pair: aapl}
+    );
+
+    await minute(1, '100');
+    await minute(2, '100');
+
+    expect(ledger.ownerOf(aapl), 'withdrawing its order is not giving its pair up').toBe('candles');
   });
 });
 

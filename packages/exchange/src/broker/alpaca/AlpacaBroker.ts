@@ -190,7 +190,7 @@ export class AlpacaBroker extends Broker implements CandleFeed {
     // A fully filled order can still be settling (`calculated`), but nothing more will fill.
     const fullyFilled = order.qty !== null && new Big(order.filled_qty).gte(order.qty);
     return AlpacaBroker.#FINISHED.has(order.status) || fullyFilled
-      ? {filledSize: order.filled_qty, kind: 'closed'}
+      ? {filledSize: order.filled_qty, kind: 'closed', orderId: order.id}
       : {filledSize: order.filled_qty, kind: 'open', order: AlpacaBrokerMapper.toOpenOrder(order, pair)};
   }
 

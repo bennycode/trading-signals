@@ -190,7 +190,11 @@ export type PendingOrder = PendingLimitOrder | PendingMarketOrder | PendingStopO
  * it has filled either way, since an order can fill in parts. A finished order that filled nothing
  * was cancelled, expired or refused.
  */
-export type ClientOrderState = {filledSize: string} & ({kind: 'open'; order: PendingOrder} | {kind: 'closed'});
+export type ClientOrderState = {filledSize: string} & (
+  | {kind: 'open'; order: PendingOrder}
+  /** `orderId` is the broker's id of the finished order, which is what its fills name. */
+  | {kind: 'closed'; orderId: string}
+);
 
 export interface Balance {
   /** How much of the position is available */
