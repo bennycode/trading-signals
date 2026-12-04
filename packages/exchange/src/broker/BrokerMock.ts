@@ -230,16 +230,16 @@ export abstract class BrokerMock extends Broker {
 
     const rules = await this.getTradingRules(pair);
     const lastClose = this.#lastCloses.get(pair.asString('/'));
-    const size = this.#validatedSize(options, rules, lastClose);
     const increment = new Big(rules.counter_increment);
     const limitPrice =
       options.type === OrderType.LIMIT ? roundDownToIncrement(new Big(options.price), increment) : undefined;
     const stopPrice =
       options.type === OrderType.STOP ? roundDownToIncrement(new Big(options.stopPrice), increment) : undefined;
-    // Checked before anything is held: a negative price would reserve a negative amount.
+    // Checked first: a price of zero would also fail the size rules, with a message that hides why.
     for (const price of [limitPrice, stopPrice]) {
       assert.ok(price === undefined || price.gt(0), `Price "${price?.toFixed()}" rounds to zero or below`);
     }
+    const size = this.#validatedSize(options, rules, lastClose);
     // A venue refuses a sell stop the market has already traded through, rather than resting it.
     assert.ok(
       !stopPrice || !lastClose || stopPrice.lt(lastClose),

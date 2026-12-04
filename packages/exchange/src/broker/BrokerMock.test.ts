@@ -417,9 +417,9 @@ describe('BrokerMock', () => {
       const exchange = createExchange('5', '1000');
       exchange.processCandle(createCandle({close: '100', open: '100'}));
 
-      await expect(exchange.placeStopOrder(pair, {side: OrderSide.SELL, size: '1', stopPrice: '-5'})).rejects.toThrow(
-        'rounds to zero or below'
-      );
+      await expect(
+        exchange.placeStopOrder(pair, {side: OrderSide.SELL, size: '1', stopPrice: '0.004'})
+      ).rejects.toThrow('rounds to zero or below');
       expect((await exchange.getAvailableBalances(pair)).base.toFixed(), 'nothing was held').toBe('5');
     });
 
