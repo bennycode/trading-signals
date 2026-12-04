@@ -79,7 +79,7 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
       // A decision still queued when the run is stopped is not asked for.
-      await this.#inTurn(strategy, () => this.#decide(strategy, () => stopped));
+      await this.#inTurn(strategy, () => this.#decide(strategy, () => stopped)).catch(() => undefined);
       if (!stopped) {
         timer = setTimeout(() => void tick(), strategy.everyMs);
       }
@@ -107,8 +107,12 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
 
   #inTurn(strategy: AccountStrategy, step: () => Promise<DecisionOutcome>): Promise<DecisionOutcome> {
     const previous = this.#turns.get(strategy.id) ?? Promise.resolve();
-    const next = previous.then(step);
-    this.#turns.set(strategy.id, next);
+    const next = previous.then(step, step);
+    // The queue goes on after a turn that failed, so one failure never silences the strategy.
+    this.#turns.set(
+      strategy.id,
+      next.catch(() => undefined)
+    );
     return next;
   }
 
@@ -131,6 +135,10 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
 
       const outcome: {outcomes: RouteOutcome[]; pair: TradingPair}[] = [];
       for (const {orders, pair} of decision) {
+        // Stopped while deciding: what is left of the decision is not carried out.
+        if (stopped()) {
+          break;
+        }
         // One instrument that cannot be routed does not keep the rest of the decision from happening.
         try {
           outcome.push({outcomes: await this.#route(strategy.id, pair, orders), pair});
@@ -183,6 +191,11 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
   }
 
   #fail(strategyId: string, error: unknown): void {
-    this.emit('failure', strategyId, error instanceof Error ? error : new Error(String(error)));
+    // A listener that throws must not take the decision, or the clock, down with it.
+    try {
+      this.emit('failure', strategyId, error instanceof Error ? error : new Error(String(error)));
+    } catch {
+      /* The failure was reported; what the listener did with it is its own concern. */
+    }
   }
 }

@@ -166,6 +166,22 @@ describe('AccountLedger', () => {
       expect(ledger.ownerOf(aapl), 'decided from a fresh reading, not one the caller had').toBe('momentum');
     });
 
+    it('reads afresh in a turn, never sharing a reading that began before it', async () => {
+      const {broker, ledger} = createAccount();
+      ledger.follow(aapl);
+      const {promise: stale, resolve: answerStale} = Promise.withResolvers<PendingOrder[]>();
+      broker.heldOpenOrders.push(stale);
+      const background = ledger.read();
+      broker.processCandle(candle(aapl, '100'));
+      await broker.placeLimitOrder(aapl, {price: '90', side: OrderSide.BUY, size: '1'});
+
+      const inTurn = await ledger.withInstrument(aapl, turn => turn.read());
+      answerStale([]);
+      await background;
+
+      expect(inTurn.openOrders.get('AAPL/USD'), 'an order placed a moment ago is never missed').toHaveLength(1);
+    });
+
     it('lets a change claim its instrument within its own turn', async () => {
       const {ledger} = createAccount();
 
