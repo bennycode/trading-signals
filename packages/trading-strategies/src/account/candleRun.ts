@@ -71,6 +71,10 @@ export function sessionStateOf(options: {
   snapshot: AccountSnapshot;
 }): TradingSessionState {
   const {awaiting, feeRates, now, pair, rules, snapshot} = options;
+  // Orders that could not be read are not orders gone: reading them so would end the fill-report grace.
+  if (snapshot.unread.has(pair.asString('/'))) {
+    throw new Error(`The orders on ${pair.asString('/')} could not be read, so nothing is decided on them.`);
+  }
   const balances = sessionBalances(snapshot.balances, pair);
   const working = awaiting.sidesWorking(snapshot.openOrders.get(pair.asString('/')) ?? [], now);
   return {

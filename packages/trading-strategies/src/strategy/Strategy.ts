@@ -114,7 +114,7 @@ export abstract class Strategy implements CandleStrategy, TradingSessionStrategy
    */
   async decide({candle, pair, state}: CandleContext): Promise<Decision> {
     const advice = await this.onCandle(candle, state);
-    return advice ? [{orders: [{advice: inCash(advice, candle.close), slot: 'order'}], pair}] : [];
+    return advice ? [{orders: [{advice: withExpectedPrice(advice, candle.close), slot: 'order'}], pair}] : [];
   }
 
   /** Tells the user why an order went out, once it did. */
@@ -215,13 +215,13 @@ export abstract class Strategy implements CandleStrategy, TradingSessionStrategy
 }
 
 /**
- * A market buy of a quantity names no price, so the router cannot hold its cost back from other
- * strategies and refuses it. It is sent as the cash that quantity costs at the latest close instead,
- * which buys that quantity give or take how far the price moves before it fills.
+ * A market buy of a quantity names no price, so the router could not hold its cost back from other
+ * strategies. It keeps its quantity, which is all a venue without cash-sized orders like Trading212
+ * accepts, and carries the latest close as the price its cost is held at.
  */
-function inCash(advice: OrderAdvice, close: Big): OrderAdvice {
+function withExpectedPrice(advice: OrderAdvice, close: Big): OrderAdvice {
   if (advice.type !== 'MARKET' || advice.side !== 'BUY' || advice.amountIn !== 'base') {
     return advice;
   }
-  return {...advice, amount: new Big(advice.amount).times(close), amountIn: 'counter'};
+  return {...advice, expectedPrice: advice.expectedPrice ?? close};
 }

@@ -39,6 +39,28 @@ export class Reconciler {
     this.#promises = options.promises;
   }
 
+  /**
+   * Whether the strategy placed the order, by its journal. A placement whose answer was lost has no
+   * order id there yet, so the broker is asked about it by client order id: the order is the one it
+   * found working, or one that finished having filled.
+   */
+  async placedBy(strategyId: string, pair: TradingPair, orderId: string): Promise<boolean> {
+    const entries = (await this.#journal.entries(pair.asString('/'))).filter(entry => entry.strategyId === strategyId);
+    if (entries.some(entry => entry.orderId === orderId)) {
+      return true;
+    }
+    if (!this.#broker.supportsClientOrderIds) {
+      return false;
+    }
+    for (const entry of entries.filter(({status}) => status === 'placing')) {
+      const found = await this.#broker.findOrderByClientId(pair, entry.clientOrderId);
+      if (found?.kind === 'open' ? found.order.id === orderId : new Big(found?.filledSize ?? 0).gt(0)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /** Squares every journal entry of the strategy on the instrument with what the broker has. */
   async reconcile(strategyId: string, pair: TradingPair, snapshot: AccountSnapshot): Promise<Reconciled> {
     const instrument = pair.asString('/');

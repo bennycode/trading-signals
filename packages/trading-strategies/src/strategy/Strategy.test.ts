@@ -191,12 +191,12 @@ describe('Strategy', () => {
       },
     });
 
-    it('sends a market buy of a quantity as the cash it costs at the close, which the router can hold back', async () => {
+    it('keeps a market buy of a quantity, and gives the router the close to hold its cost at', async () => {
       const strategy = new Advising({amount: '2', amountIn: 'base', side: OrderSide.BUY, type: OrderType.MARKET});
 
       const [decision] = await strategy.decide(contextAt('250'));
 
-      expect(decision?.orders[0]?.advice).toMatchObject({amount: new Big(500), amountIn: 'counter'});
+      expect(decision?.orders[0]?.advice).toMatchObject({amount: '2', amountIn: 'base', expectedPrice: new Big(250)});
     });
 
     it('tells the user why, once the advised order went out', async () => {

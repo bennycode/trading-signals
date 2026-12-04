@@ -49,6 +49,11 @@ type MarketBuyBaseAdvice = OrderAdviceBase & {
   amountIn: 'base';
   /** Must be explicit — cannot derive base quantity from null without a price */
   amount: BigSource;
+  /**
+   * The price the buy is expected to fill near. The order names none, so this is only what the router
+   * holds its cost back at from other strategies; without it the router cannot, and refuses the buy.
+   */
+  expectedPrice?: BigSource;
 };
 
 type MarketBuyCounterAdvice = OrderAdviceBase & {

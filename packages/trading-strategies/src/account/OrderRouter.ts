@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import Big from 'big.js';
-import {OrderSide, OrderType, TradingPair} from '@typedtrader/exchange';
+import {OrderSide, TradingPair} from '@typedtrader/exchange';
 import type {Broker, PendingOrder} from '@typedtrader/exchange';
 import type {AdviceExecutor} from '../trader/AdviceExecutor.js';
 import {sameOrder} from '../trader/sameOrder.js';
@@ -9,7 +9,7 @@ import type {AccountLedger, AccountSnapshot, InstrumentTurn} from './AccountLedg
 import {CashPromises} from './CashPromises.js';
 import {Reconciler, type Reconciled, type Slot} from './Reconciler.js';
 import type {JournalEntry, OrderJournal} from './OrderJournal.js';
-import {canWaitFor, ExecutorCache, mayHaveLanded, ownedBase, workingOrder} from './routing.js';
+import {canWaitFor, ExecutorCache, mayHaveLanded, namesNoPrice, ownedBase, workingOrder} from './routing.js';
 
 export type RouterBroker = Pick<
   Broker,
@@ -134,6 +134,11 @@ export class OrderRouter {
       });
     }
     await this.#ledger.disown(strategyId, unresolved);
+  }
+
+  /** {@link Reconciler.placedBy}. */
+  placedBy(strategyId: string, pair: TradingPair, orderId: string): Promise<boolean> {
+    return this.#reconciler.placedBy(strategyId, pair, orderId);
   }
 
   releaseIfIdle(strategyId: string, pair: TradingPair): Promise<void> {
@@ -349,11 +354,11 @@ export class OrderRouter {
       writtenAt: this.#now(),
     };
     const buying = advice.side === OrderSide.BUY;
-    if (buying && advice.type === OrderType.MARKET && advice.amountIn === 'base') {
+    if (namesNoPrice(advice)) {
       return {
         outcome: {
           reason: new Error(
-            `A market buy sized in shares names no price, so its cost cannot be held. Size slot "${slot}" in cash or give it a limit.`
+            `A market buy sized in shares names no price, so its cost cannot be held. Size slot "${slot}" in cash, give it a limit or an expected price.`
           ),
           slot,
           status: 'refused',
