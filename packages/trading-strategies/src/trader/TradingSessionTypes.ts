@@ -96,17 +96,11 @@ export type StopOrderAdvice = OrderAdviceBase & {
 
 export type OrderAdvice = MarketOrderAdvice | LimitOrderAdvice | StopOrderAdvice;
 
-export type PairedOrderAdvice = OrderAdvice & {pair: TradingPair};
-
 /**
  * What one candle produces. A list for a strategy that decides about several instruments at once,
  * which the session places in the order given: a rebalance that sells before it buys depends on it.
- *
- * Every entry of a list names its instrument. A strategy that returns a list is deciding about more
- * than one, and an entry that forgot its instrument would otherwise trade the session's pair
- * without anything to say so.
  */
-export type StrategyAdvice = OrderAdvice | readonly PairedOrderAdvice[] | void;
+export type StrategyAdvice = OrderAdvice | readonly OrderAdvice[] | void;
 
 export interface TradingSessionState {
   /**
