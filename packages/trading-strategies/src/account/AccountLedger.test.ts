@@ -1,7 +1,7 @@
 import Big from 'big.js';
-import {describe, expect, it, vi} from 'vitest';
+import {describe, expect, it} from 'vitest';
 import {AlpacaBrokerMock, OrderSide, OrderType, TradingPair} from '@typedtrader/exchange';
-import type {Candle, Fill} from '@typedtrader/exchange';
+import type {Candle, ExchangeAvailableBalance, Fill, PendingOrder} from '@typedtrader/exchange';
 import {AccountLedger, InstrumentOwnedError} from './AccountLedger.js';
 import {InMemoryOwnershipStore} from './OwnershipStore.js';
 
@@ -24,14 +24,59 @@ function candle(pair: TradingPair, price: string, minute = 0): Candle {
   };
 }
 
+/*
+ * Stand-ins a test can hold answers back from, or make fail once, written out rather than spied on:
+ * tests here run concurrently, and a neighbour's mock restore can undo a spy halfway through a test.
+ */
+class TestBroker extends AlpacaBrokerMock {
+  balanceReads = 0;
+  readonly heldOpenOrders: Promise<PendingOrder[]>[] = [];
+  readonly heldSpendable: Promise<ExchangeAvailableBalance>[] = [];
+
+  override async listBalances() {
+    this.balanceReads++;
+    return super.listBalances();
+  }
+
+  override async getOpenOrders(pair: TradingPair) {
+    return this.heldOpenOrders.shift() ?? super.getOpenOrders(pair);
+  }
+
+  override async getAvailableBalances(pair: TradingPair) {
+    return this.heldSpendable.shift() ?? super.getAvailableBalances(pair);
+  }
+}
+
+class TestStore extends InMemoryOwnershipStore {
+  readonly failNext: {owners?: Error; setOwner?: Error} = {};
+
+  override async owners() {
+    const failure = this.failNext.owners;
+    delete this.failNext.owners;
+    if (failure) {
+      throw failure;
+    }
+    return super.owners();
+  }
+
+  override async setOwner(instrument: string, strategyId: string) {
+    const failure = this.failNext.setOwner;
+    delete this.failNext.setOwner;
+    if (failure) {
+      throw failure;
+    }
+    return super.setOwner(instrument, strategyId);
+  }
+}
+
 function createAccount(holdings: Record<string, string> = {USD: '10000'}) {
-  const broker = new AlpacaBrokerMock({
+  const broker = new TestBroker({
     balances: new Map(
       Object.entries(holdings).map(([currency, amount]) => [currency, {available: new Big(amount), hold: new Big(0)}])
     ),
     feeRates: {[OrderType.LIMIT]: new Big(0), [OrderType.MARKET]: new Big(0)},
   });
-  const store = new InMemoryOwnershipStore();
+  const store = new TestStore();
   return {broker, ledger: new AccountLedger({broker, store}), store};
 }
 
@@ -53,21 +98,17 @@ describe('AccountLedger', () => {
 
     it('answers everyone who asks at once with one reading', async () => {
       const {broker, ledger} = createAccount();
-      const listBalances = vi.spyOn(broker, 'listBalances');
 
       await Promise.all([ledger.read(), ledger.read(), ledger.read()]);
 
-      expect(
-        listBalances,
-        'the first starts a reading; the others queue one behind it and share that'
-      ).toHaveBeenCalledTimes(2);
+      expect(broker.balanceReads, 'the first starts a reading; the others queue one behind it and share that').toBe(2);
     });
 
     it('never answers a request with a reading that began before it was made', async () => {
       const {broker, ledger} = createAccount();
       ledger.follow(aapl);
-      const {promise: stale, resolve: answerStale} = Promise.withResolvers<[]>();
-      vi.spyOn(broker, 'getOpenOrders').mockReturnValueOnce(stale);
+      const {promise: stale, resolve: answerStale} = Promise.withResolvers<PendingOrder[]>();
+      broker.heldOpenOrders.push(stale);
       const first = ledger.read();
       // Placed while the first reading is still waiting for the broker, so only a later one sees it.
       broker.processCandle(candle(aapl, '100'));
@@ -146,7 +187,7 @@ describe('AccountLedger', () => {
 
     it('tries a failed start again rather than repeating its failure', async () => {
       const {broker, store} = createAccount();
-      vi.spyOn(store, 'owners').mockRejectedValueOnce(new Error('database locked'));
+      store.failNext.owners = new Error('database locked');
       const ledger = new AccountLedger({broker, store});
 
       await expect(ledger.start()).rejects.toThrow('database locked');
@@ -165,7 +206,7 @@ describe('AccountLedger', () => {
 
     it('is not taken when keeping it fails', async () => {
       const {broker, store} = createAccount();
-      vi.spyOn(store, 'setOwner').mockRejectedValueOnce(new Error('disk full'));
+      store.failNext.setOwner = new Error('disk full');
       const ledger = new AccountLedger({broker, store});
 
       await expect(ledger.claim(aapl, 'momentum')).rejects.toThrow('disk full');
@@ -203,8 +244,8 @@ describe('AccountLedger', () => {
     it('still counts cash released while a read was waiting for the broker', async () => {
       const {broker, ledger} = createAccount();
       const {release} = await ledger.takeSpendable(aapl, () => new Big('6000'));
-      const {promise: answer, resolve: respond} = Promise.withResolvers<{base: Big; counter: Big}>();
-      vi.spyOn(broker, 'getAvailableBalances').mockReturnValueOnce(answer);
+      const {promise: answer, resolve: respond} = Promise.withResolvers<ExchangeAvailableBalance>();
+      broker.heldSpendable.push(answer);
 
       const reading = ledger.takeSpendable(msft, spendable => spendable.counter);
       release();
