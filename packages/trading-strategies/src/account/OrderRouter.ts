@@ -1,13 +1,14 @@
 import {randomUUID} from 'node:crypto';
 import Big from 'big.js';
 import {OrderSide, OrderType} from '@typedtrader/exchange';
-import type {Broker, Fill, PendingOrder, TradingPair, TradingRules} from '@typedtrader/exchange';
-import {AdviceExecutor} from '../trader/AdviceExecutor.js';
+import type {Broker, Fill, PendingOrder, TradingPair} from '@typedtrader/exchange';
+import type {AdviceExecutor} from '../trader/AdviceExecutor.js';
 import {sameOrder} from '../trader/sameOrder.js';
 import type {OrderAdvice} from '../trader/TradingSessionTypes.js';
 import type {AccountLedger, AccountSnapshot, InstrumentTurn} from './AccountLedger.js';
+import {CashPromises} from './CashPromises.js';
 import type {JournalEntry, OrderJournal} from './OrderJournal.js';
-import {canWaitFor, mayHaveLanded, ownedBase, UNANSWERED_FOR_MS, workingOrder} from './routing.js';
+import {canWaitFor, ExecutorCache, mayHaveLanded, ownedBase, UNANSWERED_FOR_MS, workingOrder} from './routing.js';
 
 export type RouterBroker = Pick<
   Broker,
@@ -75,12 +76,12 @@ export class OrderRouter {
   readonly #journal: OrderJournal;
   readonly #ledger: AccountLedger;
   readonly #now: () => number;
-  readonly #executors = new Map<string, Promise<{executor: AdviceExecutor; rules: TradingRules}>>();
-  /** Cash promised to buys the broker cannot price yet, by client order id, until each is settled. */
-  readonly #unpriced = new Map<string, {orderId?: string; release: () => void}>();
+  readonly #executors: ExecutorCache;
+  readonly #promises = new CashPromises();
 
   constructor(options: {broker: RouterBroker; journal: OrderJournal; ledger: AccountLedger; now?: () => number}) {
     this.#broker = options.broker;
+    this.#executors = new ExecutorCache(options.broker);
     this.#journal = options.journal;
     this.#ledger = options.ledger;
     this.#now = options.now ?? Date.now;
@@ -88,17 +89,8 @@ export class OrderRouter {
   }
 
   readonly #onFill = (fill: Fill): void => {
-    for (const [clientOrderId, promise] of this.#unpriced) {
-      if (promise.orderId === fill.order_id) {
-        this.#settleUnpriced(clientOrderId);
-      }
-    }
+    this.#promises.filled(fill.order_id);
   };
-
-  #settleUnpriced(clientOrderId: string): void {
-    this.#unpriced.get(clientOrderId)?.release();
-    this.#unpriced.delete(clientOrderId);
-  }
 
   /** Makes the strategy's orders on the instrument the ones it asks for, slot by slot. */
   route(strategyId: string, pair: TradingPair, desired: readonly DesiredOrder[]): Promise<RouteOutcome[]> {
@@ -136,7 +128,7 @@ export class OrderRouter {
         if (entry.status === 'placing') {
           await this.#write({...entry, orderId: working.id, status: 'placed'});
         }
-        this.#notePrice(entry.clientOrderId, working.id);
+        await this.#squarePromise(pair, entry, working);
         state.slots.set(entry.slot, {entry, order: working});
       } else if (entry.status === 'placed') {
         await this.#end(entry, state);
@@ -184,7 +176,7 @@ export class OrderRouter {
       const found = await this.#broker.findOrderByClientId(pair, entry.clientOrderId);
       if (found?.kind === 'open') {
         await this.#write({...entry, orderId: found.order.id, status: 'placed'});
-        this.#notePrice(entry.clientOrderId, found.order.id);
+        await this.#squarePromise(pair, entry, found.order);
         state.slots.set(entry.slot, {entry, order: found.order});
       } else if (found?.kind === 'closed') {
         await this.#end(entry, state);
@@ -199,7 +191,7 @@ export class OrderRouter {
     const [only] = context.unaccounted;
     if (only && context.lost === 1 && context.unaccounted.length === 1) {
       await this.#write({...entry, orderId: only.id, status: 'placed'});
-      this.#notePrice(entry.clientOrderId, only.id);
+      await this.#squarePromise(pair, entry, only);
       state.slots.set(entry.slot, {entry, order: only});
     } else if (expired) {
       // Never arrived and already filled look the same, so the strategy decides again.
@@ -217,7 +209,7 @@ export class OrderRouter {
     state: Reconciled,
     desired: readonly DesiredOrder[]
   ): Promise<RouteOutcome[]> {
-    const {executor, rules} = await this.#executorFor(pair);
+    const {executor, rules} = await this.#executors.for(pair);
     const owned = ownedBase(snapshot, pair);
     const wanted = new Set(desired.map(order => order.slot));
     const outcomes = new Map<string, RouteOutcome>();
@@ -242,10 +234,19 @@ export class OrderRouter {
     }
 
     const blocked = await this.#cancelAndConfirm(turn, pair, toCancel, wanted, outcomes);
+    // Once anything on the instrument is unresolved, nothing more is placed on it this time.
+    let unresolved = blocked.size > 0;
     for (const order of toPlace) {
-      if (!blocked.has(order.slot)) {
-        outcomes.set(order.slot, await this.#place(strategyId, pair, executor, order, state.slots.get(order.slot)));
+      if (blocked.has(order.slot)) {
+        continue;
       }
+      if (unresolved) {
+        outcomes.set(order.slot, waiting(order.slot, `An order on ${pair.asString('/')} is still unresolved.`));
+        continue;
+      }
+      const {outcome, uncertain} = await this.#place(strategyId, pair, executor, order, state.slots.get(order.slot));
+      outcomes.set(order.slot, outcome);
+      unresolved = uncertain;
     }
     return [...outcomes.values()];
   }
@@ -274,10 +275,11 @@ export class OrderRouter {
         );
         continue;
       }
-      await this.#broker.cancelOrderById(pair, order.id);
+      // The intent is kept before the request, so a lost answer or a crash still finds it next time.
       const marked: JournalEntry = {...entry, orderId: order.id, status: 'cancelling'};
       await this.#write(marked);
       cancelling.push(marked);
+      await this.#broker.cancelOrderById(pair, order.id);
     }
     if (cancelling.length === 0) {
       return blocked;
@@ -317,13 +319,14 @@ export class OrderRouter {
     return state !== undefined && new Big(state.filledSize).gt(0);
   }
 
+  /** Places one slot's order. `uncertain` is set when it may or may not have reached the broker. */
   async #place(
     strategyId: string,
     pair: TradingPair,
     executor: AdviceExecutor,
     desired: DesiredOrder,
     current: Slot | undefined
-  ): Promise<RouteOutcome> {
+  ): Promise<{outcome: RouteOutcome; uncertain: boolean}> {
     const {advice, slot} = desired;
     // A placement not yet received is resent under the id it was first sent with, accepted only once.
     const resend = current && !current.order ? current.entry : undefined;
@@ -335,38 +338,53 @@ export class OrderRouter {
       strategyId,
       writtenAt: this.#now(),
     };
+    // A resend takes the place of its first attempt's promise rather than adding a second.
+    this.#promises.settle(entry.clientOrderId);
     let needed = new Big(0);
     const {release, spendable} = await this.#ledger.takeSpendable(pair, available => {
       needed = executor.counterNeeded(advice, available);
       return needed;
     });
-    if (advice.side === OrderSide.BUY && (needed.gt(spendable.counter) || spendable.counter.eq(0))) {
-      release();
-      // A resend keeps its entry: the first attempt is not known to have failed.
-      return waiting(slot, `Slot "${slot}" needs ${needed.toFixed()} ${pair.counter} that is not free.`);
+    const buying = advice.side === OrderSide.BUY;
+    if (buying && (needed.gt(spendable.counter) || spendable.counter.eq(0))) {
+      // A resend keeps its entry and its cash: the first attempt is not known to have failed.
+      if (resend) {
+        this.#promises.keep(entry.clientOrderId, release);
+      } else {
+        release();
+      }
+      return {
+        outcome: waiting(slot, `Slot "${slot}" needs ${needed.toFixed()} ${pair.counter} that is not free.`),
+        uncertain: resend !== undefined,
+      };
     }
-    if (!resend) {
+    try {
+      // Written again on a resend too, so the bound on an unanswered order counts from the latest send.
       await this.#write(entry);
+    } catch (error) {
+      release();
+      throw error;
     }
 
     const naming = this.#broker.supportsClientOrderIds ? {clientOrderId: entry.clientOrderId} : {};
     const outcome = await executor.execute(advice, spendable, naming);
     // A market buy for a quantity names no price, so the broker cannot hold its cash; the router does.
-    const unpriced = advice.type === OrderType.MARKET && advice.side === OrderSide.BUY && advice.amountIn === 'base';
+    const unpriced = advice.type === OrderType.MARKET && buying && advice.amountIn === 'base';
 
     if (outcome.status === 'PLACED') {
       if (unpriced) {
-        this.#unpriced.set(entry.clientOrderId, {orderId: outcome.order.id, release});
+        this.#promises.keep(entry.clientOrderId, release, outcome.order.id);
       } else {
         release();
       }
       await this.#write({...entry, orderId: outcome.order.id, status: 'placed'});
-      return {order: outcome.order, slot, status: 'placed'};
+      return {outcome: {order: outcome.order, slot, status: 'placed'}, uncertain: false};
     }
 
     const landed = mayHaveLanded(outcome.error);
-    if (landed && unpriced) {
-      this.#unpriced.set(entry.clientOrderId, {release});
+    // A buy that may have landed keeps its cash until it is found or known never to have arrived.
+    if (landed && buying) {
+      this.#promises.keep(entry.clientOrderId, release);
     } else {
       release();
     }
@@ -374,14 +392,26 @@ export class OrderRouter {
     if (!landed && !resend) {
       await this.#journal.remove(entry);
     }
-    return {reason: outcome.error, slot, status: canWaitFor(outcome.error) ? 'waiting' : 'refused'};
+    return {
+      outcome: {reason: outcome.error, slot, status: canWaitFor(outcome.error) ? 'waiting' : 'refused'},
+      uncertain: landed || resend !== undefined,
+    };
   }
 
-  /** Links cash promised to an unpriced buy to the order the broker created for it. */
-  #notePrice(clientOrderId: string, orderId: string): void {
-    const promise = this.#unpriced.get(clientOrderId);
-    if (promise) {
-      promise.orderId = orderId;
+  /**
+   * Squares the cash promised to an order now seen on the book with what the broker counts. A priced
+   * order is counted by the broker, so its promise is released; an unpriced one keeps it, and after a
+   * restart, when nothing was promised for it, it is promised again before any other buy is sized.
+   */
+  async #squarePromise(pair: TradingPair, entry: JournalEntry, order: PendingOrder): Promise<void> {
+    const unpriced = order.type === OrderType.MARKET && order.side === OrderSide.BUY && !order.sizeInCounter;
+    if (!unpriced) {
+      this.#promises.settle(entry.clientOrderId);
+    } else if (this.#promises.has(entry.clientOrderId)) {
+      this.#promises.link(entry.clientOrderId, order.id);
+    } else {
+      const {release} = await this.#ledger.takeSpendable(pair, spendable => spendable.counter);
+      this.#promises.keep(entry.clientOrderId, release, order.id);
     }
   }
 
@@ -396,25 +426,7 @@ export class OrderRouter {
   }
 
   async #forget(entry: JournalEntry): Promise<void> {
-    this.#settleUnpriced(entry.clientOrderId);
+    this.#promises.settle(entry.clientOrderId);
     await this.#journal.remove(entry);
-  }
-
-  /** One executor per instrument, since its trading rules and fees cost two requests to learn. */
-  #executorFor(pair: TradingPair): Promise<{executor: AdviceExecutor; rules: TradingRules}> {
-    const instrument = pair.asString('/');
-    let known = this.#executors.get(instrument);
-    if (!known) {
-      known = Promise.all([this.#broker.getTradingRules(pair), this.#broker.getFeeRates(pair)]).then(
-        ([rules, feeRates]) => ({
-          executor: new AdviceExecutor({broker: this.#broker, feeRates, pair, tradingRules: rules}),
-          rules,
-        })
-      );
-      // A failed lookup is forgotten, so the next route asks again.
-      known.catch(() => this.#executors.delete(instrument));
-      this.#executors.set(instrument, known);
-    }
-    return known;
   }
 }

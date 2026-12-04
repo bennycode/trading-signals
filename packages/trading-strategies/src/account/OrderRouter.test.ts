@@ -293,6 +293,21 @@ describe('OrderRouter', () => {
     expect(await journal.entries('AAPL/USD'), 'still followed, not forgotten').toHaveLength(1);
   });
 
+  it('promises the cash of an open market buy again after a restart', async () => {
+    const {broker, journal, ledger, router} = createAccount('1000');
+    const marketBuy: OrderAdvice = {amount: '5', amountIn: 'base', side: OrderSide.BUY, type: OrderType.MARKET};
+    await router.route('momentum', aapl, [{advice: marketBuy, slot: 'entry'}]);
+    const restarted = new OrderRouter({broker, journal, ledger});
+
+    await restarted.route('momentum', aapl, [{advice: marketBuy, slot: 'entry'}]);
+    const meanwhile = await restarted.route('scalp', msft, [{advice: limitBuy('100', '1'), slot: 'entry'}]);
+
+    expect(
+      meanwhile.map(outcome => outcome.status),
+      'the broker still cannot count it, so the restarted router has to'
+    ).toEqual(['waiting']);
+  });
+
   it('refuses two orders for one slot before changing anything', async () => {
     const {broker, router} = createAccount();
 
