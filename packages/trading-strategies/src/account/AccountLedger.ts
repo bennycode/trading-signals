@@ -143,6 +143,19 @@ export class AccountLedger {
     this.#followed.set(pair.asString('/'), pair);
   }
 
+  /** Order reads still under way, by instrument, so a stalled one is waited on rather than started again. */
+  readonly #orderReads = new Map<string, Promise<PendingOrder[]>>();
+
+  #openOrders(pair: TradingPair): Promise<PendingOrder[]> {
+    const instrument = pair.asString('/');
+    let read = this.#orderReads.get(instrument);
+    if (!read) {
+      read = this.#broker.getOpenOrders(pair).finally(() => this.#orderReads.delete(instrument));
+      this.#orderReads.set(instrument, read);
+    }
+    return withTimeout(read, ORDER_READ_TIMEOUT_MS, `${instrument} orders`);
+  }
+
   /** Leaves the instrument's orders out of readings, once nothing depends on them any more. */
   unfollow(pair: TradingPair): void {
     this.#followed.delete(pair.asString('/'));
@@ -182,11 +195,12 @@ export class AccountLedger {
      * listed or already in the balances, never in neither, which would make a live position look
      * like an instrument with nothing in it.
      */
-    const orders = await Promise.allSettled(
-      pairs.map(pair =>
-        withTimeout(this.#broker.getOpenOrders(pair), ORDER_READ_TIMEOUT_MS, `${pair.asString('/')} orders`)
-      )
-    );
+    const orders = await Promise.allSettled(pairs.map(pair => this.#openOrders(pair)));
+    // A turn that cannot read its instrument fails here, without waiting for the balances too.
+    const failed = orders.find(read => read.status === 'rejected');
+    if (strict && failed?.status === 'rejected') {
+      throw failed.reason;
+    }
     const balances = await this.#broker.listBalances();
     const openOrders = new Map<string, readonly PendingOrder[]>();
     const unread = new Set<string>();

@@ -30,7 +30,7 @@ export type AccountStrategy = {
   readonly everyMs: number;
   decide(context: StrategyContext): Promise<Decision>;
   /** Hears what became of a decision, so it can tell its user or remember what is done. */
-  onOutcome?(outcome: DecisionOutcome): void;
+  onOutcome?(outcome: DecisionOutcome): Promise<void> | void;
 };
 
 type RuntimeEvents = {
@@ -79,7 +79,7 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
       // A decision still queued when the run is stopped is not asked for.
-      await this.#inTurn(strategy, () => (stopped ? Promise.resolve([]) : this.#decide(strategy)));
+      await this.#inTurn(strategy, () => this.#decide(strategy, () => stopped));
       if (!stopped) {
         timer = setTimeout(() => void tick(), strategy.everyMs);
       }
@@ -102,7 +102,7 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
    * decision never stops the clock.
    */
   decideOnce(strategy: AccountStrategy): Promise<DecisionOutcome> {
-    return this.#inTurn(strategy, () => this.#decide(strategy));
+    return this.#inTurn(strategy, () => this.#decide(strategy, () => false));
   }
 
   #inTurn(strategy: AccountStrategy, step: () => Promise<DecisionOutcome>): Promise<DecisionOutcome> {
@@ -112,7 +112,11 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
     return next;
   }
 
-  async #decide(strategy: AccountStrategy): Promise<DecisionOutcome> {
+  /** `stopped` is asked right before the strategy decides, so a stop during the reading is honoured. */
+  async #decide(strategy: AccountStrategy, stopped: () => boolean): Promise<DecisionOutcome> {
+    if (stopped()) {
+      return [];
+    }
     try {
       await this.#ledger.start();
       const owned = this.#ledger.ownedBy(strategy.id);
@@ -120,6 +124,9 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
         this.#ledger.follow(pair);
       }
       const snapshot = await this.#ledger.read();
+      if (stopped()) {
+        return [];
+      }
       const decision = await strategy.decide({market: this.#market, now: this.#now(), owned, snapshot});
 
       const outcome: {outcomes: RouteOutcome[]; pair: TradingPair}[] = [];
@@ -131,7 +138,12 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
           this.#fail(strategy.id, error);
         }
       }
-      strategy.onOutcome?.(outcome);
+      // What the strategy does with the outcome is its own business; the orders happened either way.
+      try {
+        await strategy.onOutcome?.(outcome);
+      } catch (error) {
+        this.#fail(strategy.id, error);
+      }
       return outcome;
     } catch (error) {
       this.#fail(strategy.id, error);
