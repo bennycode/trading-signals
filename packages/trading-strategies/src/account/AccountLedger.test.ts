@@ -105,18 +105,30 @@ describe('AccountLedger', () => {
       ledger.follow(aapl);
       await ledger.claim(aapl, 'momentum');
 
-      await ledger.releaseIfIdle(aapl, 'momentum', await ledger.read());
+      await ledger.releaseIfIdle(aapl, 'momentum');
 
       expect(ledger.ownerOf(aapl), 'free for another strategy').toBeUndefined();
     });
 
-    it('keeps an instrument when the reading did not cover its orders', async () => {
-      const {ledger} = createAccount({AAPL: '0', USD: '10000'});
+    it('keeps an instrument while an order is working in it, however recently placed', async () => {
+      const {broker, ledger} = createAccount({AAPL: '0', USD: '10000'});
       await ledger.claim(aapl, 'momentum');
+      broker.processCandle(candle(aapl, '100'));
+      await broker.placeLimitOrder(aapl, {price: '90', side: OrderSide.BUY, size: '1'});
 
-      await ledger.releaseIfIdle(aapl, 'momentum', await ledger.read());
+      await ledger.releaseIfIdle(aapl, 'momentum');
 
-      expect(ledger.ownerOf(aapl), 'no orders read is not the same as no orders').toBe('momentum');
+      expect(ledger.ownerOf(aapl), 'decided from a fresh reading, not one the caller had').toBe('momentum');
+    });
+
+    it('waits for the owners from before a restart before granting a claim', async () => {
+      const {broker, store} = createAccount();
+      await store.setOwner('AAPL/USD', 'momentum');
+      const restarted = new AccountLedger({broker, store});
+
+      await expect(restarted.claim(aapl, 'scalp'), 'claimed before start() was called').rejects.toThrow(
+        InstrumentOwnedError
+      );
     });
 
     it('is not taken when keeping it fails', async () => {
@@ -134,7 +146,7 @@ describe('AccountLedger', () => {
       ledger.follow(aapl);
       await ledger.claim(aapl, 'momentum');
 
-      await ledger.releaseIfIdle(aapl, 'momentum', await ledger.read());
+      await ledger.releaseIfIdle(aapl, 'momentum');
 
       expect(ledger.ownerOf(aapl)).toBe('momentum');
     });
@@ -154,6 +166,23 @@ describe('AccountLedger', () => {
         second.spendable.counter.toFixed(),
         'the second asked before the first took anything, and still cannot spend the same dollars'
       ).toBe('0');
+    });
+
+    it('still counts cash released while a read was waiting for the broker', async () => {
+      const {broker, ledger} = createAccount();
+      const {release} = await ledger.takeSpendable(aapl, () => new Big('6000'));
+      const {promise: answer, resolve: respond} = Promise.withResolvers<{base: Big; counter: Big}>();
+      vi.spyOn(broker, 'getAvailableBalances').mockReturnValueOnce(answer);
+
+      const reading = ledger.takeSpendable(msft, spendable => spendable.counter);
+      release();
+      // The broker answers from before the first order reached it, so its cash still looks free.
+      respond({base: new Big(0), counter: new Big('10000')});
+
+      expect(
+        (await reading).spendable.counter.toFixed(),
+        'released after the read began, so the broker answered without the order it was promised to'
+      ).toBe('4000');
     });
 
     it('gives the cash back once released, however often that is asked', async () => {
@@ -179,7 +208,7 @@ describe('AccountLedger', () => {
     await broker.placeMarketOrder(aapl, {side: OrderSide.BUY, size: '1', sizeInCounter: false});
 
     broker.processCandle(candle(aapl, '100', 1));
-    ledger.stop();
+    await ledger.stop();
     broker.processCandle(candle(aapl, '100', 2));
 
     expect(fills.map(fill => fill.pair.base)).toEqual(['AAPL']);

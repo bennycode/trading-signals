@@ -22,6 +22,8 @@ export class InstrumentOwnedError extends Error {
   }
 }
 
+type Reservation = {readonly amount: Big; releasedAt?: number};
+
 /**
  * Everything one broker account holds, read in one place.
  *
@@ -30,28 +32,36 @@ export class InstrumentOwnedError extends Error {
  * reading share one, and each is answered by a reading that began after it was asked for, so a
  * caller that has just seen something change is never handed an older one.
  *
- * It also owns the two things strategies sharing an account must agree on: which strategy owns which
- * instrument, and how much cash is promised to orders that are on their way to the broker.
+ * It also keeps what strategies sharing an account must agree on: which strategy owns each instrument,
+ * and how much cash is promised to orders on their way to the broker. Changes to one instrument run
+ * one at a time through {@link withInstrument}; different instruments never wait for each other.
+ *
+ * Cash is promised per currency. A broker that funds an order in one currency from cash it converts
+ * from another, as IBKR does, is not covered: a promise of dollars does not reduce what it reports as
+ * spendable in euros.
  */
 export class AccountLedger {
   readonly #broker: LedgerBroker;
   readonly #store: OwnershipStore;
   readonly #followed = new Map<string, TradingPair>();
   #owners = new Map<string, string>();
-  readonly #reserved = new Map<string, Big[]>();
+  readonly #reserved = new Map<string, Reservation[]>();
+  readonly #instrumentTurns = new Map<string, Promise<unknown>>();
   readonly #fillListeners = new Set<(fill: Fill) => void>();
   #fillTopic: string | undefined;
+  #starting: Promise<void> | undefined;
   #running: Promise<AccountSnapshot> | undefined;
   #queued: Promise<AccountSnapshot> | undefined;
+  /** Counts balance reads and releases, so a read can tell which releases happened while it waited. */
+  #clock = 0;
+  #readsInFlight = 0;
 
   constructor(options: {broker: LedgerBroker; store: OwnershipStore}) {
     this.#broker = options.broker;
     this.#store = options.store;
   }
 
-  #starting: Promise<void> | undefined;
-
-  /** Safe to call more than once: there is only ever one subscription to the account's fills. */
+  /** Loads the owners and subscribes to the account's fills, once however often it is called. */
   start(): Promise<void> {
     this.#starting ??= this.#subscribe();
     return this.#starting;
@@ -63,7 +73,9 @@ export class AccountLedger {
     this.#broker.on(this.#fillTopic, this.#onFill);
   }
 
-  stop(): void {
+  /** Waits for a start under way, so its subscription is the one ended. */
+  async stop(): Promise<void> {
+    await this.#starting;
     if (this.#fillTopic) {
       this.#broker.off(this.#fillTopic, this.#onFill);
       this.#broker.unwatchOrders(this.#fillTopic);
@@ -96,7 +108,7 @@ export class AccountLedger {
     }
     const run = (): Promise<AccountSnapshot> => {
       this.#queued = undefined;
-      const reading: Promise<AccountSnapshot> = this.#readNow().finally(() => {
+      const reading: Promise<AccountSnapshot> = this.#readNow([...this.#followed.values()]).finally(() => {
         if (this.#running === reading) {
           this.#running = undefined;
         }
@@ -112,8 +124,7 @@ export class AccountLedger {
     return queued;
   }
 
-  async #readNow(): Promise<AccountSnapshot> {
-    const pairs = [...this.#followed.values()];
+  async #readNow(pairs: readonly TradingPair[]): Promise<AccountSnapshot> {
     /*
      * Orders first, balances after. An order that fills between the two reads is then either still
      * listed or already in the balances, never in neither, which would make a live position look
@@ -127,50 +138,70 @@ export class AccountLedger {
     };
   }
 
+  /**
+   * Runs `change` once every earlier change to the same instrument has finished, so placing, claiming
+   * and giving up one instrument never interleave. Other instruments carry on meanwhile.
+   */
+  withInstrument<T>(pair: TradingPair, change: () => Promise<T>): Promise<T> {
+    const instrument = pair.asString('/');
+    const previous = this.#instrumentTurns.get(instrument) ?? Promise.resolve();
+    const turn = previous.then(change, change);
+    const settled = turn.then(
+      () => undefined,
+      () => undefined
+    );
+    this.#instrumentTurns.set(instrument, settled);
+    void settled.then(() => {
+      if (this.#instrumentTurns.get(instrument) === settled) {
+        this.#instrumentTurns.delete(instrument);
+      }
+    });
+    return turn;
+  }
+
+  /** Who owns the instrument, as of the owners loaded by {@link start}. */
   ownerOf(pair: TradingPair): string | undefined {
     return this.#owners.get(pair.asString('/'));
   }
 
   /** Makes the strategy the instrument's owner, or confirms it already is. */
-  async claim(pair: TradingPair, strategyId: string): Promise<void> {
-    const instrument = pair.asString('/');
-    const owner = this.#owners.get(instrument);
-    if (owner === strategyId) {
-      return;
-    }
-    if (owner !== undefined) {
-      throw new InstrumentOwnedError(instrument, owner, strategyId);
-    }
-    // Taken before persisting, in the same step as the check, so two claims at once cannot both win.
-    this.#owners.set(instrument, strategyId);
-    try {
+  claim(pair: TradingPair, strategyId: string): Promise<void> {
+    return this.withInstrument(pair, async () => {
+      // Before the owners are loaded, an instrument owned since before a restart would look free.
+      await this.start();
+      const instrument = pair.asString('/');
+      const owner = this.#owners.get(instrument);
+      if (owner === strategyId) {
+        return;
+      }
+      if (owner !== undefined) {
+        throw new InstrumentOwnedError(instrument, owner, strategyId);
+      }
       await this.#store.setOwner(instrument, strategyId);
-    } catch (error) {
-      this.#owners.delete(instrument);
-      throw error;
-    }
+      this.#owners.set(instrument, strategyId);
+    });
   }
 
   /**
    * Gives the instrument up once the strategy holds none of it and has no order left in it, so
-   * another strategy can trade it. Ownership lasts exactly as long as there is something to own.
+   * another strategy can trade it. Decided from a fresh reading of that instrument, taken in its turn,
+   * so an order placed a moment ago is always seen.
    */
-  async releaseIfIdle(pair: TradingPair, strategyId: string, snapshot: AccountSnapshot): Promise<void> {
-    const instrument = pair.asString('/');
-    if (this.#owners.get(instrument) !== strategyId) {
-      return;
-    }
-    // A reading that did not cover the instrument says nothing about its orders.
-    const working = snapshot.openOrders.get(instrument);
-    if (working === undefined) {
-      return;
-    }
-    const held = snapshot.balances.find(balance => balance.currency === pair.base);
-    const quantity = new Big(held?.available ?? 0).plus(held?.hold ?? 0);
-    if (quantity.eq(0) && working.length === 0) {
-      this.#owners.delete(instrument);
-      await this.#store.removeOwner(instrument);
-    }
+  releaseIfIdle(pair: TradingPair, strategyId: string): Promise<void> {
+    return this.withInstrument(pair, async () => {
+      await this.start();
+      const instrument = pair.asString('/');
+      if (this.#owners.get(instrument) !== strategyId) {
+        return;
+      }
+      const {balances, openOrders} = await this.#readNow([pair]);
+      const held = balances.find(balance => balance.currency === pair.base);
+      const quantity = new Big(held?.available ?? 0).plus(held?.hold ?? 0);
+      if (quantity.eq(0) && (openOrders.get(instrument) ?? []).length === 0) {
+        await this.#store.removeOwner(instrument);
+        this.#owners.delete(instrument);
+      }
+    });
   }
 
   /**
@@ -180,7 +211,9 @@ export class AccountLedger {
    *
    * Reading what is spendable and promising part of it happen as one step: after the broker answers,
    * nothing else runs until the promise is made. Two strategies buying at once are therefore sized one
-   * after the other, the second against what the first did not take.
+   * after the other, the second against what the first did not take. A promise released while this
+   * read was in flight still counts against it, since the broker may have answered before the order
+   * it was released for arrived.
    *
    * Spendable is asked of the broker rather than taken from a reading, because a broker can fund an
    * order from cash it converts as it fills, which a reading does not list in the order's currency.
@@ -190,23 +223,42 @@ export class AccountLedger {
     pair: TradingPair,
     take: (spendable: ExchangeAvailableBalance) => Big
   ): Promise<{release: () => void; spendable: ExchangeAvailableBalance}> {
-    const available = await this.#broker.getAvailableBalances(pair);
+    const startedAt = ++this.#clock;
+    this.#readsInFlight++;
+    let available: ExchangeAvailableBalance;
+    try {
+      available = await this.#broker.getAvailableBalances(pair);
+    } finally {
+      this.#readsInFlight--;
+    }
     const reservations = this.#reserved.get(pair.counter) ?? [];
-    const promised = reservations.reduce((sum, amount) => sum.plus(amount), new Big(0));
+    const promised = reservations
+      .filter(reservation => reservation.releasedAt === undefined || reservation.releasedAt > startedAt)
+      .reduce((sum, reservation) => sum.plus(reservation.amount), new Big(0));
     const counter = available.counter.minus(promised);
     const spendable = {base: available.base, counter: counter.gt(0) ? counter : new Big(0)};
-    // Its own object, so releasing it can never release another order's promise by mistake.
-    const reservation = new Big(take(spendable));
+    const reservation: Reservation = {amount: new Big(take(spendable))};
     reservations.push(reservation);
     this.#reserved.set(pair.counter, reservations);
+    this.#forgetSettledReleases(reservations);
     return {
       release: () => {
-        const index = reservations.indexOf(reservation);
-        if (index !== -1) {
-          reservations.splice(index, 1);
-        }
+        reservation.releasedAt ??= ++this.#clock;
+        this.#forgetSettledReleases(reservations);
       },
       spendable,
     };
+  }
+
+  /** A released promise matters only to reads in flight when it was released; with none, it can go. */
+  #forgetSettledReleases(reservations: Reservation[]): void {
+    if (this.#readsInFlight > 0) {
+      return;
+    }
+    for (let index = reservations.length - 1; index >= 0; index--) {
+      if (reservations[index]?.releasedAt !== undefined) {
+        reservations.splice(index, 1);
+      }
+    }
   }
 }
