@@ -303,6 +303,7 @@ describe('AlpacaBrokerMapper stop orders', () => {
       });
 
       expect(pending).toStrictEqual({
+        clientOrderId: 'bb5de406-f656-4b51-9e64-03dfda718ff8',
         id: 'order-1',
         pair,
         side: OrderSide.SELL,
@@ -323,6 +324,7 @@ describe('AlpacaBrokerMapper stop orders', () => {
       });
 
       expect(pending).toStrictEqual({
+        clientOrderId: 'bb5de406-f656-4b51-9e64-03dfda718ff8',
         id: 'order-1',
         pair,
         price: '490',

@@ -14,6 +14,12 @@ export {OrderPosition, OrderSide, OrderType} from './orderEnums.js';
 export type {Candle, CandleBase} from '../schemas.js';
 
 interface OrderBase {
+  /**
+   * An id the caller chooses, which the venue keeps with the order and refuses a second order for.
+   * A placement retried after a timeout therefore cannot open a second order, and an order placed
+   * before a restart can be recognised by it. Only on a broker whose `supportsClientOrderIds` says so.
+   */
+  clientOrderId?: string;
   side: OrderSide;
   size: string;
   type: OrderType;
@@ -102,6 +108,8 @@ export function getFilledBaseAmount(fill: Fill): Big {
 }
 
 export interface ExchangePendingOrderBase {
+  /** The id the order was placed with, where the venue keeps one. */
+  clientOrderId?: string;
   id: string;
   pair: TradingPair;
   side: OrderSide;
@@ -176,6 +184,13 @@ export interface PendingStopLimitOrder extends ExchangePendingOrderBase {
 }
 
 export type PendingOrder = PendingLimitOrder | PendingMarketOrder | PendingStopOrder | PendingStopLimitOrder;
+
+/**
+ * What became of an order placed under a client order id: still working or finished, and how much of
+ * it has filled either way, since an order can fill in parts. A finished order that filled nothing
+ * was cancelled, expired or refused.
+ */
+export type ClientOrderState = {filledSize: string} & ({kind: 'open'; order: PendingOrder} | {kind: 'closed'});
 
 export interface Balance {
   /** How much of the position is available */
@@ -445,11 +460,12 @@ export abstract class Broker extends EventEmitter {
    * Places a LIMIT order.
    * @see https://www.investopedia.com/terms/l/limitorder.asp
    */
-  placeLimitOrder(
+  async placeLimitOrder(
     pair: TradingPair,
     options: Omit<LimitOrderOptions, 'type' | 'sizeInCounter'>
   ): Promise<PendingLimitOrder> {
     return this.placeOrder(pair, {
+      ...this.#clientOrderIdOf(options),
       price: options.price,
       side: options.side,
       size: options.size,
@@ -462,13 +478,62 @@ export abstract class Broker extends EventEmitter {
    * Places a MARKET order.
    * @see https://www.investopedia.com/terms/m/marketorder.asp
    */
-  placeMarketOrder(pair: TradingPair, options: Omit<MarketOrderOptions, 'type'>): Promise<PendingMarketOrder> {
+  async placeMarketOrder(pair: TradingPair, options: Omit<MarketOrderOptions, 'type'>): Promise<PendingMarketOrder> {
     return this.placeOrder(pair, {
+      ...this.#clientOrderIdOf(options),
       side: options.side,
       size: options.size,
       sizeInCounter: options.sizeInCounter,
       type: OrderType.MARKET,
     });
+  }
+
+  /** Whether an order can carry a caller-chosen {@link OrderBase.clientOrderId} on this broker. */
+  get supportsClientOrderIds(): boolean {
+    return false;
+  }
+
+  /**
+   * The order placed under a client order id, open or finished, or `undefined` when the venue has no
+   * order under it. Reconciles a placement whose answer was lost: a timeout says nothing about
+   * whether the order landed.
+   *
+   * `undefined` is not proof the order never arrived, since a venue can still be processing it. What
+   * makes the retry safe is sending it under the same id, which the venue refuses to accept twice;
+   * a new id after `undefined` can place the order twice. An id found on another instrument throws.
+   */
+  async findOrderByClientId(_pair: TradingPair, clientOrderId: string): Promise<ClientOrderState | undefined> {
+    throw new Error(`${this.getName()} does not keep client order ids, so "${clientOrderId}" cannot be looked up.`);
+  }
+
+  /** The longest client order id the venue accepts. */
+  protected get clientOrderIdMaxLength(): number {
+    return Number.POSITIVE_INFINITY;
+  }
+
+  /**
+   * Refuses a client id this broker would drop: an order its caller believes is protected against a
+   * second placement must not be sent without that protection.
+   */
+  #clientOrderIdOf(options: {clientOrderId?: string}): {clientOrderId?: string} {
+    if (options.clientOrderId === undefined) {
+      return {};
+    }
+    if (!this.supportsClientOrderIds) {
+      throw new Error(
+        `${this.getName()} does not keep client order ids, so "${options.clientOrderId}" cannot be sent.`
+      );
+    }
+    // An empty id is no id: a venue makes one up, and a retry would place a second order.
+    if (options.clientOrderId === '') {
+      throw new Error(`${this.getName()} cannot place an order under an empty client order id.`);
+    }
+    if (options.clientOrderId.length > this.clientOrderIdMaxLength) {
+      throw new Error(
+        `Client order id "${options.clientOrderId}" is longer than the ${this.clientOrderIdMaxLength} characters ${this.getName()} accepts.`
+      );
+    }
+    return {clientOrderId: options.clientOrderId};
   }
 
   /**
@@ -492,11 +557,12 @@ export abstract class Broker extends EventEmitter {
    *
    * @see https://www.investopedia.com/terms/s/stoporder.asp
    */
-  placeStopOrder(
+  async placeStopOrder(
     pair: TradingPair,
     options: Omit<StopOrderOptions, 'type' | 'sizeInCounter'>
   ): Promise<PendingStopOrder> {
     return this.placeOrder(pair, {
+      ...this.#clientOrderIdOf(options),
       side: options.side,
       size: options.size,
       sizeInCounter: false,
@@ -512,11 +578,12 @@ export abstract class Broker extends EventEmitter {
    *
    * @see https://www.investopedia.com/terms/s/stop-limitorder.asp
    */
-  placeStopLimitOrder(
+  async placeStopLimitOrder(
     pair: TradingPair,
     options: Omit<StopLimitOrderOptions, 'type' | 'sizeInCounter'>
   ): Promise<PendingStopLimitOrder> {
     return this.placeOrder(pair, {
+      ...this.#clientOrderIdOf(options),
       price: options.price,
       side: options.side,
       size: options.size,

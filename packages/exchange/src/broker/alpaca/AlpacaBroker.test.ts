@@ -3,7 +3,14 @@ import {describe, expect, it, vi, beforeEach} from 'vitest';
 import {z} from 'zod';
 import {TradingPair} from '../TradingPair.js';
 import {OrderPosition, OrderSide, OrderType} from '../Broker.js';
-import {AlpacaAssetClass, AlpacaOrderSide, AlpacaOrderStatus, AlpacaOrderType} from './api/schema/OrderSchema.js';
+import {
+  AlpacaAssetClass,
+  AlpacaOrderSide,
+  AlpacaOrderStatus,
+  AlpacaOrderType,
+  TimeInForce,
+} from './api/schema/OrderSchema.js';
+import type {Order} from './api/schema/OrderSchema.js';
 import {PositionSide} from './api/schema/PositionSchema.js';
 import {TradeUpdateEvent} from './api/schema/TradingStreamSchema.js';
 import type {AlpacaAPI} from './api/AlpacaAPI.js';
@@ -17,6 +24,7 @@ const mockMethods = {
   getClock: vi.fn(),
   getCryptoBars: vi.fn(),
   getCryptoBarsLatest: vi.fn().mockResolvedValue({bars: {}}),
+  getOrderByClientOrderId: vi.fn<AlpacaAPI['getOrderByClientOrderId']>(),
   getOrders: vi.fn(),
   getPositions: vi.fn(),
   getStockBars: vi.fn(),
@@ -39,6 +47,7 @@ vi.mock(import('./api/AlpacaAPI.js'), () => ({
     getStockBars = mockMethods.getStockBars;
     getStockBarsLatest = mockMethods.getStockBarsLatest;
     postOrder = mockMethods.postOrder;
+    getOrderByClientOrderId = mockMethods.getOrderByClientOrderId;
   } as unknown as typeof AlpacaAPI,
 }));
 
@@ -282,6 +291,115 @@ describe('AlpacaBroker', {concurrent: false}, () => {
         time_in_force: 'day',
         type: 'market',
       });
+    });
+
+    it('sends the client order id its caller chose, and reports it back', async () => {
+      const accepted = {
+        asset_class: AlpacaAssetClass.US_EQUITY,
+        asset_id: 'b0b6dd9d-8b9b-48a9-ba46-b9d54906e415',
+        canceled_at: null,
+        client_order_id: 'momentum:AAPL:buy:2026-12',
+        created_at: '2026-12-01T15:00:00Z',
+        expired_at: null,
+        extended_hours: true,
+        failed_at: null,
+        filled_at: null,
+        filled_avg_price: null,
+        filled_qty: '0',
+        id: 'order-789',
+        legs: null,
+        limit_price: '100',
+        notional: null,
+        qty: '5',
+        replaced_at: null,
+        replaced_by: null,
+        replaces: null,
+        side: AlpacaOrderSide.BUY,
+        status: AlpacaOrderStatus.NEW,
+        stop_price: null,
+        submitted_at: '2026-12-01T15:00:00Z',
+        symbol: 'AAPL',
+        time_in_force: TimeInForce.GTC,
+        type: AlpacaOrderType.LIMIT,
+        updated_at: '2026-12-01T15:00:00Z',
+      } satisfies Order;
+      mockMethods.postOrder.mockResolvedValue(accepted);
+
+      const order = await exchange.placeLimitOrder(new TradingPair('AAPL', 'USD'), {
+        clientOrderId: 'momentum:AAPL:buy:2026-12',
+        price: '100',
+        side: OrderSide.BUY,
+        size: '5',
+      });
+
+      expect(mockMethods.postOrder.mock.calls[0]?.[0]).toMatchObject({client_order_id: 'momentum:AAPL:buy:2026-12'});
+      expect(order.clientOrderId, 'whoever placed it recognises the order by the id it chose').toBe(
+        'momentum:AAPL:buy:2026-12'
+      );
+    });
+
+    it('refuses a client order id longer than Alpaca accepts, before sending it', async () => {
+      await expect(
+        exchange.placeLimitOrder(new TradingPair('AAPL', 'USD'), {
+          clientOrderId: 'x'.repeat(129),
+          price: '100',
+          side: OrderSide.BUY,
+          size: '5',
+        })
+      ).rejects.toThrow('longer than the 128 characters');
+      expect(mockMethods.postOrder).not.toHaveBeenCalled();
+    });
+
+    it('finds the order placed under a client id, and says when there is none', async () => {
+      const filled = {
+        asset_class: AlpacaAssetClass.US_EQUITY,
+        asset_id: 'b0b6dd9d-8b9b-48a9-ba46-b9d54906e415',
+        canceled_at: null,
+        client_order_id: 'momentum:AAPL:buy:2026-12',
+        created_at: '2026-12-01T15:00:00Z',
+        expired_at: null,
+        extended_hours: false,
+        failed_at: null,
+        filled_at: '2026-12-01T15:00:01Z',
+        filled_avg_price: '100',
+        filled_qty: '5',
+        id: 'order-789',
+        legs: null,
+        limit_price: null,
+        notional: null,
+        qty: '5',
+        replaced_at: null,
+        replaced_by: null,
+        replaces: null,
+        side: AlpacaOrderSide.BUY,
+        status: AlpacaOrderStatus.FILLED,
+        stop_price: null,
+        submitted_at: '2026-12-01T15:00:00Z',
+        symbol: 'AAPL',
+        time_in_force: TimeInForce.DAY,
+        type: AlpacaOrderType.MARKET,
+        updated_at: '2026-12-01T15:00:01Z',
+      } satisfies Order;
+      const aapl = new TradingPair('AAPL', 'USD');
+      mockMethods.getOrderByClientOrderId
+        .mockResolvedValueOnce(filled)
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce(filled);
+
+      expect(
+        await exchange.findOrderByClientId(aapl, 'momentum:AAPL:buy:2026-12'),
+        'a placement whose answer was lost turns out to have filled'
+      ).toEqual({filledSize: '5', kind: 'closed'});
+      expect(await exchange.findOrderByClientId(aapl, 'never-sent')).toBeUndefined();
+      mockMethods.getOrderByClientOrderId.mockResolvedValueOnce({...filled, status: AlpacaOrderStatus.CALCULATED});
+      expect(
+        (await exchange.findOrderByClientId(aapl, 'momentum:AAPL:buy:2026-12'))?.kind,
+        'filled in full and only settling, so nothing more will fill'
+      ).toBe('closed');
+      await expect(
+        exchange.findOrderByClientId(new TradingPair('MSFT', 'USD'), 'momentum:AAPL:buy:2026-12'),
+        'Alpaca looks ids up account-wide, so an AAPL fill must not be reported as MSFT'
+      ).rejects.toThrow('belongs to an order for AAPL/USD');
     });
 
     it('places a stock LIMIT SELL order with gtc for whole shares', async () => {

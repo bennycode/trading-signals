@@ -8,6 +8,7 @@ import {
   type Balance,
   type Candle,
   type CandleImportRequest,
+  type ClientOrderState,
   type FeeRate,
   type Fill,
   type LimitOrderOptions,
@@ -158,6 +159,46 @@ export class AlpacaBroker extends Broker implements CandleFeed {
 
   getName() {
     return AlpacaBroker.NAME;
+  }
+
+  /** @see https://docs.alpaca.markets/us/docs/working-with-orders#using-client-order-ids */
+  override get supportsClientOrderIds(): boolean {
+    return true;
+  }
+
+  /** Statuses after which an order can neither fill nor be cancelled any further. */
+  static readonly #FINISHED = new Set<string>([
+    AlpacaOrderStatus.CANCELED,
+    AlpacaOrderStatus.EXPIRED,
+    AlpacaOrderStatus.FILLED,
+    AlpacaOrderStatus.REJECTED,
+    AlpacaOrderStatus.REPLACED,
+  ]);
+
+  override async findOrderByClientId(pair: TradingPair, clientOrderId: string): Promise<ClientOrderState | undefined> {
+    const order = await this.#alpacaAPI.getOrderByClientOrderId(clientOrderId);
+    if (!order) {
+      return undefined;
+    }
+    // Alpaca looks client ids up account-wide, so the order found can be another instrument's.
+    const traded = AlpacaBrokerMapper.symbolToPair(order.symbol, order.asset_class);
+    if (traded.asString('/') !== pair.asString('/')) {
+      throw new Error(
+        `Client order id "${clientOrderId}" belongs to an order for ${traded.asString('/')}, not ${pair.asString('/')}.`
+      );
+    }
+    // A fully filled order can still be settling (`calculated`), but nothing more will fill.
+    const fullyFilled = order.qty !== null && new Big(order.filled_qty).gte(order.qty);
+    return AlpacaBroker.#FINISHED.has(order.status) || fullyFilled
+      ? {filledSize: order.filled_qty, kind: 'closed'}
+      : {filledSize: order.filled_qty, kind: 'open', order: AlpacaBrokerMapper.toOpenOrder(order, pair)};
+  }
+
+  /** @see https://docs.alpaca.markets/us/reference/postorder */
+  static readonly CLIENT_ORDER_ID_MAX_LENGTH = 128;
+
+  protected override get clientOrderIdMaxLength(): number {
+    return AlpacaBroker.CLIENT_ORDER_ID_MAX_LENGTH;
   }
 
   getSmallestInterval() {
@@ -415,7 +456,7 @@ export class AlpacaBroker extends Broker implements CandleFeed {
      * submission by querying the id.
      * @see https://docs.alpaca.markets/us/docs/working-with-orders#using-client-order-ids
      */
-    const config = AlpacaBrokerMapper.toOrderRequest(options, symbol, isCrypto, randomUUID());
+    const config = AlpacaBrokerMapper.toOrderRequest(options, symbol, isCrypto, options.clientOrderId ?? randomUUID());
     const order = await this.#alpacaAPI.postOrder(config);
     return AlpacaBrokerMapper.toPendingOrder(order, pair, options);
   }

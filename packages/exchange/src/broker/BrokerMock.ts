@@ -5,6 +5,7 @@ import {
   Broker,
   chargedAs,
   type Candle,
+  type ClientOrderState,
   type FeeRate,
   type Fill,
   type LimitOrderOptions,
@@ -246,6 +247,13 @@ export abstract class BrokerMock extends Broker {
       !stopPrice || !lastClose || stopPrice.lt(lastClose),
       `Stop price "${stopPrice?.toFixed()}" is not below the last price "${lastClose?.toFixed()}"`
     );
+    // A venue refuses a second order under an id it has already seen, filled or not.
+    if (options.clientOrderId !== undefined) {
+      assert.ok(
+        !this.#clientOrderIds.has(options.clientOrderId),
+        `Client order id "${options.clientOrderId}" is taken`
+      );
+    }
     const orderId = String(this.#nextOrderId++);
 
     // Validate balance and put amount on hold
@@ -255,8 +263,18 @@ export abstract class BrokerMock extends Broker {
         : {amount: size, currency: pair.base};
     this.#balances.hold(hold.currency, hold.amount);
     this.#orderHolds.set(orderId, hold);
+    // Taken only once the order exists: an order the venue refused never held the id.
+    if (options.clientOrderId !== undefined) {
+      this.#clientOrderIds.set(options.clientOrderId, {id: orderId, pair});
+    }
 
-    const base = {id: orderId, pair, side: options.side, size: size.toFixed()};
+    const base = {
+      ...(options.clientOrderId === undefined ? {} : {clientOrderId: options.clientOrderId}),
+      id: orderId,
+      pair,
+      side: options.side,
+      size: size.toFixed(),
+    };
     if (options.type === OrderType.LIMIT && limitPrice) {
       const pending: PendingLimitOrder = {...base, price: limitPrice.toFixed(), type: OrderType.LIMIT};
       this.#pendingOrders.push(pending);
@@ -275,6 +293,31 @@ export abstract class BrokerMock extends Broker {
     };
     this.#pendingOrders.push(pending);
     return pending;
+  }
+
+  override get supportsClientOrderIds(): boolean {
+    return true;
+  }
+
+  /** The order placed under every client order id, which a venue never accepts twice. */
+  readonly #clientOrderIds = new Map<string, {id: string; pair: TradingPair}>();
+
+  override async findOrderByClientId(pair: TradingPair, clientOrderId: string): Promise<ClientOrderState | undefined> {
+    const placed = this.#clientOrderIds.get(clientOrderId);
+    if (placed === undefined) {
+      return undefined;
+    }
+    assert.ok(
+      placed.pair.asString('/') === pair.asString('/'),
+      `Client order id "${clientOrderId}" belongs to an order for ${placed.pair.asString('/')}, not ${pair.asString('/')}.`
+    );
+    const orderId = placed.id;
+    const filledSize = this.#fills
+      .filter(fill => fill.order_id === orderId)
+      .reduce((sum, fill) => sum.plus(fill.size), new Big(0))
+      .toFixed();
+    const open = this.#pendingOrders.find(order => order.id === orderId);
+    return open ? {filledSize, kind: 'open', order: open} : {filledSize, kind: 'closed'};
   }
 
   /** Stop orders are simulated; stop-limit orders are not, see {@link placeOrder}. */
