@@ -71,6 +71,13 @@
       "when": 1779402669098,
       "tag": "0009_strong_unicorn",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1796358399453,
+      "tag": "0010_account_ledger",
+      "breakpoints": true
     }
   ]
 }

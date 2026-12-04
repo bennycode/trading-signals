@@ -3,6 +3,7 @@ import {z} from 'zod';
 import {retry} from '../../../util/retry.js';
 import {simplifyError} from '../../../util/simplifyError.js';
 import {AccountCashSchema, AccountInfoSchema} from './schema/AccountSchema.js';
+import {TransactionPageSchema, type Transaction} from './schema/TransactionSchema.js';
 import {HistoryOrderPageSchema, type HistoryOrder} from './schema/HistoryOrderSchema.js';
 import {ExchangeSchema} from './schema/ExchangeSchema.js';
 import {InstrumentSchema} from './schema/InstrumentSchema.js';
@@ -10,8 +11,12 @@ import {
   OrderSchema,
   PlaceLimitOrderRequestSchema,
   PlaceMarketOrderRequestSchema,
+  PlaceStopLimitOrderRequestSchema,
+  PlaceStopOrderRequestSchema,
   type PlaceLimitOrderRequest,
   type PlaceMarketOrderRequest,
+  type PlaceStopLimitOrderRequest,
+  type PlaceStopOrderRequest,
 } from './schema/OrderSchema.js';
 import {PositionSchema} from './schema/PositionSchema.js';
 
@@ -19,11 +24,14 @@ const URL = {
   ACCOUNT_CASH: '/api/v0/equity/account/cash',
   ACCOUNT_INFO: '/api/v0/equity/account/info',
   HISTORY_ORDERS: '/api/v0/equity/history/orders',
+  HISTORY_TRANSACTIONS: '/api/v0/history/transactions',
   METADATA_EXCHANGES: '/api/v0/equity/metadata/exchanges',
   METADATA_INSTRUMENTS: '/api/v0/equity/metadata/instruments',
   ORDERS: '/api/v0/equity/orders',
   ORDERS_LIMIT: '/api/v0/equity/orders/limit',
   ORDERS_MARKET: '/api/v0/equity/orders/market',
+  ORDERS_STOP: '/api/v0/equity/orders/stop',
+  ORDERS_STOP_LIMIT: '/api/v0/equity/orders/stop_limit',
   PORTFOLIO: '/api/v0/equity/portfolio',
 } as const;
 
@@ -129,6 +137,32 @@ export class Trading212API {
   }
 
   /**
+   * Places the resting protective exit: once the last traded price reaches `stopPrice`, Trading212
+   * sends a market order, so the trigger is a decision point and not the price it fills at.
+   *
+   * @see https://docs.trading212.com/api/orders/placestoporder_1
+   */
+  @retry({delayMs: 2_000})
+  async placeStopOrder(request: PlaceStopOrderRequest) {
+    const validated = PlaceStopOrderRequestSchema.parse(request);
+    const response = await this.#httpClient.post(URL.ORDERS_STOP, validated);
+    return OrderSchema.parse(response.data);
+  }
+
+  /**
+   * Like {@link placeStopOrder}, but the triggered order carries a limit, so a market that gaps
+   * through both prices leaves it resting and the position unprotected.
+   *
+   * @see https://docs.trading212.com/api/orders/placestoplimitorder
+   */
+  @retry({delayMs: 2_000})
+  async placeStopLimitOrder(request: PlaceStopLimitOrderRequest) {
+    const validated = PlaceStopLimitOrderRequestSchema.parse(request);
+    const response = await this.#httpClient.post(URL.ORDERS_STOP_LIMIT, validated);
+    return OrderSchema.parse(response.data);
+  }
+
+  /**
    * The venues behind the instruments: an instrument names a working schedule, and the schedule
    * belongs to an exchange.
    *
@@ -155,7 +189,7 @@ export class Trading212API {
    * @see https://t212public-api-docs.redoc.ly/#operation/orders_1
    */
   @retry({delayMs: 60_000})
-  async getHistoryOrdersPage(options?: {nextPath?: string; ticker?: string}) {
+  async getHistoryOrdersPage(options?: {nextPath?: string | undefined; ticker?: string | undefined}) {
     if (options?.nextPath) {
       const response = await this.#httpClient.get(options.nextPath);
       return HistoryOrderPageSchema.parse(response.data);
@@ -166,6 +200,48 @@ export class Trading212API {
     }
     const response = await this.#httpClient.get(URL.HISTORY_ORDERS, {params});
     return HistoryOrderPageSchema.parse(response.data);
+  }
+
+  /**
+   * One page of the cash ledger. The only endpoint that names a currency, so the only way to see
+   * a wallet other than the account's primary one.
+   *
+   * @see https://t212public-api-docs.redoc.ly/#operation/transactions
+   */
+  @retry({delayMs: 60_000})
+  async getTransactionsPage(options?: {nextPath?: string | undefined}) {
+    if (options?.nextPath) {
+      const response = await this.#httpClient.get(options.nextPath);
+      return TransactionPageSchema.parse(response.data);
+    }
+    const response = await this.#httpClient.get(URL.HISTORY_TRANSACTIONS, {params: {limit: '50'}});
+    return TransactionPageSchema.parse(response.data);
+  }
+
+  /**
+   * The whole cash ledger, newest first, auto-paginated. Undecorated on purpose: each page goes
+   * through {@link getTransactionsPage}, so a transient failure retries that page rather than
+   * restarting the walk.
+   *
+   * These are cash movements only — deposits, withdrawals, fees and interest. Trades are absent,
+   * so this cannot be replayed into wallet balances; see {@link TransactionSchema}.
+   *
+   * @see https://t212public-api-docs.redoc.ly/#operation/transactions
+   */
+  async getTransactions(options?: {maxPages?: number}): Promise<Transaction[]> {
+    const maxPages = options?.maxPages ?? 20;
+    const items: Transaction[] = [];
+    let nextPath: string | undefined = undefined;
+    let pages = 0;
+
+    do {
+      const page = await this.getTransactionsPage({nextPath});
+      items.push(...page.items);
+      nextPath = page.nextPagePath ?? undefined;
+      pages += 1;
+    } while (nextPath && pages < maxPages);
+
+    return items;
   }
 
   /**

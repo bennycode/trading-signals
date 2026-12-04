@@ -80,3 +80,17 @@ export const OrderSchema = z.looseObject({
   type: z.string(),
   updated_at: z.string(),
 });
+
+/** What an open order has committed of the account's cash, whatever kind of order it is. */
+export const OrderCommitmentSchema = z.looseObject({
+  asset_class: z.string(),
+  filled_avg_price: z.string().nullable(),
+  filled_qty: z.string(),
+  limit_price: z.string().nullable(),
+  notional: z.string().nullable(),
+  qty: z.string().nullable(),
+  side: z.string(),
+  stop_price: z.string().nullable(),
+});
+
+export type OrderCommitment = z.infer<typeof OrderCommitmentSchema>;

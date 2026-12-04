@@ -48,8 +48,11 @@ class TestMarketDataSource extends MarketDataSource {
     return this.#dataset.filter(c => c.openTimeInMillis >= startInMillis && c.openTimeInMillis <= endInMillis);
   }
 
-  async getLatestCandle(): Promise<Candle> {
-    return this.#dataset[this.#dataset.length - 1];
+  protected override async getNewestCandles(): Promise<Candle[]> {
+    if (this.#dataset.length === 0) {
+      throw new Error('The fixture has no candles to return');
+    }
+    return this.#dataset.slice(-2);
   }
 
   async watchCandles() {
@@ -87,7 +90,7 @@ describe('MarketDataSource.getRecentCandles', () => {
 
     await source.getRecentCandles(PAIR, 5, ONE_DAY);
 
-    expect(source.windows[0].endInMillis, 'window ends at the latest bar').toBe(latest.openTimeInMillis);
+    expect(source?.windows[0]?.endInMillis, 'window ends at the latest bar').toBe(latest?.openTimeInMillis);
   });
 
   it('reaches further back when market closures leave the first window short', async () => {
@@ -101,7 +104,7 @@ describe('MarketDataSource.getRecentCandles', () => {
     expect(result, 'and they are the newest 10 bars, oldest first').toEqual(dataset.slice(-10));
     expect(source.windows.length, 'needed more than one window to fill the request').toBeGreaterThan(1);
     const spans = source.windows.map(w => w.endInMillis - w.startInMillis);
-    expect(spans[1], 'each window reaches twice as far back as the one before').toBe(spans[0] * 2);
+    expect(spans[1], 'each window reaches twice as far back as the one before').toBe((spans[0] ?? 0) * 2);
   });
 
   it('keeps bars that open between two windows when the anchor is not bar-aligned', async () => {
@@ -129,9 +132,10 @@ describe('MarketDataSource.getRecentCandles', () => {
 
     await source.getRecentCandles(PAIR, 10, ONE_DAY);
 
-    const overlapping = source.windows.filter(
-      (window, index) => index > 0 && window.endInMillis >= source.windows[index - 1].startInMillis
-    );
+    const overlapping = source.windows.filter((window, index) => {
+      const previous = source.windows[index - 1];
+      return previous !== undefined && window.endInMillis >= previous.startInMillis;
+    });
     expect(overlapping, 'each window ends before the previous one starts, so no candle is fetched twice').toEqual([]);
   });
 
@@ -152,5 +156,27 @@ describe('MarketDataSource.getRecentCandles', () => {
     const result = await source.getRecentCandles(PAIR, 2, ONE_DAY);
 
     expect(result, 'only finished bars, so a warm-up never counts a partial bar').toEqual(dataset.slice(0, 2));
+  });
+});
+
+describe('MarketDataSource.getRecentCandlesForPairs', () => {
+  it('answers for each instrument, keyed by the pair it was asked about', async () => {
+    const source = new TestMarketDataSource(buildDataset(10, ONE_DAY));
+
+    const bySymbol = await source.getRecentCandlesForPairs([PAIR, new TradingPair('OTHER', 'USD')], 3, ONE_DAY);
+
+    expect([...bySymbol.keys()]).toEqual(['ACME/USD', 'OTHER/USD']);
+    expect(bySymbol.get('ACME/USD')).toHaveLength(3);
+  });
+
+  it('leaves out an instrument it has no prices for rather than failing the batch', async () => {
+    const source = new TestMarketDataSource([]);
+
+    const bySymbol = await source.getRecentCandlesForPairs([PAIR], 3, ONE_DAY);
+
+    expect(
+      bySymbol.size,
+      'one delisted ticker in an index of five hundred must not cost the other four hundred and ninety-nine'
+    ).toBe(0);
   });
 });

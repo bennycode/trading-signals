@@ -16,17 +16,21 @@ import {
   type OrderOptions,
   type PendingLimitOrder,
   type PendingMarketOrder,
+  type PendingStopLimitOrder,
+  type PendingStopOrder,
+  type StopLimitOrderOptions,
+  type StopOrderOptions,
   type PendingOrder,
   type TradingRules,
 } from '../Broker.js';
 import {TradingPair} from '../TradingPair.js';
-import type {MarketDataSource} from '../MarketDataSource.js';
+import type {CandleFeed, MarketDataSource} from '../MarketDataSource.js';
 import {Trading212API} from './api/Trading212API.js';
-import {Trading212OrderStatus, Trading212TimeValidity} from './api/schema/OrderSchema.js';
+import {Trading212OrderStatus, Trading212StopTimeValidity, Trading212TimeValidity} from './api/schema/OrderSchema.js';
 import {Trading212BrokerMapper} from './Trading212BrokerMapper.js';
 import {fetchFilledOrdersSince, latestFilledOrderId} from './newFilledOrders.js';
 
-export class Trading212Broker extends Broker implements MarketDataSource {
+export class Trading212Broker extends Broker implements CandleFeed {
   static readonly NAME = 'Trading212';
 
   /**
@@ -57,7 +61,7 @@ export class Trading212Broker extends Broker implements MarketDataSource {
   static readonly ORDER_POLL_INTERVAL_MS = 60_000;
 
   readonly #api: Trading212API;
-  #instruments?: Promise<Awaited<ReturnType<Trading212API['getInstruments']>>>;
+  #instruments?: Promise<Awaited<ReturnType<Trading212API['getInstruments']>>> | undefined;
   readonly #orderWatchers = new Map<string, NodeJS.Timeout>();
   readonly #orderStoppers = new Map<string, () => void>();
   readonly #marketData: MarketDataSource;
@@ -132,6 +136,28 @@ export class Trading212Broker extends Broker implements MarketDataSource {
 
   async getRecentCandles(pair: TradingPair, count: number, intervalInMillis: number): Promise<Candle[]> {
     return this.#marketData.getRecentCandles(Trading212Broker.toMarketDataPair(pair), count, intervalInMillis);
+  }
+
+  /** Keyed by the pairs asked for, not by the tickers the data source was asked with. */
+  async getRecentCandlesForPairs(
+    pairs: readonly TradingPair[],
+    count: number,
+    intervalInMillis: number
+  ): Promise<Map<string, Candle[]>> {
+    const asked = pairs.map(pair => ({pair, ticker: Trading212Broker.toMarketDataPair(pair)}));
+    const byTicker = await this.#marketData.getRecentCandlesForPairs(
+      asked.map(({ticker}) => ticker),
+      count,
+      intervalInMillis
+    );
+    const byPair = new Map<string, Candle[]>();
+    for (const {pair, ticker} of asked) {
+      const candles = byTicker.get(ticker.asString('/'));
+      if (candles) {
+        byPair.set(pair.asString('/'), candles);
+      }
+    }
+    return byPair;
   }
 
   async watchCandles(pair: TradingPair, intervalInMillis: number, openTimeInISO: string) {
@@ -271,18 +297,12 @@ export class Trading212Broker extends Broker implements MarketDataSource {
   async getOpenOrders(pair: TradingPair): Promise<PendingOrder[]> {
     const orders = await this.#api.getOrders();
     /*
-     * Drop orders that don't fit the neutral model:
-     * - STOP / STOP_LIMIT (e.g. placed manually in the Trading212 app): neutral `OrderType`
-     *   only models MARKET and LIMIT; coercing would silently lose `stopPrice`.
-     * - VALUE-strategy orders (notional amount in `value` instead of `quantity`): neutral
-     *   `PendingOrder.size` is base-asset units, not notional. Filter to QUANTITY-strategy
-     *   orders only.
+     * VALUE-strategy orders (notional amount in `value` instead of `quantity`) are dropped: neutral
+     * `PendingOrder.size` is base-asset units, not notional. Resting stops are not dropped, because
+     * a caller that cannot see them cannot tell a protected position from a bare one.
      */
     return orders
-      .filter(
-        order =>
-          order.ticker === pair.base && (order.type === 'MARKET' || order.type === 'LIMIT') && order.quantity != null
-      )
+      .filter(order => order.ticker === pair.base && order.quantity != null)
       .map(order => Trading212BrokerMapper.toOpenOrder(order, pair));
   }
 
@@ -329,6 +349,13 @@ export class Trading212Broker extends Broker implements MarketDataSource {
 
   async getFeeRates(pair: TradingPair): Promise<FeeRate> {
     const accountInfo = await this.#api.getAccountInfo();
+    /*
+     * Compared against the primary currency on purpose, even though a Trading212 Invest account
+     * can hold wallets in other currencies. Picking the wallet an order spends is an in-app
+     * feature: neither order endpoint takes a currency, so an order placed through the API always
+     * settles from the primary currency and always converts. A USD wallet sitting in a EUR account
+     * does not change that.
+     */
     const isCrossCurrency = accountInfo.currencyCode !== pair.counter;
     return {
       ...Trading212Broker.DEFAULT_FEE_RATES,
@@ -337,8 +364,19 @@ export class Trading212Broker extends Broker implements MarketDataSource {
   }
 
   /**
-   * Trading212 debits all fees in the account currency, not the instrument currency.
-   * Strategies on a EUR account trading USD stocks see fees in EUR.
+   * Trading212 debits a trade's fees in the wallet that settled it, which for an API-placed order
+   * is the account's primary currency — not the instrument's.
+   *
+   * Confirmed against 184 live fills: every US-stock purchase settled `walletImpact.currency: EUR`
+   * on a EUR account and carried its `CURRENCY_CONVERSION_FEE` in EUR (`-7.5 EUR` on an AMD buy,
+   * `-1.5 EUR` on NUE), while EUR instruments settled at `fxRate: 1` with no fee at all.
+   *
+   * Do not be misled by the cash ledger, where a *manual* wallet conversion books its fee in the
+   * currency acquired (`{"type":"FEE","amount":-0.6,"currency":"USD"}`). That is a different
+   * operation from a trade, and reading it as the trade rule mislabels every fee on the account.
+   *
+   * A consequence: `getProfitableExitPrice` needs a `feeToCounterRate` here, because a EUR fee cannot
+   * be added to a USD price.
    */
   protected override async getFeeAsset(_pair: TradingPair) {
     const accountInfo = await this.#api.getAccountInfo();
@@ -347,6 +385,11 @@ export class Trading212Broker extends Broker implements MarketDataSource {
 
   protected override async placeOrder(pair: TradingPair, options: LimitOrderOptions): Promise<PendingLimitOrder>;
   protected override async placeOrder(pair: TradingPair, options: MarketOrderOptions): Promise<PendingMarketOrder>;
+  protected override async placeOrder(pair: TradingPair, options: StopOrderOptions): Promise<PendingStopOrder>;
+  protected override async placeOrder(
+    pair: TradingPair,
+    options: StopLimitOrderOptions
+  ): Promise<PendingStopLimitOrder>;
   protected override async placeOrder(pair: TradingPair, options: OrderOptions): Promise<PendingOrder> {
     if (options.sizeInCounter) {
       throw new Error('Notional (sizeInCounter) orders are not supported by the Trading212 public API.');
@@ -354,6 +397,32 @@ export class Trading212Broker extends Broker implements MarketDataSource {
 
     // Trading212 encodes side in the sign of `quantity`: positive = BUY, negative = SELL.
     const signedQuantity = options.side === OrderSide.SELL ? -Number(options.size) : Number(options.size);
+
+    /*
+     * `GOOD_TILL_CANCEL` rather than the `GTC` the limit endpoint takes: the stop endpoints answer
+     * "Invalid payload" to the short spelling. A protective stop outlives the session it was placed
+     * in, so expiring it at midnight would quietly leave the position unprotected overnight.
+     */
+    if (options.type === OrderType.STOP) {
+      const order = await this.#api.placeStopOrder({
+        quantity: signedQuantity,
+        stopPrice: Number(options.stopPrice),
+        ticker: pair.base,
+        timeValidity: Trading212StopTimeValidity.GOOD_TILL_CANCEL,
+      });
+      return Trading212BrokerMapper.toPendingOrder(order, pair, options);
+    }
+
+    if (options.type === OrderType.STOP_LIMIT) {
+      const order = await this.#api.placeStopLimitOrder({
+        limitPrice: Number(options.price),
+        quantity: signedQuantity,
+        stopPrice: Number(options.stopPrice),
+        ticker: pair.base,
+        timeValidity: Trading212StopTimeValidity.GOOD_TILL_CANCEL,
+      });
+      return Trading212BrokerMapper.toPendingOrder(order, pair, options);
+    }
 
     if (options.type === OrderType.LIMIT) {
       /*

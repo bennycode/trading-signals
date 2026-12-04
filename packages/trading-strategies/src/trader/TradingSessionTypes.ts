@@ -4,6 +4,7 @@ import type {EventEmitter} from 'node:events';
 import type {
   BatchedCandle,
   Candle,
+  Balance,
   ExchangeAvailableBalance,
   FeeRate,
   Fill,
@@ -15,6 +16,8 @@ import type {
   PendingLimitOrder,
   PendingMarketOrder,
   PendingOrder,
+  PendingStopOrder,
+  StopOrderOptions,
   TradingPair,
   TradingRules,
 } from '@typedtrader/exchange';
@@ -24,19 +27,12 @@ export interface TradingSessionStrategy {
   onCandle(candle: OneMinuteBatchedCandle, state: TradingSessionState): Promise<OrderAdvice | void>;
   onFill?(fill: Fill, state: TradingSessionState): Promise<void>;
   /**
-   * Called after `onFill` once the session determines that one of the strategy's
-   * own orders is fully filled. The strategy receives the pending order the session
-   * placed on its behalf, which it can compare by reference or side without having
-   * to match raw exchange order ids from the fill.
-   */
-  onOrderFilled?(order: PendingOrder, state: TradingSessionState): Promise<void>;
-  /**
    * Set by the `TradingSession` when the strategy is attached. Strategies call it to
    * surface a user-facing message (re-emitted as a `'message'` event by the session,
    * which downstream consumers like `StrategyMonitor` forward to the user). Strategies
    * are responsible for not being chatty — every call reaches the user.
    */
-  onMessage?: (text: string) => void;
+  onMessage?: ((text: string) => void) | undefined;
 }
 
 /** Use as `amount` in an `OrderAdvice` to use the full available balance. */
@@ -79,12 +75,45 @@ export type LimitOrderAdvice = OrderAdviceBase & {
   price: BigSource;
 };
 
-export type OrderAdvice = MarketOrderAdvice | LimitOrderAdvice;
+/**
+ * The protective exit of a long position: rests on the book and sells once the market trades
+ * through `stopPrice`. Sell-only because the session is long-only, and sized in base because what
+ * it protects is a quantity held, not an amount of cash.
+ */
+export type StopOrderAdvice = OrderAdviceBase & {
+  type: 'STOP';
+  side: 'SELL';
+  amountIn: 'base';
+  amount: BigSource | AllAvailableAmount;
+  stopPrice: BigSource;
+};
+
+export type OrderAdvice = MarketOrderAdvice | LimitOrderAdvice | StopOrderAdvice;
 
 export interface TradingSessionState {
   readonly baseBalance: Big;
+  /**
+   * Base currency held by orders of ours that have not filled. A strategy reading its position off
+   * the balance has to count it: while a limit sell rests on the exchange the position is not
+   * available to trade, but it has not been sold either.
+   */
+  readonly baseBalanceOnHold: Big;
   readonly counterBalance: Big;
-  readonly lastOrderSide?: OrderSide;
+  /**
+   * Whether a buy of ours is still on the book. A balance can show a purchase before its fill
+   * notification arrives — Trading212 polls fills once a minute — and a strategy that adopted it
+   * as a position found lying around would count the same purchase again when the fill lands.
+   */
+  readonly hasOutstandingBuy: boolean;
+  /**
+   * Whether a sell of ours is still on the book. A position can leave the balance before its fill
+   * notification arrives, and reading that as "someone else closed it" loses the price it sold at
+   * and can tear the session down before the fill is in.
+   */
+  readonly hasOutstandingSell: boolean;
+  /** Base currency held short, which the long-only rules refuse to act on. See `sessionBalances`. */
+  readonly shortBase: Big;
+  readonly lastOrderSide?: OrderSide | undefined;
   readonly tradingRules: TradingRules;
   readonly feeRates: FeeRate;
 }
@@ -97,11 +126,17 @@ export interface TradingSessionBroker extends Pick<EventEmitter, 'on'> {
   getOpenOrders(pair: TradingPair): Promise<PendingOrder[]>;
   getRecentCandles(pair: TradingPair, count: number, intervalInMillis: number): Promise<Candle[]>;
   getTradingRules(pair: TradingPair): Promise<TradingRules>;
+  /** Read for what an unfilled order is holding, which `getAvailableBalances` leaves out. */
+  listBalances(): Promise<Balance[]>;
   placeLimitOrder(
     pair: TradingPair,
     options: Omit<LimitOrderOptions, 'type' | 'sizeInCounter'>
   ): Promise<PendingLimitOrder>;
   placeMarketOrder(pair: TradingPair, options: Omit<MarketOrderOptions, 'type'>): Promise<PendingMarketOrder>;
+  placeStopOrder(
+    pair: TradingPair,
+    options: Omit<StopOrderOptions, 'type' | 'sizeInCounter'>
+  ): Promise<PendingStopOrder>;
   unwatchCandles(topicId: string): void;
   unwatchOrders(topicId: string): void;
   watchCandles(pair: TradingPair, intervalInMillis: number, openTimeInISO: string): Promise<string>;

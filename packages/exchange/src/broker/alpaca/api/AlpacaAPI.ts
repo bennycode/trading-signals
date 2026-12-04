@@ -5,9 +5,10 @@ import {AccountSchema} from './schema/AccountSchema.js';
 import {AssetSchema} from './schema/AssetSchema.js';
 import {BarsResponseSchema, LatestBarsResponseSchema} from './schema/BarSchema.js';
 import {ClockSchema} from './schema/ClockSchema.js';
-import {OrderSchema, type AlpacaAssetClass} from './schema/OrderSchema.js';
+import {OrderCommitmentSchema, OrderSchema, type AlpacaAssetClass} from './schema/OrderSchema.js';
 import {PositionSchema} from './schema/PositionSchema.js';
 import {simplifyError} from '../../../util/simplifyError.js';
+import {SimplifiedHttpError} from '../../../util/SimplifiedHttpError.js';
 import {SnapshotsResponseSchema} from './schema/SnapshotSchema.js';
 import {z} from 'zod';
 
@@ -100,7 +101,7 @@ export class AlpacaAPI {
   }
 
   /** @see https://docs.alpaca.markets/reference/stocklatestbars */
-  async getStockBarsLatest(params: {feed?: string; symbols: string}) {
+  async getStockBarsLatest(params: {feed?: string | undefined; symbols: string}) {
     const response = await this.#marketDataClient.get('/v2/stocks/bars/latest', {params});
     return LatestBarsResponseSchema.parse(response.data);
   }
@@ -118,11 +119,11 @@ export class AlpacaAPI {
      * nothing when omitted, so comparing prices across time wants
      * {@link AlpacaAPI.CONTINUOUS_PRICE_ADJUSTMENT}, while reconciling a fill wants `raw`.
      */
-    adjustment?: string;
+    adjustment?: string | undefined;
     end: string;
-    feed?: string;
+    feed?: string | undefined;
     limit: number;
-    page_token?: string;
+    page_token?: string | undefined;
     start: string;
     symbols: string;
     timeframe: string;
@@ -132,7 +133,7 @@ export class AlpacaAPI {
   }
 
   /** @see https://docs.alpaca.markets/reference/stocksnapshots-1 */
-  async getStockSnapshots(params: {feed?: string; symbols: string}) {
+  async getStockSnapshots(params: {feed?: string | undefined; symbols: string}) {
     const response = await this.#marketDataClient.get('/v2/stocks/snapshots', {params});
     return SnapshotsResponseSchema.parse(response.data);
   }
@@ -141,7 +142,7 @@ export class AlpacaAPI {
   async getCryptoBars(params: {
     end: string;
     limit: number;
-    page_token?: string;
+    page_token?: string | undefined;
     start: string;
     symbols: string;
     timeframe: string;
@@ -168,9 +169,64 @@ export class AlpacaAPI {
     return z.array(OrderSchema).parse(response.data);
   }
 
+  /**
+   * The cash-relevant fields of every open order, whatever its kind. Read with a schema of its own so
+   * an order this integration never trades (an event contract, an IPO subscription) cannot fail it.
+   * ponytail: one page of up to 500 orders, follow Alpaca's cursor if an account ever holds more.
+   *
+   * @see https://docs.alpaca.markets/reference/getallorders
+   */
+  async getOpenOrderCommitments() {
+    const response = await this.#tradingClient.get('/v2/orders', {params: {limit: 500, status: 'open'}});
+    return z.array(OrderCommitmentSchema).parse(response.data);
+  }
+
+  /**
+   * The order placed under a client order id, open or finished, or `undefined` when Alpaca has none
+   * under it yet.
+   *
+   * @see https://docs.alpaca.markets/us/reference/getorderbyclientorderid
+   */
+  async getOrderByClientOrderId(clientOrderId: string) {
+    try {
+      const response = await this.#tradingClient.get('/v2/orders:by_client_order_id', {
+        params: {client_order_id: clientOrderId},
+      });
+      return OrderSchema.parse(response.data);
+    } catch (error) {
+      if (error instanceof SimplifiedHttpError && error.status === 404) {
+        return undefined;
+      }
+      throw error;
+    }
+  }
+
   /** @see https://docs.alpaca.markets/reference/deleteorderbyorderid */
   async deleteOrder(orderId: string) {
     await this.#tradingClient.delete(`/v2/orders/${orderId}`);
+  }
+
+  /**
+   * Replaces a resting order in place: each field given overrides the existing order's, the rest
+   * carry over, and the venue answers with a new order id. The replacement is atomic, so unlike a
+   * cancel followed by a placement it leaves no window in which a position is unprotected.
+   *
+   * Not retried. A replace that times out may still have been applied, and a second attempt would
+   * then be read against an order id the first one already retired.
+   *
+   * @see https://docs.alpaca.markets/reference/patchorderbyorderid
+   */
+  async patchOrder(
+    orderId: string,
+    params: {
+      limit_price?: string | undefined;
+      qty?: string | undefined;
+      stop_price?: string | undefined;
+      time_in_force?: string | undefined;
+    }
+  ) {
+    const response = await this.#tradingClient.patch(`/v2/orders/${orderId}`, params);
+    return OrderSchema.parse(response.data);
   }
 
   /**
@@ -179,11 +235,13 @@ export class AlpacaAPI {
    */
   async postOrder(params: {
     client_order_id: string;
-    extended_hours?: boolean;
-    limit_price?: string;
-    notional?: string;
-    qty?: string;
+    extended_hours?: boolean | undefined;
+    limit_price?: string | undefined;
+    notional?: string | undefined;
+    qty?: string | undefined;
     side: string;
+    /** Trigger price of a `stop` or `stop_limit` order, which the venue requires for those types. */
+    stop_price?: string | undefined;
     symbol: string;
     time_in_force: string;
     type: string;

@@ -4,15 +4,14 @@ import type {ExchangeAvailableBalance, FeeRate, PendingOrder, TradingPair, Tradi
 import {OrderSizeBelowMinimumError} from './OrderSizeBelowMinimumError.js';
 import {AllAvailableAmount} from './TradingSessionTypes.js';
 import type {OrderAdvice, TradingSessionBroker} from './TradingSessionTypes.js';
+import {applyPrecision} from './applyPrecision.js';
 
 export type AdviceExecutorBroker = Pick<
   TradingSessionBroker,
-  'getAvailableBalances' | 'placeLimitOrder' | 'placeMarketOrder'
+  'placeLimitOrder' | 'placeMarketOrder' | 'placeStopOrder'
 >;
 
-export type AdviceExecution =
-  | {status: 'PLACED'; order: PendingOrder; balances: ExchangeAvailableBalance}
-  | {status: 'SKIPPED'; error: Error; balances: ExchangeAvailableBalance};
+export type AdviceExecution = {status: 'PLACED'; order: PendingOrder} | {status: 'SKIPPED'; error: Error};
 
 interface ResolvedOrderSize {
   size: Big;
@@ -45,66 +44,103 @@ export class AdviceExecutor {
   }
 
   /**
-   * Balances are re-fetched on every call because fills may have changed them since the
-   * advice was produced. Placement failures are returned as a `SKIPPED` outcome instead of
-   * thrown, so callers always learn about dropped advice — a backtest that silently eats a
-   * rejected order reports results a live session would never achieve.
+   * Sizes against the balances it is given rather than reading them, so whoever runs the
+   * executor is the only one asking the broker what the account holds. Those balances have to be
+   * read after any order of ours was cancelled to make room, since a cancel releases what the
+   * order was holding. Placement failures are returned as a `SKIPPED` outcome instead of thrown,
+   * so callers always learn about dropped advice — a backtest that silently eats a rejected order
+   * reports results a live session would never achieve.
    */
-  async execute(advice: OrderAdvice): Promise<AdviceExecution> {
-    const balances = await this.#broker.getAvailableBalances(this.#pair);
-
-    if (advice.type === OrderType.LIMIT) {
-      const price = this.#applyPrecision(new Big(advice.price), this.#tradingRules.counter_increment);
-
-      if (price.lte(0)) {
-        return {
-          balances,
-          error: new Error(`Limit price "${new Big(advice.price).toFixed()}" rounds to zero and cannot be placed`),
-          status: 'SKIPPED',
-        };
-      }
-
-      const resolved = this.#resolveLimitOrderSize(advice, balances, price);
-      const belowMinimum = this.#checkMinimumSize(advice, resolved);
-
-      if (belowMinimum) {
-        return {balances, error: belowMinimum, status: 'SKIPPED'};
-      }
-
-      try {
-        const order = await this.#broker.placeLimitOrder(this.#pair, {
-          price: price.toFixed(),
+  async execute(
+    advice: OrderAdvice,
+    balances: ExchangeAvailableBalance,
+    naming: {clientOrderId?: string} = {}
+  ): Promise<AdviceExecution> {
+    if (advice.type === OrderType.MARKET) {
+      const resolved = this.#resolveMarketOrderSize(advice, balances);
+      return this.#place(advice, resolved, () =>
+        this.#broker.placeMarketOrder(this.#pair, {
+          ...naming,
           side: advice.side,
           size: resolved.size.toFixed(),
-        });
-        return {balances, order, status: 'PLACED'};
-      } catch (error) {
-        return {balances, error: toError(error), status: 'SKIPPED'};
-      }
+          sizeInCounter: resolved.sizeInCounter,
+        })
+      );
     }
 
-    const resolved = this.#resolveMarketOrderSize(advice, balances);
+    const priceSource = advice.type === OrderType.LIMIT ? advice.price : advice.stopPrice;
+    const price = applyPrecision(new Big(priceSource), this.#tradingRules.counter_increment);
+
+    if (price.lte(0)) {
+      return {
+        error: new Error(
+          `${advice.type} price "${new Big(priceSource).toFixed()}" rounds to zero and cannot be placed`
+        ),
+        status: 'SKIPPED',
+      };
+    }
+
+    const resolved = this.#resolveBaseOrderSize(advice, balances, price);
+    return this.#place(advice, resolved, () =>
+      advice.type === OrderType.LIMIT
+        ? this.#broker.placeLimitOrder(this.#pair, {
+            ...naming,
+            price: price.toFixed(),
+            side: advice.side,
+            size: resolved.size.toFixed(),
+          })
+        : this.#broker.placeStopOrder(this.#pair, {
+            ...naming,
+            side: advice.side,
+            size: resolved.size.toFixed(),
+            stopPrice: price.toFixed(),
+          })
+    );
+  }
+
+  /**
+   * How much of the counter currency the advice would spend if placed against these balances: a buy's
+   * size at its price, fee included, or everything spendable for a market buy sized in the base asset,
+   * whose price is not known until it fills. A sell spends none.
+   */
+  counterNeeded(advice: OrderAdvice, balances: ExchangeAvailableBalance): Big {
+    if (advice.side === OrderSide.SELL) {
+      return new Big(0);
+    }
+    if (advice.type === OrderType.MARKET) {
+      const resolved = this.#resolveMarketOrderSize(advice, balances);
+      return resolved.sizeInCounter ? resolved.size : balances.counter;
+    }
+    const price = applyPrecision(new Big(advice.price), this.#tradingRules.counter_increment);
+    // A price that rounds to nothing is refused when placed; sizing against it would divide by zero.
+    if (price.lte(0)) {
+      return new Big(0);
+    }
+    const cost = this.#resolveBaseOrderSize(advice, balances, price).size.mul(price);
+    return cost.plus(cost.mul(this.#feeRates[OrderType.LIMIT]));
+  }
+
+  async #place(
+    advice: OrderAdvice,
+    resolved: ResolvedOrderSize,
+    placeOrder: () => Promise<PendingOrder>
+  ): Promise<AdviceExecution> {
     const belowMinimum = this.#checkMinimumSize(advice, resolved);
 
     if (belowMinimum) {
-      return {balances, error: belowMinimum, status: 'SKIPPED'};
+      return {error: belowMinimum, status: 'SKIPPED'};
     }
 
     try {
-      const order = await this.#broker.placeMarketOrder(this.#pair, {
-        side: advice.side,
-        size: resolved.size.toFixed(),
-        sizeInCounter: resolved.sizeInCounter,
-      });
-      return {balances, order, status: 'PLACED'};
+      return {order: await placeOrder(), status: 'PLACED'};
     } catch (error) {
-      return {balances, error: toError(error), status: 'SKIPPED'};
+      return {error: toError(error), status: 'SKIPPED'};
     }
   }
 
-  /** Limit advice is always sized in base currency (enforced by {@link LimitOrderAdvice}). */
-  #resolveLimitOrderSize(
-    advice: Extract<OrderAdvice, {type: 'LIMIT'}>,
+  /** Limit and stop advice are always sized in base currency, which their advice types enforce. */
+  #resolveBaseOrderSize(
+    advice: Extract<OrderAdvice, {type: 'LIMIT' | 'STOP'}>,
     balances: ExchangeAvailableBalance,
     price: Big
   ): ResolvedOrderSize {
@@ -133,7 +169,7 @@ export class AdviceExecutor {
 
     return {
       minimumSize: base_min_size,
-      size: this.#applyPrecision(amount, base_increment),
+      size: applyPrecision(amount, base_increment),
       sizeInCounter: false,
     };
   }
@@ -150,7 +186,7 @@ export class AdviceExecutor {
       const amount = requested.gt(balances.counter) ? balances.counter : requested;
       return {
         minimumSize: counter_min_size,
-        size: this.#applyPrecision(amount, counter_increment),
+        size: applyPrecision(amount, counter_increment),
         sizeInCounter: true,
       };
     }
@@ -159,7 +195,7 @@ export class AdviceExecutor {
       // BUY in base: the amount is always explicit (enforced by MarketBuyBaseAdvice).
       return {
         minimumSize: base_min_size,
-        size: this.#applyPrecision(new Big(advice.amount), base_increment),
+        size: applyPrecision(new Big(advice.amount), base_increment),
         sizeInCounter: false,
       };
     }
@@ -169,7 +205,7 @@ export class AdviceExecutor {
       // "Sell everything" always means the full base holding, even when the advice is denominated in counter.
       return {
         minimumSize: base_min_size,
-        size: this.#applyPrecision(balances.base, base_increment),
+        size: applyPrecision(balances.base, base_increment),
         sizeInCounter: false,
       };
     }
@@ -178,7 +214,7 @@ export class AdviceExecutor {
       // Notional sell: the broker sells however much base is needed to receive this counter amount.
       return {
         minimumSize: counter_min_size,
-        size: this.#applyPrecision(new Big(advice.amount), counter_increment),
+        size: applyPrecision(new Big(advice.amount), counter_increment),
         sizeInCounter: true,
       };
     }
@@ -187,7 +223,7 @@ export class AdviceExecutor {
     const amount = requested.gt(balances.base) ? balances.base : requested;
     return {
       minimumSize: base_min_size,
-      size: this.#applyPrecision(amount, base_increment),
+      size: applyPrecision(amount, base_increment),
       sizeInCounter: false,
     };
   }
@@ -202,11 +238,6 @@ export class AdviceExecutor {
       });
     }
     return null;
-  }
-
-  #applyPrecision(value: Big, increment: string): Big {
-    const inc = new Big(increment);
-    return value.div(inc).round(0, Big.roundDown).mul(inc);
   }
 }
 

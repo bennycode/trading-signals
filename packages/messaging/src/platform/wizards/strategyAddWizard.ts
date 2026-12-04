@@ -1,5 +1,6 @@
 import {TradingPair} from '@typedtrader/exchange';
-import {createStrategy, getStrategyNames} from 'trading-strategies';
+import {createStrategy, getAccountStrategyNames, getStrategyNames, isAccountStrategy} from 'trading-strategies';
+import {ACCOUNT_WIDE, assertAccountStrategyFits} from '../../command/strategy/strategyAdd.js';
 import {Account} from '../../database/models/Account.js';
 import {Strategy} from '../../database/models/Strategy.js';
 import {logger} from '../../logger.js';
@@ -22,7 +23,7 @@ export function makeStrategyAddWizard(deps: {strategyMonitor: () => StrategyMoni
     ctx: WizardContext,
     args: StrategyAddWizardArgs
   ): Promise<void> {
-    const strategies = getStrategyNames();
+    const strategies = [...getStrategyNames(), ...getAccountStrategyNames()];
     if (strategies.length === 0) {
       await ctx.reply('No strategies available.');
       return;
@@ -59,23 +60,33 @@ export function makeStrategyAddWizard(deps: {strategyMonitor: () => StrategyMoni
 
     const accountCb = await conversation.waitForCallbackQuery(accounts.map(a => `strategyadd:acc:${a.id}`));
     await accountCb.answerCallbackQuery();
-    const accountId = Number.parseInt(typeof accountCb.match === 'string' ? accountCb.match.split(':')[2] : '', 10);
+    const accountId = Number.parseInt(
+      typeof accountCb.match === 'string' ? (accountCb.match.split(':')[2] ?? '') : '',
+      10
+    );
     const selectedAccount = accounts.find(a => a.id === accountId);
     const accountLabel = selectedAccount ? selectedAccount.name : `#${accountId}`;
 
-    await accountCb.editMessageText(
-      `Strategy: ${strategyName}\nAccount: ${accountLabel}\n\nSend a trading pair (e.g. SHOP,USD):`
-    );
-    const pairResp = await waitForTextOrCancel(conversation, ctx);
-    if (pairResp.cancelled) {
-      return;
-    }
-    const pairStr = pairResp.text;
-    try {
-      TradingPair.fromString(pairStr, ',');
-    } catch {
-      await ctx.reply(`Invalid pair "${pairStr}". Use BASE,COUNTER format. Aborted.`);
-      return;
+    // A strategy that trades a whole account picks its own instruments.
+    const accountWide = isAccountStrategy(strategyName);
+    let pairStr = ACCOUNT_WIDE;
+    if (accountWide) {
+      await accountCb.editMessageText(`Strategy: ${strategyName}\nAccount: ${accountLabel}`);
+    } else {
+      await accountCb.editMessageText(
+        `Strategy: ${strategyName}\nAccount: ${accountLabel}\n\nSend a trading pair (e.g. SHOP,USD):`
+      );
+      const pairResp = await waitForTextOrCancel(conversation, ctx);
+      if (pairResp.cancelled) {
+        return;
+      }
+      pairStr = pairResp.text;
+      try {
+        TradingPair.fromString(pairStr, ',');
+      } catch {
+        await ctx.reply(`Invalid pair "${pairStr}". Use BASE,COUNTER format. Aborted.`);
+        return;
+      }
     }
 
     await ctx.reply('Send config as JSON (or "{}" for defaults):');
@@ -99,7 +110,11 @@ export function makeStrategyAddWizard(deps: {strategyMonitor: () => StrategyMoni
         if (!account || account.userId !== args.userId) {
           return {error: 'Account not found.', ok: false as const};
         }
-        createStrategy(strategyName, config);
+        if (accountWide) {
+          assertAccountStrategyFits(strategyName, account, config);
+        } else {
+          createStrategy(strategyName, config);
+        }
         const row = Strategy.create({
           accountId,
           config: configJson,
@@ -129,6 +144,7 @@ export function makeStrategyAddWizard(deps: {strategyMonitor: () => StrategyMoni
         await conversation.external(() => strategyMonitor.subscribeToStrategy(result.strategy));
       } catch (error) {
         logger.error({err: error}, 'Error starting strategy');
+        await ctx.reply(`Strategy saved but not started: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
   };

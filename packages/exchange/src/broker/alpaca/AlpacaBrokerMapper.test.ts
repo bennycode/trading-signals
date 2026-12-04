@@ -12,7 +12,7 @@ import {ms} from 'ms';
 import type {BatchedCandle} from '../../candle/BatchedCandle.js';
 import {CandleBatcher} from '../../candle/CandleBatcher.js';
 import {TradingPair} from '../TradingPair.js';
-import {OrderPosition, OrderSide} from '../Broker.js';
+import {OrderPosition, OrderSide, OrderType} from '../Broker.js';
 
 describe('AlpacaBrokerMapper', () => {
   describe('mapInterval', () => {
@@ -58,6 +58,79 @@ describe('AlpacaBrokerMapper', () => {
       const pair = AlpacaBrokerMapper.symbolToPair('BTC/USD', 'crypto');
       expect(pair.base).toBe('BTC');
       expect(pair.counter).toBe('USD');
+    });
+  });
+
+  describe('toOpenOrder', () => {
+    const marketOrder = {
+      asset_class: AlpacaAssetClass.US_EQUITY,
+      asset_id: '78856c3d-67c8-43bc-8cd4-e95b686cf741',
+      canceled_at: null,
+      client_order_id: 'bb5de406-f656-4b51-9e64-03dfda718ff8',
+      created_at: '2023-08-21T15:57:26.195019Z',
+      expired_at: null,
+      extended_hours: false,
+      failed_at: null,
+      filled_at: null,
+      filled_avg_price: null,
+      filled_qty: '0',
+      id: 'b5bb0958-095f-4fa7-8ed5-294d027a9a7d',
+      legs: null,
+      limit_price: null,
+      notional: null,
+      qty: null,
+      replaced_at: null,
+      replaced_by: null,
+      replaces: null,
+      side: AlpacaOrderSide.BUY,
+      status: AlpacaOrderStatus.NEW,
+      stop_price: null,
+      submitted_at: '2023-08-21T15:57:26.200646Z',
+      symbol: 'SHOP',
+      time_in_force: TimeInForce.DAY,
+      type: AlpacaOrderType.MARKET,
+      updated_at: '2023-08-21T15:57:26.842893Z',
+    } as const;
+    const pair = new TradingPair('SHOP', 'USD');
+
+    it('says that a notional order is sized in the counter currency', () => {
+      const order = AlpacaBrokerMapper.toOpenOrder({...marketOrder, notional: '200'}, pair);
+
+      expect(order.size, 'the size of a notional order is an amount of cash').toBe('200');
+      expect(
+        'sizeInCounter' in order && order.sizeInCounter,
+        'which is the only thing telling it apart from an order for 200 shares'
+      ).toBe(true);
+    });
+
+    it('says that a quantity order is sized in the base currency', () => {
+      const order = AlpacaBrokerMapper.toOpenOrder({...marketOrder, qty: '200'}, pair);
+
+      expect(order.size).toBe('200');
+      expect('sizeInCounter' in order && order.sizeInCounter).toBe(false);
+    });
+
+    it('reports a resting stop as a stop, carrying the trigger that is the point of it', () => {
+      const order = AlpacaBrokerMapper.toOpenOrder(
+        {...marketOrder, qty: '6', stop_price: '335.52', type: 'stop'},
+        pair
+      );
+
+      expect(order.type, 'read as a limit order it cannot tell a protected position from a bare one').toBe(
+        OrderType.STOP
+      );
+      expect('stopPrice' in order && order.stopPrice, 'the trigger must survive the mapping').toBe('335.52');
+    });
+
+    it('reports a resting stop-limit with both of its prices', () => {
+      const order = AlpacaBrokerMapper.toOpenOrder(
+        {...marketOrder, limit_price: '331.52', qty: '6', stop_price: '335.52', type: 'stop_limit'},
+        pair
+      );
+
+      expect(order.type).toBe(OrderType.STOP_LIMIT);
+      expect('stopPrice' in order && order.stopPrice).toBe('335.52');
+      expect('price' in order && order.price, 'the floor a triggered order may not fill below').toBe('331.52');
     });
   });
 
@@ -142,6 +215,124 @@ describe('AlpacaBrokerMapper', () => {
       const pair = new TradingPair('SHOP', 'USD');
 
       expect(() => AlpacaBrokerMapper.toFilledOrder(order, pair)).toThrowError();
+    });
+  });
+});
+
+describe('AlpacaBrokerMapper stop orders', () => {
+  const pair = new TradingPair('AAPL', 'USD');
+
+  describe('toOrderRequest', () => {
+    it('sends a stop order as a trigger with no limit', () => {
+      const request = AlpacaBrokerMapper.toOrderRequest(
+        {side: OrderSide.SELL, size: '2', sizeInCounter: false, stopPrice: '494', type: 'STOP'},
+        'AAPL',
+        false,
+        'client-1'
+      );
+
+      expect(request.type).toBe(AlpacaOrderType.STOP);
+      expect(request.stop_price).toBe('494');
+      expect(request.limit_price, 'a stop takes whatever price is available once it fires').toBeUndefined();
+      expect(request.qty).toBe('2');
+    });
+
+    it('sends a stop-limit order with both prices', () => {
+      const request = AlpacaBrokerMapper.toOrderRequest(
+        {price: '490', side: OrderSide.SELL, size: '2', sizeInCounter: false, stopPrice: '494', type: 'STOP_LIMIT'},
+        'AAPL',
+        false,
+        'client-2'
+      );
+
+      expect(request.type).toBe(AlpacaOrderType.STOP_LIMIT);
+      expect(request.stop_price, 'the trigger').toBe('494');
+      expect(request.limit_price, 'the worst price the triggered order may fill at').toBe('490');
+    });
+
+    it('keeps a stop out of extended hours, which only accepts limit orders', () => {
+      const request = AlpacaBrokerMapper.toOrderRequest(
+        {side: OrderSide.SELL, size: '0.5', sizeInCounter: false, stopPrice: '494', type: 'STOP'},
+        'AAPL',
+        false,
+        'client-3'
+      );
+
+      expect(request.extended_hours).toBeUndefined();
+    });
+  });
+
+  describe('toPendingOrder', () => {
+    const resting = {
+      asset_class: AlpacaAssetClass.US_EQUITY,
+      asset_id: '78856c3d-67c8-43bc-8cd4-e95b686cf741',
+      canceled_at: null,
+      client_order_id: 'bb5de406-f656-4b51-9e64-03dfda718ff8',
+      created_at: '2026-11-24T05:00:00Z',
+      expired_at: null,
+      extended_hours: false,
+      failed_at: null,
+      filled_at: null,
+      filled_avg_price: null,
+      filled_qty: '0',
+      id: 'order-1',
+      legs: null,
+      limit_price: '490',
+      notional: null,
+      qty: '2',
+      replaced_at: null,
+      replaced_by: null,
+      replaces: null,
+      side: AlpacaOrderSide.SELL,
+      status: AlpacaOrderStatus.NEW,
+      stop_price: '494',
+      submitted_at: '2026-11-24T05:00:00Z',
+      symbol: 'AAPL',
+      time_in_force: TimeInForce.GTC,
+      type: AlpacaOrderType.STOP,
+      updated_at: '2026-11-24T05:00:00Z',
+    };
+
+    it('reads a resting stop back with its trigger', () => {
+      const pending = AlpacaBrokerMapper.toPendingOrder(resting, pair, {
+        side: OrderSide.SELL,
+        size: '2',
+        sizeInCounter: false,
+        stopPrice: '494',
+        type: 'STOP',
+      });
+
+      expect(pending).toStrictEqual({
+        clientOrderId: 'bb5de406-f656-4b51-9e64-03dfda718ff8',
+        id: 'order-1',
+        pair,
+        side: OrderSide.SELL,
+        size: '2',
+        stopPrice: '494',
+        type: 'STOP',
+      });
+    });
+
+    it('reads a resting stop-limit back with both prices', () => {
+      const pending = AlpacaBrokerMapper.toPendingOrder({...resting, type: AlpacaOrderType.STOP_LIMIT}, pair, {
+        price: '490',
+        side: OrderSide.SELL,
+        size: '2',
+        sizeInCounter: false,
+        stopPrice: '494',
+        type: 'STOP_LIMIT',
+      });
+
+      expect(pending).toStrictEqual({
+        clientOrderId: 'bb5de406-f656-4b51-9e64-03dfda718ff8',
+        id: 'order-1',
+        pair,
+        price: '490',
+        side: OrderSide.SELL,
+        size: '2',
+        stopPrice: '494',
+        type: 'STOP_LIMIT',
+      });
     });
   });
 });

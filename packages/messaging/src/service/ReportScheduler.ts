@@ -50,13 +50,23 @@ export class ReportScheduler {
     const elapsed = row.lastRunAt ? now - row.lastRunAt : Infinity;
     const initialDelay = options.runImmediately || elapsed >= intervalMs ? 0 : intervalMs - elapsed;
 
+    /*
+     * Tracked here rather than read from `row`, which is captured once when the schedule is built:
+     * `updateLastRunAt` writes to the database, so the captured row would report the same stale
+     * value on every tick and a report that announces something once per period would announce it
+     * on every run.
+     */
+    let previousRunAt = row.lastRunAt ?? undefined;
+
     const tick = async (): Promise<void> => {
-      Report.updateLastRunAt(row.id, Date.now());
+      const startedAt = Date.now();
+      Report.updateLastRunAt(row.id, startedAt);
       try {
-        await this.#runAndNotify(row);
+        await this.#runAndNotify(row, previousRunAt);
       } catch (error) {
         logger.error({err: error, reportId: row.id, reportName: row.reportName}, 'Scheduled report failed');
       }
+      previousRunAt = startedAt;
       const current = this.#scheduled.get(row.id);
       if (current) {
         current.timer = setTimeout(tick, intervalMs);
@@ -79,7 +89,7 @@ export class ReportScheduler {
     }
   }
 
-  async #runAndNotify(row: ReportAttributes): Promise<void> {
+  async #runAndNotify(row: ReportAttributes, previousRunAt: number | undefined): Promise<void> {
     const config: unknown = JSON.parse(row.config);
 
     let api: AlpacaAPI | undefined;
@@ -97,6 +107,11 @@ export class ReportScheduler {
     }
 
     const report = createReport(row.reportName, config, api);
+    /*
+     * Read before the row's own `lastRunAt` is advanced, so a report read more often than its
+     * content changes can tell a first run of its period from a repeat and stay quiet on the repeats.
+     */
+    report.previousRunAt = previousRunAt;
     const result = await report.run();
 
     const sent = await this.#dispatcher.sendToUser(row.userId, result);

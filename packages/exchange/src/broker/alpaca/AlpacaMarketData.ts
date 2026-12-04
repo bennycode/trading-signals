@@ -3,6 +3,7 @@ import {ms} from 'ms';
 import {CandleBatcher} from '../../candle/CandleBatcher.js';
 import type {Candle, CandleImportRequest} from '../Broker.js';
 import {MarketDataSource} from '../MarketDataSource.js';
+import {isSessionBarForming} from '../sessionBar.js';
 import type {TradingPair} from '../TradingPair.js';
 import {AlpacaBrokerMapper} from './AlpacaBrokerMapper.js';
 import {alpacaWebSocket, type AlpacaConnection} from './AlpacaWebSocket.js';
@@ -17,7 +18,7 @@ export interface AlpacaMarketDataOptions {
 }
 
 /**
- * Alpaca market-data layer: historical bars (`getCandles`, `getLatestCandle`) and the
+ * Alpaca market-data layer: historical bars (`getCandles`, `getRecentCandles`) and the
  * WebSocket-driven candle stream (`watchCandles`). Owns subscriptions to `alpacaWebSocket`
  * and aggregates the always-1-minute Alpaca bars into the requested interval via
  * `CandleBatcher`.
@@ -33,6 +34,13 @@ export class AlpacaMarketData extends MarketDataSource {
   static readonly STOCK_STREAM_SOURCE_IEX = 'v2/iex';
   static readonly STOCK_STREAM_SOURCE_SIP = 'v2/sip';
   static readonly CRYPTO_STREAM_SOURCE = 'v1beta3/crypto/us';
+  /**
+   * Calendar time the window spans per bar asked for, since the endpoint takes a window and not a
+   * number of bars. A daily bar costs about 1.45 calendar days (252 trading days in 365), and the
+   * surplus covers holiday clusters; the extra bars are trimmed off. Calibrated for daily bars: an
+   * intraday interval has a session sitting inside a whole day, so its window comes back short.
+   */
+  static readonly #CALENDAR_SPAN_PER_BAR = 1.7;
 
   readonly #alpacaAPI: AlpacaAPI;
   readonly #connectStream: (source: string) => Promise<AlpacaConnection>;
@@ -65,22 +73,39 @@ export class AlpacaMarketData extends MarketDataSource {
     return candles;
   }
 
-  async getLatestCandle(pair: TradingPair, intervalInMillis: number): Promise<Candle> {
+  /**
+   * Alpaca stamps a daily bar at midnight New York (`05:00Z`, `04:00Z` over summer), not at the
+   * UTC day it covers, so the inherited `open + interval` test withheld the session that had
+   * already closed until 05:00Z the next morning. A trail run in the evening then read the
+   * previous session's high and banked nothing.
+   *
+   * @see {@link isSessionBarForming}
+   */
+  protected override isForming(candle: Candle, intervalInMillis: number, nowInMillis: number): boolean {
+    return isSessionBarForming(candle, intervalInMillis, nowInMillis);
+  }
+
+  protected override async getNewestCandles(pair: TradingPair, intervalInMillis: number): Promise<Candle[]> {
     const isCrypto = await isAlpacaCryptoSymbol(this.#alpacaAPI, pair);
     const symbol = createAlpacaSymbol(pair, isCrypto);
     const fetchMethod = isCrypto ? this.#fetchLatestCryptoBars.bind(this) : this.#fetchLatestStockBars.bind(this);
     const {bars} = await fetchMethod(pair);
+
+    const latestBar = bars[symbol];
+    if (!latestBar) {
+      throw new Error(`Alpaca returned no latest bar for "${symbol}"`);
+    }
+
     /*
-     * Fetch a window large enough to contain at least one bar of the requested interval,
-     * then sort by `openTimeInMillis` and return the most recent one. The bars/latest
-     * endpoint gives us the latest 1-minute bar's timestamp; we ask `getCandles()` to
-     * align that to the requested `intervalInMillis` and return the candle that includes it.
+     * The bars/latest endpoint only dates the newest 1-minute bar, so the window is aligned to the
+     * requested interval here. Two intervals of it rather than one: Alpaca serves the bar that is
+     * still forming, and a window holding only that bar would send the caller back for another
+     * request to reach the newest closed one.
      */
-    const latestBarStart = new Date(bars[symbol].t).getTime();
-    const startTimeFirstCandle = latestBarStart - intervalInMillis + ms('1m');
+    const latestBarStart = new Date(latestBar.t).getTime();
     const candles = await this.getCandles(pair, {
       intervalInMillis,
-      startTimeFirstCandle: new Date(startTimeFirstCandle).toISOString(),
+      startTimeFirstCandle: new Date(latestBarStart - intervalInMillis * 2).toISOString(),
       startTimeLastCandle: new Date(latestBarStart).toISOString(),
     });
 
@@ -88,7 +113,82 @@ export class AlpacaMarketData extends MarketDataSource {
       throw new Error(`Alpaca returned no candles for ${pair.asString('/')}.`);
     }
 
-    return candles.reduce((latest, candle) => (candle.openTimeInMillis > latest.openTimeInMillis ? candle : latest));
+    return [...candles].sort((a, b) => a.openTimeInMillis - b.openTimeInMillis);
+  }
+
+  /**
+   * Alpaca's bars endpoint takes a list of symbols, so an index of 490 names is 23 requests and
+   * about 15 seconds, against roughly 3,400 requests and eight minutes one pair at a time.
+   *
+   * Only US equities go this way. A pair the stock endpoint has no bars for — a crypto pair, a
+   * delisted ticker — is left to the inherited per-pair path, which knows how to tell those apart.
+   * For an index of equities that fallback is empty.
+   */
+  override async getRecentCandlesForPairs(
+    pairs: readonly TradingPair[],
+    count: number,
+    intervalInMillis: number
+  ): Promise<Map<string, Candle[]>> {
+    const byPair = new Map(
+      pairs.filter(pair => pair.counter === 'USD').map(pair => [createAlpacaSymbol(pair, false), pair])
+    );
+    const symbols = [...byPair.keys()];
+    const [firstSymbol] = symbols;
+    if (count <= 0 || firstSymbol === undefined) {
+      return super.getRecentCandlesForPairs(pairs, count, intervalInMillis);
+    }
+
+    const feed = await this.#resolveStockFeed(firstSymbol);
+    const end = new Date();
+    /*
+     * A window rather than a bar count, because `limit` caps a page across all symbols and cannot
+     * mean "the newest `count` of each". Every symbol goes in one request: there is no symbol cap,
+     * so splitting the list only wastes a partial page at each seam.
+     */
+    const start = new Date(end.getTime() - count * intervalInMillis * AlpacaMarketData.#CALENDAR_SPAN_PER_BAR);
+    const bySymbol = new Map<string, Candle[]>();
+    let pageToken: string | undefined;
+
+    do {
+      const response = await this.#alpacaAPI.getStockBars({
+        adjustment: AlpacaAPI.CONTINUOUS_PRICE_ADJUSTMENT,
+        end: end.toISOString(),
+        feed,
+        limit: 10_000,
+        ...(pageToken === undefined ? {} : {page_token: pageToken}),
+        start: start.toISOString(),
+        symbols: symbols.join(','),
+        timeframe: AlpacaBrokerMapper.mapInterval(intervalInMillis),
+      });
+
+      for (const [symbol, bars] of Object.entries(response.bars)) {
+        const pair = byPair.get(symbol);
+        if (pair) {
+          const key = pair.asString('/');
+          bySymbol.set(key, [
+            ...(bySymbol.get(key) ?? []),
+            ...bars.map(bar => AlpacaBrokerMapper.toCandle(bar, pair, intervalInMillis)),
+          ]);
+        }
+      }
+      pageToken = response.next_page_token ?? undefined;
+    } while (pageToken);
+
+    const nowInMillis = Date.now();
+    for (const [key, candles] of bySymbol) {
+      const sorted = [...candles].sort((a, b) => a.openTimeInMillis - b.openTimeInMillis);
+      const newest = sorted.at(-1);
+      /* The endpoint serves the bar that is still being built, which no public accessor may return. */
+      const closed = newest && this.isForming(newest, intervalInMillis, nowInMillis) ? sorted.slice(0, -1) : sorted;
+      bySymbol.set(key, closed.slice(-count));
+    }
+
+    const missed = pairs.filter(pair => !bySymbol.has(pair.asString('/')));
+    for (const [key, candles] of await super.getRecentCandlesForPairs(missed, count, intervalInMillis)) {
+      bySymbol.set(key, candles);
+    }
+
+    return bySymbol;
   }
 
   /**

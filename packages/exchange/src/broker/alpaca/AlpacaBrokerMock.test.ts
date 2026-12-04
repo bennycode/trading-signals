@@ -43,6 +43,20 @@ describe('AlpacaBrokerMock', () => {
     });
   });
 
+  it('refuses a client order id the live venue would refuse', async () => {
+    const mock = new AlpacaBrokerMock({balances: new Map()});
+
+    await expect(
+      mock.placeMarketOrder(new TradingPair('BTC', 'USD'), {
+        clientOrderId: 'x'.repeat(129),
+        side: OrderSide.BUY,
+        size: '1',
+        sizeInCounter: false,
+      }),
+      'a backtest that accepts it would place an order live never could'
+    ).rejects.toThrow('longer than the 128 characters');
+  });
+
   it('threads the slippage config through to fills', async () => {
     const exchange = new AlpacaBrokerMock({
       balances: new Map([
@@ -62,7 +76,7 @@ describe('AlpacaBrokerMock', () => {
     );
 
     expect(fills).toHaveLength(1);
-    expect(fills[0].price, '105 open + 1% slippage').toBe('106.05');
+    expect(fills[0]?.price, '105 open + 1% slippage').toBe('106.05');
   });
 
   it('defaults to no slippage', async () => {
@@ -82,6 +96,6 @@ describe('AlpacaBrokerMock', () => {
       createCandle({close: '110', open: '105', openTimeInISO: '2025-01-01T00:01:00.000Z'})
     );
 
-    expect(fills[0].price).toBe('105');
+    expect(fills[0]?.price).toBe('105');
   });
 });

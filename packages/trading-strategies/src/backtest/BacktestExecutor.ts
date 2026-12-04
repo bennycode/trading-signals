@@ -1,7 +1,8 @@
 import Big from 'big.js';
-import {CandleBatcher} from '@typedtrader/exchange';
+import {CandleBatcher, OrderSide} from '@typedtrader/exchange';
 import type {Candle, FeeRate, TradingRules, TradingPair} from '@typedtrader/exchange';
 import {AdviceExecutor} from '../trader/AdviceExecutor.js';
+import {sessionBalances} from '../trader/sessionBalances.js';
 import type {OrderAdvice, TradingSessionState} from '../trader/TradingSessionTypes.js';
 import type {BacktestConfig} from './BacktestConfig.js';
 import type {
@@ -56,13 +57,18 @@ export class BacktestExecutor {
     const trades: BacktestTrade[] = [];
     const skippedAdvices: BacktestSkippedAdvice[] = [];
     let totalFees = new Big(0);
-    const firstOpenPrice = candles.length > 0 ? new Big(candles[0].open) : new Big(0);
+    const firstOpenPrice = candles[0] ? new Big(candles[0].open) : new Big(0);
     const initialPortfolioValue = initialBaseBalance.mul(firstOpenPrice).plus(initialCounterBalance);
     const equityCurve = [initialPortfolioValue];
 
     for (const candle of candles) {
       // Step 1: Match pending orders from previous iteration against this candle
-      const fills = exchange.processCandle(candle);
+      /*
+       * Labelled with the pair being traded: a market-data feed can name the instrument differently
+       * from the broker (Trading212's AAPL_US_EQ is AAPL to the feed), and the broker only matches
+       * orders against candles of their own pair.
+       */
+      const fills = exchange.processCandle({...candle, base: tradingPair.base, counter: tradingPair.counter});
 
       if (fills.length > 0) {
         for (const fill of fills) {
@@ -100,17 +106,24 @@ export class BacktestExecutor {
         await exchange.cancelOpenOrders(tradingPair);
       }
 
-      const outcome = await adviceExecutor.execute(advice);
+      const outcome = await adviceExecutor.execute(advice, await exchange.getAvailableBalances(tradingPair));
 
       if (outcome.status === 'PLACED') {
         this.#orderAdviceMap.set(outcome.order.id, advice);
-      } else {
-        skippedAdvices.push({
-          advice,
-          openTimeInISO: candle.openTimeInISO,
-          reason: outcome.error.message,
-        });
+        continue;
       }
+
+      /*
+       * A live session reports advice it could not place as an error, and the monitor running it
+       * stops the strategy and cancels its orders. Trading on past that point would measure a run
+       * that never happens.
+       */
+      skippedAdvices.push({
+        advice,
+        openTimeInISO: candle.openTimeInISO,
+        reason: outcome.error.message,
+      });
+      break;
     }
 
     /*
@@ -121,7 +134,8 @@ export class BacktestExecutor {
     await exchange.cancelOpenOrders(tradingPair);
 
     const finalBalances = await exchange.getAvailableBalances(tradingPair);
-    const lastClosePrice = candles.length > 0 ? new Big(candles[candles.length - 1].close) : new Big(0);
+    const lastCandle = candles.at(-1);
+    const lastClosePrice = lastCandle ? new Big(lastCandle.close) : new Big(0);
 
     const finalPortfolioValue = finalBalances.base.mul(lastClosePrice).plus(finalBalances.counter);
     const profitOrLoss = finalPortfolioValue.minus(initialPortfolioValue);
@@ -162,14 +176,23 @@ export class BacktestExecutor {
 
   async #buildState(pair: TradingPair, tradingRules: TradingRules, feeRates: FeeRate): Promise<TradingSessionState> {
     const {broker: exchange} = this.#config;
-    const [balances, fills] = await Promise.all([exchange.getAvailableBalances(pair), exchange.getFills(pair)]);
-    const lastOrderSide = fills.length > 0 ? fills[0].side : undefined;
+    const [rawBalances, fills, openOrders] = await Promise.all([
+      exchange.listBalances(),
+      exchange.getFills(pair),
+      exchange.getOpenOrders(pair),
+    ]);
+    const balances = sessionBalances(rawBalances, pair);
+    const lastOrderSide = fills[0]?.side;
 
     return {
       baseBalance: balances.base,
+      baseBalanceOnHold: balances.baseOnHold,
       counterBalance: balances.counter,
       feeRates,
+      hasOutstandingBuy: openOrders.some(order => order.side === OrderSide.BUY),
+      hasOutstandingSell: openOrders.some(order => order.side === OrderSide.SELL),
       lastOrderSide,
+      shortBase: balances.shortBase,
       tradingRules,
     };
   }

@@ -1,0 +1,234 @@
+import {EventEmitter} from 'node:events';
+import type {CandleFeed, TradingPair} from '@typedtrader/exchange';
+import type {AccountLedger, AccountSnapshot} from './AccountLedger.js';
+import type {DesiredOrder, OrderRouter, RouteOutcome} from './OrderRouter.js';
+
+/** What a strategy decides from: one reading of the account, and the market. */
+export type StrategyContext = {
+  readonly market: Pick<CandleFeed, 'getRecentCandles' | 'getRecentCandlesForPairs'>;
+  readonly now: number;
+  /** The instruments the strategy owns on the account. */
+  readonly owned: readonly TradingPair[];
+  readonly snapshot: AccountSnapshot;
+};
+
+/**
+ * For each instrument the strategy decided about, every order it wants working there; an empty list
+ * wants none. An instrument left out keeps the orders it has. Instruments are routed in the order
+ * given, so a strategy that sells before it buys lists its sells first.
+ */
+export type Decision = readonly {readonly orders: readonly DesiredOrder[]; readonly pair: TradingPair}[];
+
+/** What became of each instrument a decision was about. */
+export type DecisionOutcome = readonly {readonly outcomes: readonly RouteOutcome[]; readonly pair: TradingPair}[];
+
+/** A strategy that decides about any number of instruments, and is asked to on a clock. */
+export type AccountStrategy = {
+  /** Unique on the account: it names the strategy in the journal and as an instrument's owner. */
+  readonly id: string;
+  /** How long after one decision the next is asked for. */
+  readonly everyMs: number;
+  decide(context: StrategyContext): Promise<Decision>;
+  /** Hears what became of a decision, so it can tell its user or remember what is done. */
+  onOutcome?(outcome: DecisionOutcome): Promise<void> | void;
+};
+
+type RuntimeEvents = {
+  /**
+   * A decision failed, an instrument could not be routed, or an order was refused in a way no retry
+   * will fix. The strategy keeps running. Not named `error`, which Node throws when nobody listens.
+   */
+  failure: [strategyId: string, error: Error];
+};
+
+/**
+ * Runs strategies on one account. Each is woken on its own clock, decides from one reading of the
+ * {@link AccountLedger}, and has its decision carried out by the {@link OrderRouter}. A strategy's
+ * decisions never overlap each other; different strategies meet only in an instrument's turn, so a
+ * slow one never holds up another.
+ */
+export class AccountRuntime extends EventEmitter<RuntimeEvents> {
+  readonly #ledger: AccountLedger;
+  readonly #router: OrderRouter;
+  readonly #market: StrategyContext['market'];
+  readonly #now: () => number;
+  readonly #running = new Set<string>();
+  /** Each strategy's decisions, one after the other, whether scheduled or asked for directly. */
+  readonly #turns = new Map<string, Promise<unknown>>();
+
+  constructor(options: {
+    ledger: AccountLedger;
+    market: StrategyContext['market'];
+    now?: () => number;
+    router: OrderRouter;
+  }) {
+    super();
+    this.#ledger = options.ledger;
+    this.#market = options.market;
+    this.#now = options.now ?? Date.now;
+    this.#router = options.router;
+  }
+
+  /** Starts asking the strategy for decisions, the first one now. Returns the call that stops it. */
+  add(strategy: AccountStrategy): () => void {
+    if (this.#running.has(strategy.id)) {
+      throw new Error(`A strategy "${strategy.id}" is already running on this account.`);
+    }
+    this.#running.add(strategy.id);
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      // A decision still queued when the run is stopped is not asked for.
+      await this.#inTurn(strategy, () => this.#decide(strategy, () => stopped)).catch(() => undefined);
+      if (!stopped) {
+        timer = setTimeout(() => void tick(), strategy.everyMs);
+      }
+    };
+    timer = setTimeout(() => void tick(), 0);
+    // Stops only this run, however often it is called, even once the strategy was added again.
+    return () => {
+      if (stopped) {
+        return;
+      }
+      stopped = true;
+      clearTimeout(timer);
+      this.#running.delete(strategy.id);
+    };
+  }
+
+  /** Resolves once no decision of the strategy is under way, so a stopped one has truly stopped. */
+  async settled(strategyId: string): Promise<void> {
+    await this.#turns.get(strategyId);
+  }
+
+  /** Forgets a strategy removed for good, after any decision of it still under way. */
+  async remove(strategyId: string): Promise<void> {
+    await this.settled(strategyId);
+    await this.#router.forget(strategyId);
+  }
+
+  /**
+   * Asks the strategy for one decision and carries it out, after any decision of the same strategy
+   * still under way. Failures are reported as `failure` events rather than thrown, so one bad
+   * decision never stops the clock.
+   */
+  decideOnce(strategy: AccountStrategy): Promise<DecisionOutcome> {
+    return this.#inTurn(strategy, () => this.#decide(strategy, () => false));
+  }
+
+  #inTurn(strategy: AccountStrategy, step: () => Promise<DecisionOutcome>): Promise<DecisionOutcome> {
+    const previous = this.#turns.get(strategy.id) ?? Promise.resolve();
+    const next = previous.then(step, step);
+    // The queue goes on after a turn that failed, so one failure never silences the strategy.
+    const tail = next.catch(() => undefined);
+    this.#turns.set(strategy.id, tail);
+    void tail.then(() => {
+      if (this.#turns.get(strategy.id) === tail) {
+        this.#turns.delete(strategy.id);
+      }
+    });
+    return next;
+  }
+
+  /** `stopped` is asked right before the strategy decides, so a stop during the reading is honoured. */
+  async #decide(strategy: AccountStrategy, stopped: () => boolean): Promise<DecisionOutcome> {
+    if (stopped()) {
+      return [];
+    }
+    try {
+      await this.#ledger.start();
+      const owned = this.#ledger.ownedBy(strategy.id);
+      for (const pair of owned) {
+        this.#ledger.follow(pair);
+      }
+      const snapshot = await this.#ledger.read();
+      if (stopped()) {
+        return [];
+      }
+      const decision = await strategy.decide({market: this.#market, now: this.#now(), owned, snapshot});
+      // Routed twice from one reading, the second route could not tell a fill it saw from one it did not.
+      const instruments = decision.map(({pair}) => pair.asString('/'));
+      if (new Set(instruments).size !== instruments.length) {
+        throw new Error(`A decision names each instrument once, but ${instruments.join(', ')} repeats one.`);
+      }
+
+      const outcome: {outcomes: RouteOutcome[]; pair: TradingPair}[] = [];
+      for (const {orders, pair} of decision) {
+        // Stopped while deciding: what is left of the decision is not carried out.
+        if (stopped()) {
+          break;
+        }
+        /*
+         * One instrument that cannot be routed does not keep the rest of the decision from happening.
+         * Wanting nothing on an instrument it does not own leaves it alone, rather than claiming it.
+         */
+        if (orders.length === 0 && this.#ledger.ownerOf(pair) !== strategy.id) {
+          continue;
+        }
+        try {
+          outcome.push({outcomes: await this.#route(strategy.id, pair, orders, stopped, snapshot), pair});
+        } catch (error) {
+          this.#fail(strategy.id, error);
+        }
+      }
+      // What the strategy does with the outcome is its own business; the orders happened either way.
+      try {
+        await strategy.onOutcome?.(outcome);
+      } catch (error) {
+        this.#fail(strategy.id, error);
+      }
+      return outcome;
+    } catch (error) {
+      this.#fail(strategy.id, error);
+      return [];
+    }
+  }
+
+  async #route(
+    strategyId: string,
+    pair: TradingPair,
+    orders: readonly DesiredOrder[],
+    stopped: () => boolean,
+    decidedOn: AccountSnapshot
+  ): Promise<RouteOutcome[]> {
+    let outcomes: RouteOutcome[];
+    try {
+      outcomes = await this.#router.route(strategyId, pair, orders, {decidedOn, stillWanted: () => !stopped()});
+    } finally {
+      // Followed once owned, so its orders are in every reading from now on.
+      if (this.#ledger.ownerOf(pair) !== undefined) {
+        this.#ledger.follow(pair);
+      }
+    }
+    // A route skipped because the strategy was stopped changes nothing, ownership included.
+    if (stopped()) {
+      return outcomes;
+    }
+    for (const result of outcomes) {
+      if (result.status === 'refused') {
+        this.#fail(strategyId, result.reason);
+      }
+    }
+    if (orders.length === 0) {
+      // A failed release is reported on its own, so the cancels the route did are still heard about.
+      try {
+        await this.#router.releaseIfIdle(strategyId, pair);
+        if (this.#ledger.ownerOf(pair) === undefined) {
+          this.#ledger.unfollow(pair);
+        }
+      } catch (error) {
+        this.#fail(strategyId, error);
+      }
+    }
+    return outcomes;
+  }
+
+  #fail(strategyId: string, error: unknown): void {
+    // A listener that throws must not take the decision, or the clock, down with it.
+    try {
+      this.emit('failure', strategyId, error instanceof Error ? error : new Error(String(error)));
+    } catch {
+      /* The failure was reported; what the listener did with it is its own concern. */
+    }
+  }
+}

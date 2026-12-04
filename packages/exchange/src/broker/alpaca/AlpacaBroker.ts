@@ -8,6 +8,7 @@ import {
   type Balance,
   type Candle,
   type CandleImportRequest,
+  type ClientOrderState,
   type FeeRate,
   type Fill,
   type LimitOrderOptions,
@@ -17,13 +18,17 @@ import {
   OrderType,
   type PendingLimitOrder,
   type PendingMarketOrder,
+  type PendingStopLimitOrder,
+  type PendingStopOrder,
+  type StopLimitOrderOptions,
+  type StopOrderOptions,
   type PendingOrder,
   type TradingRules,
 } from '../Broker.js';
-import type {MarketDataSource} from '../MarketDataSource.js';
+import type {CandleFeed, MarketDataSource} from '../MarketDataSource.js';
 import type {TradingPair} from '../TradingPair.js';
 import {createAlpacaSymbol, isAlpacaCryptoSymbol} from './alpacaSymbol.js';
-import {AlpacaOrderStatus} from './api/schema/OrderSchema.js';
+import {AlpacaAssetClass, AlpacaOrderSide, AlpacaOrderStatus, type OrderCommitment} from './api/schema/OrderSchema.js';
 import {AlpacaAPI} from './api/AlpacaAPI.js';
 import {alpacaTradingWebSocket, type AlpacaTradingConnection} from './AlpacaTradingWebSocket.js';
 import {TradeUpdateEvent, type TradeUpdateMessage} from './api/schema/TradingStreamSchema.js';
@@ -42,7 +47,7 @@ function isAlreadyFilledOrder(error: unknown) {
   return !!data && typeof data === 'object' && 'code' in data && data.code === 42210000;
 }
 
-export class AlpacaBroker extends Broker implements MarketDataSource {
+export class AlpacaBroker extends Broker implements CandleFeed {
   readonly #alpacaAPI: AlpacaAPI;
   readonly #marketData: MarketDataSource;
   readonly #candleListenerByTopic = new Map<string, (candle: unknown) => void>();
@@ -144,8 +149,56 @@ export class AlpacaBroker extends Broker implements MarketDataSource {
     return this.#marketData.getRecentCandles(pair, count, intervalInMillis);
   }
 
+  async getRecentCandlesForPairs(
+    pairs: readonly TradingPair[],
+    count: number,
+    intervalInMillis: number
+  ): Promise<Map<string, Candle[]>> {
+    return this.#marketData.getRecentCandlesForPairs(pairs, count, intervalInMillis);
+  }
+
   getName() {
     return AlpacaBroker.NAME;
+  }
+
+  /** @see https://docs.alpaca.markets/us/docs/working-with-orders#using-client-order-ids */
+  override get supportsClientOrderIds(): boolean {
+    return true;
+  }
+
+  /** Statuses after which an order can neither fill nor be cancelled any further. */
+  static readonly #FINISHED = new Set<string>([
+    AlpacaOrderStatus.CANCELED,
+    AlpacaOrderStatus.EXPIRED,
+    AlpacaOrderStatus.FILLED,
+    AlpacaOrderStatus.REJECTED,
+    AlpacaOrderStatus.REPLACED,
+  ]);
+
+  override async findOrderByClientId(pair: TradingPair, clientOrderId: string): Promise<ClientOrderState | undefined> {
+    const order = await this.#alpacaAPI.getOrderByClientOrderId(clientOrderId);
+    if (!order) {
+      return undefined;
+    }
+    // Alpaca looks client ids up account-wide, so the order found can be another instrument's.
+    const traded = AlpacaBrokerMapper.symbolToPair(order.symbol, order.asset_class);
+    if (traded.asString('/') !== pair.asString('/')) {
+      throw new Error(
+        `Client order id "${clientOrderId}" belongs to an order for ${traded.asString('/')}, not ${pair.asString('/')}.`
+      );
+    }
+    // A fully filled order can still be settling (`calculated`), but nothing more will fill.
+    const fullyFilled = order.qty !== null && new Big(order.filled_qty).gte(order.qty);
+    return AlpacaBroker.#FINISHED.has(order.status) || fullyFilled
+      ? {filledSize: order.filled_qty, kind: 'closed'}
+      : {filledSize: order.filled_qty, kind: 'open', order: AlpacaBrokerMapper.toOpenOrder(order, pair)};
+  }
+
+  /** @see https://docs.alpaca.markets/us/reference/postorder */
+  static readonly CLIENT_ORDER_ID_MAX_LENGTH = 128;
+
+  protected override get clientOrderIdMaxLength(): number {
+    return AlpacaBroker.CLIENT_ORDER_ID_MAX_LENGTH;
   }
 
   getSmallestInterval() {
@@ -242,16 +295,52 @@ export class AlpacaBroker extends Broker implements MarketDataSource {
      * The Alpaca exchange handles available portfolio cash within the "Account API"
      * @see https://alpaca.markets/docs/api-references/trading-api/account/
      */
+    /*
+     * Orders before cash: a buy that fills between the two reads is then counted in both, which
+     * understates what is free. The other way round it would be in neither and overstate it.
+     */
+    const openOrders = await this.#alpacaAPI.getOpenOrderCommitments();
     const account = await this.#alpacaAPI.getAccount();
+    const cash = new Big(account.cash);
+    const committed = AlpacaBroker.#cashCommitted(openOrders);
+    // A margin debit leaves cash below zero, which nothing can be held from.
+    const held = committed.gt(cash) ? (cash.gt(0) ? cash : new Big(0)) : committed;
 
     balances.push({
-      available: new Big(account.cash).toFixed(),
+      available: cash.minus(held).gt(0) ? cash.minus(held).toFixed() : '0',
       currency: account.currency,
-      hold: '0',
+      hold: held.toFixed(),
       position: OrderPosition.LONG,
     });
 
     return balances;
+  }
+
+  /**
+   * Cash that open buy orders have spoken for. Alpaca leaves `cash` untouched while a buy rests,
+   * and the buying-power fields that do move are scaled by the account's margin multiplier, so the
+   * part still free to spend is worked out from the orders themselves: what remains unfilled, at the
+   * price each one names. A market order for a quantity names no price until it fills, so it is not
+   * counted; one for an amount of cash is.
+   */
+  static #cashCommitted(orders: readonly OrderCommitment[]): Big {
+    return orders
+      .filter(order => order.side === AlpacaOrderSide.BUY)
+      .reduce((sum, order) => {
+        const unfilled = new Big(order.qty ?? 0).minus(order.filled_qty);
+        // What has filled already left the cash; only the rest is still spoken for.
+        const spent = new Big(order.filled_qty).mul(order.filled_avg_price ?? 0);
+        if (order.notional !== null) {
+          return sum.plus(new Big(order.notional).minus(spent));
+        }
+        const price = order.limit_price ?? order.stop_price;
+        if (price === null) {
+          return sum;
+        }
+        // An option is quoted per share and sized in contracts of 100 shares.
+        const multiplier = order.asset_class === AlpacaAssetClass.US_OPTION ? 100 : 1;
+        return sum.plus(unfilled.mul(price).mul(multiplier));
+      }, new Big(0));
   }
 
   async cancelOpenOrders(pair: TradingPair): Promise<string[]> {
@@ -274,6 +363,45 @@ export class AlpacaBroker extends Broker implements MarketDataSource {
         throw error;
       }
     }
+  }
+
+  /**
+   * Replaces a resting stop-limit in one call, which the base class cannot do: it cancels and
+   * re-places, leaving the position unprotected in between. Alpaca patches the order in place, so
+   * the position is never bare and there is nothing to restore if the venue rejects the change.
+   *
+   * A plain stop goes the long way round, because the patch cannot carry a limit price onto one:
+   * Alpaca answers `stop orders must not have limit_price` (42210000) and leaves the order as it
+   * was. Its type is fixed once placed, so becoming a stop-limit means being replaced by one.
+   *
+   * @see https://docs.alpaca.markets/reference/patchorderbyorderid
+   */
+  override async replaceStopOrder(
+    pair: TradingPair,
+    resting: PendingStopLimitOrder | PendingStopOrder,
+    prices: {price: string; stopPrice: string}
+  ): Promise<PendingStopLimitOrder> {
+    if (resting.type !== OrderType.STOP_LIMIT) {
+      return super.replaceStopOrder(pair, resting, prices);
+    }
+
+    const patched = await this.#alpacaAPI.patchOrder(resting.id, {
+      limit_price: prices.price,
+      stop_price: prices.stopPrice,
+    });
+    const replacement = AlpacaBrokerMapper.toOpenOrder(patched, pair);
+
+    /*
+     * A patch that came back as anything but a stop-limit did not apply what this method promises,
+     * and reporting it as a move would claim prices the position is not actually protected at.
+     */
+    if (replacement.type !== OrderType.STOP_LIMIT) {
+      throw new Error(
+        `Replacing the "${pair.base}" stop returned a "${replacement.type}" order rather than a stop-limit, so the limit of "${prices.price}" was not applied.`
+      );
+    }
+
+    return replacement;
   }
 
   /** @see https://docs.alpaca.markets/reference/getallorders */
@@ -349,6 +477,11 @@ export class AlpacaBroker extends Broker implements MarketDataSource {
    */
   protected override async placeOrder(pair: TradingPair, options: LimitOrderOptions): Promise<PendingLimitOrder>;
   protected override async placeOrder(pair: TradingPair, options: MarketOrderOptions): Promise<PendingMarketOrder>;
+  protected override async placeOrder(pair: TradingPair, options: StopOrderOptions): Promise<PendingStopOrder>;
+  protected override async placeOrder(
+    pair: TradingPair,
+    options: StopLimitOrderOptions
+  ): Promise<PendingStopLimitOrder>;
   protected override async placeOrder(pair: TradingPair, options: OrderOptions): Promise<PendingOrder> {
     const isCrypto = await isAlpacaCryptoSymbol(this.#alpacaAPI, pair);
     const symbol = createAlpacaSymbol(pair, isCrypto);
@@ -359,7 +492,7 @@ export class AlpacaBroker extends Broker implements MarketDataSource {
      * submission by querying the id.
      * @see https://docs.alpaca.markets/us/docs/working-with-orders#using-client-order-ids
      */
-    const config = AlpacaBrokerMapper.toOrderRequest(options, symbol, isCrypto, randomUUID());
+    const config = AlpacaBrokerMapper.toOrderRequest(options, symbol, isCrypto, options.clientOrderId ?? randomUUID());
     const order = await this.#alpacaAPI.postOrder(config);
     return AlpacaBrokerMapper.toPendingOrder(order, pair, options);
   }

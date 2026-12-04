@@ -1,8 +1,10 @@
 import {
+  AlpacaAPI,
   AlpacaBroker,
   AlpacaMarketData,
   getBrokerClient,
   type Broker,
+  type CandleFeed,
   type MarketDataSource,
 } from '@typedtrader/exchange';
 import {Account, type AccountAttributes} from '../database/models/Account.js';
@@ -64,7 +66,7 @@ function resolveMarketData(account: AccountAttributes): MarketDataSource | undef
  * broker needs one. Use this everywhere instead of calling `getBrokerClient` directly with raw
  * credentials, so Trading212 (and any other feed-less broker) gets its data source resolved.
  */
-export function getAccountBrokerClient(account: AccountAttributes): Broker & MarketDataSource {
+export function getAccountBrokerClient(account: AccountAttributes): Broker & CandleFeed {
   const marketData = resolveMarketData(account);
   return getBrokerClient(
     {
@@ -75,4 +77,16 @@ export function getAccountBrokerClient(account: AccountAttributes): Broker & Mar
     },
     marketData ? {marketData} : undefined
   );
+}
+
+/**
+ * The raw Alpaca client for an account, for the endpoints the broker interface does not cover:
+ * batch bars across a universe, positions, account equity. `undefined` for any other broker, so a
+ * caller that needs it can say so rather than building a client that fails on its first call.
+ */
+export function getAccountAlpacaAPI(account: AccountAttributes): AlpacaAPI | undefined {
+  if (account.exchange !== AlpacaBroker.NAME) {
+    return undefined;
+  }
+  return new AlpacaAPI({apiKey: account.apiKey, apiSecret: account.apiSecret, usePaperTrading: account.isPaper});
 }

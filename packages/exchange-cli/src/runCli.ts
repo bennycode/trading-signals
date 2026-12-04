@@ -1,6 +1,18 @@
-import {OrderSide, TradingPair} from '@typedtrader/exchange';
+import Big from 'big.js';
+import {
+  OrderSide,
+  OrderType,
+  TradingPair,
+  getFilledBaseAmount,
+  type PendingStopLimitOrder,
+  type PendingStopOrder,
+} from '@typedtrader/exchange';
+import {DEFAULT_ATR_TRAIL_MULTIPLE, classifyAtrMultiple} from 'trading-strategies';
+import {DEFAULT_STOP_LIMIT_ATR_MULTIPLE, planStop, planTrail, previewDistance, readTrueRange} from './cliStop.js';
 import {BROKERS, createCliBroker} from './cliBroker.js';
+import {formatHealthReport, scoreChartHealth} from './cliHealth.js';
 import {placeCliOrder, waitForOrder} from './cliOrders.js';
+import {runSmokeChecks} from './cliSmoke.js';
 import {parseCliArgs} from './parseCliArgs.js';
 import {streamEvents} from './streamEvents.js';
 
@@ -10,7 +22,16 @@ export interface CliDeps {
   writeEvent: (line: string) => void;
 }
 
-type CliResult = {text: string} | {json: unknown};
+type CliResult = {text: string} | {code?: number; json: unknown};
+
+/** A positional argument the command cannot run without, so its absence is a usage error. */
+function argument(args: readonly string[], index: number, what: string): string {
+  const value = args[index];
+  if (value === undefined) {
+    throw new Error(`Missing ${what}. Run with --help to see the command's arguments.`);
+  }
+  return value;
+}
 
 /** Dispatch one command and always release its broker; the executable owns process I/O. */
 export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): Promise<CliResult> {
@@ -35,9 +56,10 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
       case 'time':
         return {json: {time: await broker.getTime()}};
       case 'instruments': {
-        const query = args[0].toLowerCase();
+        const search = argument(args, 0, 'search query');
+        const query = search.toLowerCase();
         return {
-          json: (await listInstruments()).filter(instrument =>
+          json: (await listInstruments(search)).filter(instrument =>
             [instrument.ticker, instrument.name, instrument.isin ?? ''].some(field =>
               field.toLowerCase().includes(query)
             )
@@ -56,10 +78,17 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
         };
     }
 
-    const ticker = args[0];
+    const ticker = argument(args, 0, 'ticker');
     const counter =
       values.counter ??
-      (key === 'alpaca' ? 'USD' : (await listInstruments()).find(instrument => instrument.ticker === ticker)?.currency);
+      /*
+       * Only Trading212 needs the lookup: it lists instruments across European venues in their
+       * own currencies. Alpaca and IBKR are US equities here, which quote in USD, and `--counter`
+       * covers anything that is not.
+       */
+      (key === 'trading212'
+        ? (await listInstruments()).find(instrument => instrument.ticker === ticker)?.currency
+        : 'USD');
     if (!counter?.trim()) {
       throw new Error(`Cannot resolve currency for "${ticker}". Use instruments <query> or --counter <currency>.`);
     }
@@ -71,6 +100,14 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
       }
       case 'candles':
         return {json: await broker.getRecentCandles(pair, count, interval)};
+      case 'health': {
+        const report = await scoreChartHealth(broker, pair, {
+          asOf: values.date,
+          benchmark: values.benchmark === undefined ? undefined : new TradingPair(values.benchmark, counter),
+          count,
+        });
+        return values.table ? {text: formatHealthReport(pair.base, report)} : {json: report};
+      }
       case 'rules':
         return {json: await broker.getTradingRules(pair)};
       case 'orders':
@@ -79,23 +116,131 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
         return {json: await broker.getFills(pair)};
       case 'buy':
       case 'sell': {
-        return {
-          json: await placeCliOrder(broker, pair, {
-            dryRun: values.dryRun,
-            limit: values.limit,
-            side: command === 'buy' ? OrderSide.BUY : OrderSide.SELL,
-            size: args[1],
-          }),
+        const request = {
+          dryRun: values.dryRun,
+          limit: values.limit,
+          side: command === 'buy' ? OrderSide.BUY : OrderSide.SELL,
+          size: argument(args, 1, 'order size'),
         };
+        const atrMultiple = command === 'buy' ? values.stopAtr : undefined;
+
+        if (atrMultiple === undefined) {
+          return {json: await placeCliOrder(broker, pair, request)};
+        }
+
+        /*
+         * Asked before the order rather than after it, because the outcome to avoid is a filled
+         * position whose protective exit then turns out to be unplaceable.
+         */
+        if (!broker.supportsStopLimitOrders) {
+          throw new Error(
+            `${BROKERS[key].id} cannot place a protective stop yet. Omit --stop-atr and place the stop yourself.`
+          );
+        }
+
+        if (values.dryRun) {
+          // The preview's own rule checks come first, so a rejected order says why it was rejected.
+          const preview = await placeCliOrder(broker, pair, request);
+          const planned = await readTrueRange(broker, pair);
+
+          return {
+            json: {
+              ...preview,
+              plannedStop: {
+                atr: planned.atr,
+                atrMultiple,
+                atrPercent: planned.atrPercent,
+                distancePercent: previewDistance(atrMultiple, planned.atrPercent),
+                room: classifyAtrMultiple(Number(atrMultiple)),
+              },
+            },
+          };
+        }
+
+        const trueRange = await readTrueRange(broker, pair);
+        const order = await placeCliOrder(broker, pair, request);
+
+        if (!('id' in order)) {
+          throw new Error('The order was previewed rather than placed, so there is nothing to protect.');
+        }
+
+        const {fill} = await waitForOrder(broker, pair, order.id, timeout, poll);
+        const placement = planStop({
+          anchorPrice: new Big(fill.price),
+          atr: trueRange.atr,
+          atrMultiple,
+          atrPercent: trueRange.atrPercent,
+          increment: (await broker.getTradingRules(pair)).counter_increment,
+          priorClose: trueRange.priorClose,
+          stopLimitAtrMultiple: values.stopLimitAtr ?? DEFAULT_STOP_LIMIT_ATR_MULTIPLE,
+        });
+        const stop = await broker.placeStopLimitOrder(pair, {
+          price: placement.limitPrice,
+          side: OrderSide.SELL,
+          size: getFilledBaseAmount(fill).toString(),
+          stopPrice: placement.stopPrice,
+        });
+
+        return {json: {fill, order, stop: {...placement, orderId: stop.id, stopPrice: stop.stopPrice}}};
+      }
+      case 'trail': {
+        // A move always re-places the stop as a stop-limit.
+        if (!broker.supportsStopLimitOrders) {
+          throw new Error(`${BROKERS[key].id} cannot place a protective stop yet, so it cannot move one either.`);
+        }
+
+        const resting = (await broker.getOpenOrders(pair)).filter(
+          (order): order is PendingStopLimitOrder | PendingStopOrder =>
+            order.type === OrderType.STOP || order.type === OrderType.STOP_LIMIT
+        );
+        /*
+         * Which of several stops a trail should move is a question only the holder can answer, and
+         * guessing it either moves the wrong one or leaves part of the position behind.
+         */
+        const stop = resting.length === 1 ? resting[0] : undefined;
+
+        if (stop === undefined) {
+          throw new Error(
+            `"${pair.base}" has ${resting.length} resting stops, and a trail needs exactly one to move. Cancel the ones that should not move first.`
+          );
+        }
+
+        const trueRange = await readTrueRange(broker, pair);
+        const move = planTrail({
+          atr: trueRange.atr,
+          atrMultiple: values.stopAtr ?? `${DEFAULT_ATR_TRAIL_MULTIPLE}`,
+          increment: (await broker.getTradingRules(pair)).counter_increment,
+          latestHigh: trueRange.latestHigh,
+          price: trueRange.priorClose,
+          restingLimitPrice: stop.type === OrderType.STOP_LIMIT ? stop.price : undefined,
+          restingStopPrice: stop.stopPrice,
+          stopLimitAtrMultiple: values.stopLimitAtr ?? DEFAULT_STOP_LIMIT_ATR_MULTIPLE,
+        });
+
+        if (move === null || values.dryRun) {
+          return {json: {moved: false, orderId: stop.id, plannedTrail: move, stopPrice: stop.stopPrice}};
+        }
+
+        const replacement = await broker.replaceStopOrder(pair, stop, {
+          price: move.limitPrice,
+          stopPrice: move.stopPrice,
+        });
+
+        return {json: {moved: true, ...move, orderId: replacement.id}};
       }
       case 'cancel':
         if (values.all) {
           return {json: {cancelled: await broker.cancelOpenOrders(pair)}};
         }
-        await broker.cancelOrderById(pair, args[1]);
-        return {json: {cancelled: [args[1]]}};
+        await broker.cancelOrderById(pair, argument(args, 1, 'order id'));
+        return {json: {cancelled: [argument(args, 1, 'order id')]}};
       case 'wait':
-        return {json: await waitForOrder(broker, pair, args[1], timeout, poll)};
+        return {json: await waitForOrder(broker, pair, argument(args, 1, 'order id'), timeout, poll)};
+      case 'smoke': {
+        const report = await runSmokeChecks(broker, pair, interval);
+        // A failing check has to reach a shell's exit code, or a broken integration reads as a pass.
+        return {code: report.ok ? 0 : 1, json: report};
+      }
       case 'watch-candles':
         return {
           json: await streamEvents(
