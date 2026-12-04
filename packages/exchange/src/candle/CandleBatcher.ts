@@ -57,7 +57,7 @@ export class CandleBatcher extends EventEmitter<EventMap> {
 
     const accumulator: BatchedCandle = {
       base: firstCandle.base,
-      change: new Big(1).minus(new Big(firstCandle.open).div(lastCandle.close)).times(100),
+      change: new Big(lastCandle.close).minus(firstCandle.open).div(firstCandle.open).times(100),
       close: new Big(lastCandle.close),
       closeAsk: new Big(lastCandle.closeAsk || lastCandle.close),
       counter: firstCandle.counter,

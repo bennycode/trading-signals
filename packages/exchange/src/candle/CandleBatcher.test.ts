@@ -371,7 +371,7 @@ describe('CandleBatcher', () => {
       const [first] = candles;
       assert.exists(first);
       const candle = CandleBatcher.createBatchedCandle(candles, first.sizeInMillis);
-      expect(candle.change.toFixed(2)).toBe('0.47');
+      expect(candle.change.toFixed(4)).toBe('0.4699');
     });
   });
 
