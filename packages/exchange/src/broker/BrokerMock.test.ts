@@ -413,13 +413,54 @@ describe('BrokerMock', () => {
       expect(released.base.toFixed()).toBe('5');
     });
 
-    it('still refuses a stop-limit, whose fill it cannot check', async () => {
-      const exchange = createExchange('5', '0');
+    it('refuses a trigger that rounds to zero, before holding anything', async () => {
+      const exchange = createExchange('5', '1000');
       exchange.processCandle(createCandle({close: '100', open: '100'}));
 
-      await expect(
-        exchange.placeStopLimitOrder(pair, {price: '94', side: OrderSide.SELL, size: '2', stopPrice: '95'})
-      ).rejects.toThrow('not simulated');
+      await expect(exchange.placeStopOrder(pair, {side: OrderSide.BUY, size: '1', stopPrice: '-5'})).rejects.toThrow(
+        'rounds to zero or below'
+      );
+      expect(
+        (await exchange.getAvailableBalances(pair)).counter.toFixed(),
+        'a negative hold would have added cash'
+      ).toBe('1000');
+    });
+
+    it('fills a stop-limit at the limit once triggered, when the bar reaches it', async () => {
+      const exchange = createExchange('5', '0');
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+      await exchange.placeStopLimitOrder(pair, {price: '94', side: OrderSide.SELL, size: '2', stopPrice: '95'});
+
+      const fills = exchange.processCandle(next({close: '93', high: '99', low: '92', open: '98'}));
+
+      expect(fills[0]?.price, 'triggered at 95, which is better than the limit of 94').toBe('95');
+    });
+
+    it('keeps a triggered stop-limit resting when the market gapped below its limit', async () => {
+      const exchange = createExchange('5', '0');
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+      await exchange.placeStopLimitOrder(pair, {price: '94', side: OrderSide.SELL, size: '2', stopPrice: '95'});
+
+      const gapped = exchange.processCandle(next({close: '88', high: '91', low: '87', open: '90'}));
+      const recovered = exchange.processCandle(
+        createCandle({close: '95', high: '96', low: '90', open: '91', openTimeInISO: '2025-01-01T00:02:00.000Z'})
+      );
+
+      expect(gapped, 'nothing traded at 94 or better on a bar that topped out at 91').toHaveLength(0);
+      expect(recovered[0]?.price, 'it rests as a limit order once triggered').toBe('94');
+    });
+
+    it('matches orders only against candles of their own instrument', async () => {
+      const exchange = createExchange('5', '0');
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+      await exchange.placeStopOrder(pair, {side: OrderSide.SELL, size: '2', stopPrice: '95'});
+
+      const fills = exchange.processCandle({
+        ...next({close: '20', high: '21', low: '19', open: '20'}),
+        base: 'SOL',
+      });
+
+      expect(fills, 'a SOL price of 20 says nothing about where BTC traded').toHaveLength(0);
     });
   });
 
