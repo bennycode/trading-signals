@@ -28,7 +28,7 @@ import {
 import type {CandleFeed, MarketDataSource} from '../MarketDataSource.js';
 import type {TradingPair} from '../TradingPair.js';
 import {createAlpacaSymbol, isAlpacaCryptoSymbol} from './alpacaSymbol.js';
-import {AlpacaAssetClass, AlpacaOrderSide, AlpacaOrderStatus, type Order} from './api/schema/OrderSchema.js';
+import {AlpacaAssetClass, AlpacaOrderSide, AlpacaOrderStatus, type OrderCommitment} from './api/schema/OrderSchema.js';
 import {AlpacaAPI} from './api/AlpacaAPI.js';
 import {alpacaTradingWebSocket, type AlpacaTradingConnection} from './AlpacaTradingWebSocket.js';
 import {TradeUpdateEvent, type TradeUpdateMessage} from './api/schema/TradingStreamSchema.js';
@@ -298,9 +298,8 @@ export class AlpacaBroker extends Broker implements CandleFeed {
     /*
      * Orders before cash: a buy that fills between the two reads is then counted in both, which
      * understates what is free. The other way round it would be in neither and overstate it.
-     * ponytail: one page of up to 500 open orders, paginate if an account ever holds more.
      */
-    const openOrders = await this.#alpacaAPI.getOrders({limit: 500, status: 'open'});
+    const openOrders = await this.#alpacaAPI.getOpenOrderCommitments();
     const account = await this.#alpacaAPI.getAccount();
     const cash = new Big(account.cash);
     const committed = AlpacaBroker.#cashCommitted(openOrders);
@@ -324,7 +323,7 @@ export class AlpacaBroker extends Broker implements CandleFeed {
    * price each one names. A market order for a quantity names no price until it fills, so it is not
    * counted; one for an amount of cash is.
    */
-  static #cashCommitted(orders: readonly Order[]): Big {
+  static #cashCommitted(orders: readonly OrderCommitment[]): Big {
     return orders
       .filter(order => order.side === AlpacaOrderSide.BUY)
       .reduce((sum, order) => {

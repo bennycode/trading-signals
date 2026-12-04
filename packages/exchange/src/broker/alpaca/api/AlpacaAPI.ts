@@ -5,7 +5,7 @@ import {AccountSchema} from './schema/AccountSchema.js';
 import {AssetSchema} from './schema/AssetSchema.js';
 import {BarsResponseSchema, LatestBarsResponseSchema} from './schema/BarSchema.js';
 import {ClockSchema} from './schema/ClockSchema.js';
-import {OrderSchema, type AlpacaAssetClass} from './schema/OrderSchema.js';
+import {OrderCommitmentSchema, OrderSchema, type AlpacaAssetClass} from './schema/OrderSchema.js';
 import {PositionSchema} from './schema/PositionSchema.js';
 import {simplifyError} from '../../../util/simplifyError.js';
 import {SimplifiedHttpError} from '../../../util/SimplifiedHttpError.js';
@@ -164,9 +164,21 @@ export class AlpacaAPI {
   }
 
   /** @see https://docs.alpaca.markets/reference/getallorders */
-  async getOrders(params: {limit?: number; status: string; symbols?: string}) {
+  async getOrders(params: {status: string; symbols?: string}) {
     const response = await this.#tradingClient.get('/v2/orders', {params});
     return z.array(OrderSchema).parse(response.data);
+  }
+
+  /**
+   * The cash-relevant fields of every open order, whatever its kind. Read with a schema of its own so
+   * an order this integration never trades (an event contract, an IPO subscription) cannot fail it.
+   * ponytail: one page of up to 500 orders, follow Alpaca's cursor if an account ever holds more.
+   *
+   * @see https://docs.alpaca.markets/reference/getallorders
+   */
+  async getOpenOrderCommitments() {
+    const response = await this.#tradingClient.get('/v2/orders', {params: {limit: 500, status: 'open'}});
+    return z.array(OrderCommitmentSchema).parse(response.data);
   }
 
   /**
