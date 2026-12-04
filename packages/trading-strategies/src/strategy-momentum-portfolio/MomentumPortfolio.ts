@@ -7,7 +7,7 @@ import type {AccountStrategy, Decision, DecisionOutcome, StrategyContext} from '
 import type {DesiredOrder} from '../account/OrderRouter.js';
 import {AllAvailableAmount} from '../trader/TradingSessionTypes.js';
 import {SP500_TICKERS} from '../util/sp500Tickers.js';
-import {ATR_WARM_UP_DAYS, planRebalance, rankLatest} from './momentumRanking.js';
+import {ATR_WARM_UP_DAYS, entryLimit, planRebalance, rankLatest} from './momentumRanking.js';
 import type {Holding, MomentumBar, MomentumConfig, RebalanceOrder} from './momentumRanking.js';
 
 const ONE_DAY_IN_MS = 86_400_000;
@@ -19,10 +19,6 @@ const ONE_MINUTE_IN_MS = 60_000;
  */
 const DUST_VALUE = new Big(1);
 const ONE_HOUR_IN_MS = 3_600_000;
-/** How far above the latest price an entry's limit sits, so a small move does not leave it standing. */
-const LIMIT_SLACK = new Big(0.01);
-/** A minute older than this is no price to set a limit from: the market it came from has moved on or closed. */
-const FRESH_PRICE_IN_MS = 15 * ONE_MINUTE_IN_MS;
 
 export const MomentumPortfolioSchema = z
   .object({
@@ -43,12 +39,12 @@ export const MomentumPortfolioSchema = z
     /** How often the strategy looks at the account. A month missed while down is picked up next time. */
     everyMs: z.number().int().positive().default(ONE_HOUR_IN_MS),
     /**
-     * Buys names not held yet with limit orders, which brokers like Alpaca also fill before the open,
-     * after the close and overnight, where a market order waits for the regular session. Each limit
-     * sits {@link LIMIT_SLACK} above a price at most {@link FRESH_PRICE_IN_MS} old; without one, the
-     * buy is a market order. A day order the market runs away from expires, and the name is bought on
-     * a later look. Sells and top-ups stay market orders, so a holding's floor is never pulled for an
-     * order that may rest for hours.
+     * Buys names not held yet with limit orders, which brokers like Alpaca also fill before the open
+     * and after the close, where a market order waits for the regular session. Each limit sits
+     * one percent above a price at most 15 minutes old; without one, overnight
+     * for instance, when the price feed is quiet, the buy is a market order. A limit that expires
+     * unfilled opens the month's rebalance again. Sells and top-ups stay market orders, so a holding's
+     * floor is never pulled for an order that may rest for hours.
      */
     extendedHours: z.boolean().default(false),
     /** Largest number of orders one rebalance may place before it refuses and reports instead. */
@@ -64,6 +60,8 @@ export const MomentumPortfolioSchema = z
 export type MomentumPortfolioConfig = z.input<typeof MomentumPortfolioSchema>;
 
 const MomentumStateSchema = z.looseObject({
+  /** Names this month's rebalance entered with a limit that has not filled yet. */
+  entries: z.array(z.string()).default([]),
   /** The floor each holding rests under, from the last completed rebalance. */
   floors: z.record(z.string(), z.string()).default({}),
   /** The month whose rebalance was dry-run and reported, so it is reported once. */
@@ -138,7 +136,7 @@ export class MomentumPortfolio implements AccountStrategy {
     if (this.#config.dryRun && this.#state.tradedWindow === window) {
       return [];
     }
-    if (this.#state.tradedWindow === window) {
+    if (this.#state.tradedWindow === window && !this.#entryExpired(context.snapshot)) {
       return this.#keepFloors(context, await this.#latestPrices(context));
     }
 
@@ -246,13 +244,13 @@ export class MomentumPortfolio implements AccountStrategy {
     const entries = ready
       .filter(({order, pair}) => order.kind === 'buy' && this.#heldOf(context.snapshot, pair).eq(0))
       .map(({pair}) => pair);
+    const spend = new Map(ready.map(({order}) => [order.symbol, order.kind === 'buy' ? order.spend : new Big(0)]));
     const candles = await context.market.getRecentCandlesForPairs(entries, 1, ONE_MINUTE_IN_MS);
     return new Map(
       [...candles].flatMap(([key, series]) => {
-        const last = series.at(-1);
-        return last && context.now - last.openTimeInMillis <= FRESH_PRICE_IN_MS
-          ? [[key.split('/')[0] ?? key, new Big(last.close).times(LIMIT_SLACK.plus(1))] as const]
-          : [];
+        const symbol = key.split('/')[0] ?? key;
+        const limit = entryLimit(series.at(-1), spend.get(symbol) ?? new Big(0), context.now);
+        return limit ? [[symbol, limit] as const] : [];
       })
     );
   }
@@ -288,9 +286,28 @@ export class MomentumPortfolio implements AccountStrategy {
     // Done only if every planned instrument was routed and its order went out.
     const everyOrderOut = pending.planned >= 0 && placed.length === pending.planned;
     if (everyOrderOut) {
-      this.#save({...this.#state, tradedWindow: pending.window});
+      const entries = outcome.flatMap(({outcomes, pair}) =>
+        outcomes.some(result => result.status === 'placed' && result.order.type === OrderType.LIMIT) ? [pair.base] : []
+      );
+      this.#save({...this.#state, entries, tradedWindow: pending.window});
       this.onMessage?.(`Momentum rebalance ${pending.window} is out: ${placed.length} order(s) placed.`);
     }
+  }
+
+  /**
+   * Whether an entry's limit ended without a share bought, which opens the month's rebalance again.
+   * Entries seen filled are let go, so one whose floor sold it later is not bought back.
+   */
+  #entryExpired(snapshot: AccountSnapshot): boolean {
+    const unfilled = this.#state.entries.filter(symbol => this.#heldOf(snapshot, new TradingPair(symbol, 'USD')).eq(0));
+    if (unfilled.some(symbol => !this.#busy(snapshot, new TradingPair(symbol, 'USD')))) {
+      this.#save({...this.#state, entries: [], tradedWindow: null});
+      return true;
+    }
+    if (unfilled.length < this.#state.entries.length) {
+      this.#save({...this.#state, entries: unfilled});
+    }
+    return false;
   }
 
   /** Once the month is traded: every holding's floor in place, and nothing kept that is no longer held. */

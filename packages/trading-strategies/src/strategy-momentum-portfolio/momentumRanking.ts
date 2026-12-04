@@ -1,5 +1,6 @@
 import Big from 'big.js';
 import {ATR} from 'trading-signals';
+import type {Candle} from '@typedtrader/exchange';
 
 /**
  * Cross-sectional momentum over a whole universe: every name is ranked against every other by its
@@ -195,4 +196,24 @@ export function planRebalance(input: {
   }
 
   return {floors, orders: [...sells, ...buys], perName};
+}
+
+/** How far above the latest price an entry's limit sits, so a small move does not leave it standing. */
+const LIMIT_SLACK = new Big(0.01);
+/** A minute older than this is no price to set a limit from: the market it came from has moved on or closed. */
+const FRESH_PRICE_IN_MS = 15 * 60_000;
+/** A share count this close above a whole number may be rounded down to it when placed. */
+const WHOLE_SHARE_MARGIN = new Big(0.001);
+
+/**
+ * The limit to enter a name at from its latest minute, or none to enter at market. Alpaca sends whole
+ * shares good till cancelled and inside regular hours only, so a limit left unfilled there would rest
+ * for good: an entry that would buy whole shares, rare as it is, gets no limit either.
+ */
+export function entryLimit(latest: Candle | undefined, spend: Big, now: number): Big | undefined {
+  if (!latest || now - latest.openTimeInMillis > FRESH_PRICE_IN_MS) {
+    return undefined;
+  }
+  const limit = new Big(latest.close).times(LIMIT_SLACK.plus(1));
+  return spend.div(limit).mod(1).gte(WHOLE_SHARE_MARGIN) ? limit : undefined;
 }
