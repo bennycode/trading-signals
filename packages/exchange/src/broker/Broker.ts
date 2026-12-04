@@ -453,7 +453,7 @@ export abstract class Broker extends EventEmitter {
    * Places a LIMIT order.
    * @see https://www.investopedia.com/terms/l/limitorder.asp
    */
-  placeLimitOrder(
+  async placeLimitOrder(
     pair: TradingPair,
     options: Omit<LimitOrderOptions, 'type' | 'sizeInCounter'>
   ): Promise<PendingLimitOrder> {
@@ -471,7 +471,7 @@ export abstract class Broker extends EventEmitter {
    * Places a MARKET order.
    * @see https://www.investopedia.com/terms/m/marketorder.asp
    */
-  placeMarketOrder(pair: TradingPair, options: Omit<MarketOrderOptions, 'type'>): Promise<PendingMarketOrder> {
+  async placeMarketOrder(pair: TradingPair, options: Omit<MarketOrderOptions, 'type'>): Promise<PendingMarketOrder> {
     return this.placeOrder(pair, {
       ...this.#clientOrderIdOf(options),
       side: options.side,
@@ -523,7 +523,7 @@ export abstract class Broker extends EventEmitter {
    *
    * @see https://www.investopedia.com/terms/s/stoporder.asp
    */
-  placeStopOrder(
+  async placeStopOrder(
     pair: TradingPair,
     options: Omit<StopOrderOptions, 'type' | 'sizeInCounter'>
   ): Promise<PendingStopOrder> {
@@ -544,7 +544,7 @@ export abstract class Broker extends EventEmitter {
    *
    * @see https://www.investopedia.com/terms/s/stop-limitorder.asp
    */
-  placeStopLimitOrder(
+  async placeStopLimitOrder(
     pair: TradingPair,
     options: Omit<StopLimitOrderOptions, 'type' | 'sizeInCounter'>
   ): Promise<PendingStopLimitOrder> {

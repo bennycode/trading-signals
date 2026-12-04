@@ -3,7 +3,14 @@ import {describe, expect, it, vi, beforeEach} from 'vitest';
 import {z} from 'zod';
 import {TradingPair} from '../TradingPair.js';
 import {OrderPosition, OrderSide, OrderType} from '../Broker.js';
-import {AlpacaAssetClass, AlpacaOrderSide, AlpacaOrderStatus, AlpacaOrderType} from './api/schema/OrderSchema.js';
+import {
+  AlpacaAssetClass,
+  AlpacaOrderSide,
+  AlpacaOrderStatus,
+  AlpacaOrderType,
+  TimeInForce,
+} from './api/schema/OrderSchema.js';
+import type {Order} from './api/schema/OrderSchema.js';
 import {PositionSide} from './api/schema/PositionSchema.js';
 import {TradeUpdateEvent} from './api/schema/TradingStreamSchema.js';
 import type {AlpacaAPI} from './api/AlpacaAPI.js';
@@ -285,15 +292,36 @@ describe('AlpacaBroker', {concurrent: false}, () => {
     });
 
     it('sends the client order id its caller chose, and reports it back', async () => {
-      mockMethods.postOrder.mockResolvedValue({
+      const accepted = {
+        asset_class: AlpacaAssetClass.US_EQUITY,
+        asset_id: 'b0b6dd9d-8b9b-48a9-ba46-b9d54906e415',
+        canceled_at: null,
         client_order_id: 'momentum:AAPL:buy:2026-12',
+        created_at: '2026-12-01T15:00:00Z',
+        expired_at: null,
+        extended_hours: true,
+        failed_at: null,
+        filled_at: null,
+        filled_avg_price: null,
+        filled_qty: '0',
         id: 'order-789',
+        legs: null,
         limit_price: '100',
         notional: null,
         qty: '5',
+        replaced_at: null,
+        replaced_by: null,
+        replaces: null,
         side: AlpacaOrderSide.BUY,
+        status: AlpacaOrderStatus.NEW,
+        stop_price: null,
+        submitted_at: '2026-12-01T15:00:00Z',
+        symbol: 'AAPL',
+        time_in_force: TimeInForce.GTC,
         type: AlpacaOrderType.LIMIT,
-      });
+        updated_at: '2026-12-01T15:00:00Z',
+      } satisfies Order;
+      mockMethods.postOrder.mockResolvedValue(accepted);
 
       const order = await exchange.placeLimitOrder(new TradingPair('AAPL', 'USD'), {
         clientOrderId: 'momentum:AAPL:buy:2026-12',
