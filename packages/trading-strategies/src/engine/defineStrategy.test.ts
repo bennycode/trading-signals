@@ -31,7 +31,6 @@ function state(options: {
   hasOutstandingSell?: boolean;
 }): TradingSessionState {
   return {
-    balances: [],
     baseBalance: new Big(options.base),
     baseBalanceOnHold: new Big(0),
     counterBalance: new Big('1000'),

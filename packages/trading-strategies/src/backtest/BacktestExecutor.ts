@@ -88,41 +88,29 @@ export class BacktestExecutor {
       // Step 2: Run strategy to get advice (strategies always receive 1-minute candles)
       const batchedCandle = CandleBatcher.createOneMinuteBatchedCandle([candle]);
       const state = await this.#buildState(tradingPair, tradingRules, feeRates);
-      const advised = await strategy.onCandle(batchedCandle, state);
+      const advice = await strategy.onCandle(batchedCandle, state);
       equityCurve.push(await this.#calculatePortfolioValue(new Big(candle.close)));
 
-      for (const advice of advised === undefined ? [] : [advised].flat()) {
-        if (advice.pair && advice.pair.asString('/') !== tradingPair.asString('/')) {
-          /*
-           * One pair's candles are all this replays, so an order for another instrument has no
-           * price to fill at here. Reported rather than dropped, because a strategy whose advice
-           * silently vanished would be measured as one that never gave it.
-           */
-          skippedAdvices.push({
-            advice,
-            openTimeInISO: candle.openTimeInISO,
-            reason: `This backtest replays ${tradingPair.asString('/')} only, so advice for ${advice.pair.asString('/')} cannot be filled.`,
-          });
-          continue;
-        }
+      if (!advice) {
+        continue;
+      }
 
-        // Step 3: Replace outstanding orders with the newest advice, mirroring TradingSession
-        const openOrders = await exchange.getOpenOrders(tradingPair);
-        if (openOrders.length > 0) {
-          await exchange.cancelOpenOrders(tradingPair);
-        }
+      // Step 3: Replace outstanding orders with the newest advice, mirroring TradingSession
+      const openOrders = await exchange.getOpenOrders(tradingPair);
+      if (openOrders.length > 0) {
+        await exchange.cancelOpenOrders(tradingPair);
+      }
 
-        const outcome = await adviceExecutor.execute(advice);
+      const outcome = await adviceExecutor.execute(advice);
 
-        if (outcome.status === 'PLACED') {
-          this.#orderAdviceMap.set(outcome.order.id, advice);
-        } else {
-          skippedAdvices.push({
-            advice,
-            openTimeInISO: candle.openTimeInISO,
-            reason: outcome.error.message,
-          });
-        }
+      if (outcome.status === 'PLACED') {
+        this.#orderAdviceMap.set(outcome.order.id, advice);
+      } else {
+        skippedAdvices.push({
+          advice,
+          openTimeInISO: candle.openTimeInISO,
+          reason: outcome.error.message,
+        });
       }
     }
 
@@ -185,7 +173,6 @@ export class BacktestExecutor {
     const lastOrderSide = fills[0]?.side;
 
     return {
-      balances: rawBalances,
       baseBalance: balances.base,
       baseBalanceOnHold: balances.baseOnHold,
       counterBalance: balances.counter,

@@ -24,7 +24,7 @@ import type {
 
 export interface TradingSessionStrategy {
   init?(market: Pick<MarketDataSource, 'getRecentCandles'>, pair: TradingPair): Promise<void>;
-  onCandle(candle: OneMinuteBatchedCandle, state: TradingSessionState): Promise<StrategyAdvice>;
+  onCandle(candle: OneMinuteBatchedCandle, state: TradingSessionState): Promise<OrderAdvice | void>;
   onFill?(fill: Fill, state: TradingSessionState): Promise<void>;
   /**
    * Set by the `TradingSession` when the strategy is attached. Strategies call it to
@@ -40,12 +40,6 @@ export const AllAvailableAmount = 'ALL_AVAILABLE_AMOUNT' as const;
 type AllAvailableAmount = typeof AllAvailableAmount;
 
 type OrderAdviceBase = {
-  /**
-   * The instrument to trade, when it is not the session's own. A strategy that decides about a
-   * whole universe at once emits orders across many of them, and the session resolves each one's
-   * trading rules and fees from this rather than from the pair it was started on.
-   */
-  pair?: TradingPair;
   reason?: string;
 };
 
@@ -96,21 +90,7 @@ export type StopOrderAdvice = OrderAdviceBase & {
 
 export type OrderAdvice = MarketOrderAdvice | LimitOrderAdvice | StopOrderAdvice;
 
-/**
- * What one candle produces. A list for a strategy that decides about several instruments at once,
- * which the session places in the order given: a rebalance that sells before it buys depends on it.
- */
-export type StrategyAdvice = OrderAdvice | readonly OrderAdvice[] | void;
-
 export interface TradingSessionState {
-  /**
-   * Every balance the account holds, from the same read the pair's own balances come from.
-   *
-   * Here so a strategy that owns more than one instrument can see what it owns without reading the
-   * broker itself. A second reader would be a second opinion about the position, and both would
-   * act on it; the session reads once per candle so there is only ever one.
-   */
-  readonly balances: readonly Balance[];
   readonly baseBalance: Big;
   /**
    * Base currency held by orders of ours that have not filled. A strategy reading its position off

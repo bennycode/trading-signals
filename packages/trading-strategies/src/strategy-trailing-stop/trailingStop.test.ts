@@ -131,7 +131,6 @@ describe('TrailingStop', () => {
     const strategy = new TrailingStop({pivotPrice: '100', trailDownPct: '10'});
 
     const advice = await strategy.onCandle(runUp, {
-      balances: [],
       baseBalance: new Big('1'),
       baseBalanceOnHold: new Big(0),
       counterBalance: new Big(0),
@@ -148,7 +147,6 @@ describe('TrailingStop', () => {
 
   /** Holding a whole unit with nothing reserved and no order of ours working. */
   const holdingState: TradingSessionState = {
-    balances: [],
     baseBalance: new Big('1'),
     baseBalanceOnHold: new Big(0),
     counterBalance: new Big(0),
@@ -185,7 +183,6 @@ describe('TrailingStop', () => {
     const strategy = new TrailingStop({trailDownPct: '10'});
     const [candle] = candlesAt(['100']);
     const state = (hasOutstandingOrder: boolean): TradingSessionState => ({
-      balances: [],
       baseBalance: new Big('1'),
       baseBalanceOnHold: new Big(0),
       counterBalance: new Big(0),
@@ -213,7 +210,6 @@ describe('TrailingStop', () => {
     const [candle] = candlesAt(['100']);
 
     await strategy.onCandle(batched(required(candle, 'candle')), {
-      balances: [],
       baseBalance: new Big(0),
       baseBalanceOnHold: new Big('1'),
       counterBalance: new Big(0),
@@ -235,7 +231,6 @@ describe('TrailingStop', () => {
     const strategy = new TrailingStop({trailDownPct: '10'});
     const [attach, after] = candlesAt(['100', '101']);
     const state = (baseBalance: string, hasOutstandingSell: boolean): TradingSessionState => ({
-      balances: [],
       baseBalance: new Big(baseBalance),
       baseBalanceOnHold: new Big(0),
       counterBalance: new Big(0),
@@ -256,7 +251,6 @@ describe('TrailingStop', () => {
     const strategy = new TrailingStop({trailDownPct: '10'});
     const [attach, after] = candlesAt(['100', '100']);
     const state = (baseBalance: string): TradingSessionState => ({
-      balances: [],
       baseBalance: new Big(baseBalance),
       baseBalanceOnHold: new Big(0),
       counterBalance: new Big(0),
@@ -281,7 +275,6 @@ describe('TrailingStop', () => {
     strategy.onMessage = text => messages.push(text);
 
     const advice = await strategy.onCandle(batched(required(candle, 'candle')), {
-      balances: [],
       baseBalance: new Big(0),
       baseBalanceOnHold: new Big(0),
       counterBalance: new Big(0),
@@ -310,7 +303,6 @@ describe('TrailingStop', () => {
     };
     const [attachCandle, afterCandle] = candlesAt(['100', '101']);
     const state = (baseBalance: string): TradingSessionState => ({
-      balances: [],
       baseBalance: new Big(baseBalance),
       baseBalanceOnHold: new Big(0),
       counterBalance: new Big(0),
