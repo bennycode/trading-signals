@@ -228,6 +228,12 @@ export class TradingSession extends EventEmitter<TradingSessionEventMap> {
   }
 
   async #executeAdvice(advice: OrderAdvice): Promise<void> {
+    // Stopped while the strategy was deciding: there is no session left to place the order for.
+    const executor = this.#adviceExecutor;
+    if (!executor) {
+      return;
+    }
+
     /*
      * A rule that keeps matching — a resting limit sell priced off a fill, say — produces the same
      * advice on every candle. Replacing the order with an identical one would send it to the back
@@ -264,7 +270,7 @@ export class TradingSession extends EventEmitter<TradingSessionEventMap> {
      * a figure of its own.
      */
     const balances = await this.#broker.getAvailableBalances(this.#pair);
-    const outcome = await this.#adviceExecutor!.execute(advice, balances);
+    const outcome = await executor.execute(advice, balances);
 
     if (outcome.status === 'PLACED') {
       this.#pendingOrders.set(outcome.order.id, outcome.order);
