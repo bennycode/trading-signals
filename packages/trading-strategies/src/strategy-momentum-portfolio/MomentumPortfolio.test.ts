@@ -1,6 +1,6 @@
 import Big from 'big.js';
 import {describe, expect, it} from 'vitest';
-import {AlpacaBrokerMock, OrderType, TradingPair} from '@typedtrader/exchange';
+import {AlpacaBrokerMock, OrderSide, OrderType, TradingPair} from '@typedtrader/exchange';
 import type {Candle} from '@typedtrader/exchange';
 import {AccountLedger} from '../account/AccountLedger.js';
 import {AccountRuntime} from '../account/AccountRuntime.js';
@@ -15,8 +15,9 @@ const START = Date.UTC(2025, 0, 1);
 const DAYS = 360;
 
 /** Daily candles of a name that grows at a steady rate, so its rank is known in advance. */
-function history(symbol: string, dailyGrowth: number): Candle[] {
-  return Array.from({length: DAYS}, (_, day) => {
+function history(symbol: string, dailyGrowth: number, endDay = DAYS): Candle[] {
+  return Array.from({length: DAYS}, (_, index) => {
+    const day = endDay - DAYS + index;
     const close = 100 * (1 + dailyGrowth) ** day;
     const openTimeInMillis = START + day * ONE_DAY;
     return {
@@ -48,12 +49,21 @@ function createAccount(growth: Record<string, number>, cash = '30000') {
   });
   const universe = Object.keys(growth);
   const series = new Map(Object.entries(growth).map(([symbol, rate]) => [symbol, history(symbol, rate)]));
-  for (const candles of series.values()) {
-    const last = candles.at(-1);
-    if (last) {
-      broker.processCandle(last);
+  const clock = {day: DAYS};
+  /** The market from here on: each name's history now ends today, at its new rate. */
+  const turn = (rates: Record<string, number>, days: number) => {
+    clock.day += days;
+    for (const [symbol, rate] of Object.entries(rates)) {
+      series.set(symbol, history(symbol, rate, clock.day));
     }
-  }
+    for (const candles of series.values()) {
+      const last = candles.at(-1);
+      if (last) {
+        broker.processCandle(last);
+      }
+    }
+  };
+  turn(growth, 0);
   const market = {
     getRecentCandles: broker.getRecentCandles.bind(broker),
     getRecentCandlesForPairs: async (pairs: readonly TradingPair[], count: number) =>
@@ -64,10 +74,11 @@ function createAccount(growth: Record<string, number>, cash = '30000') {
         })
       ),
   };
-  const now = START + DAYS * ONE_DAY;
+  const at = () => START + clock.day * ONE_DAY;
+  const now = at();
   const ledger = new AccountLedger({broker, store: new InMemoryOwnershipStore()});
-  const router = new OrderRouter({broker, journal: new InMemoryOrderJournal(), ledger, now: () => now});
-  const runtime = new AccountRuntime({ledger, market, now: () => now, router});
+  const router = new OrderRouter({broker, journal: new InMemoryOrderJournal(), ledger, now: at});
+  const runtime = new AccountRuntime({ledger, market, now: at, router});
   /** Fills whatever is working, at each name's latest close. */
   const trade = () => {
     for (const candles of series.values()) {
@@ -77,7 +88,7 @@ function createAccount(growth: Record<string, number>, cash = '30000') {
       }
     }
   };
-  return {broker, now, runtime, trade, universe};
+  return {at, broker, now, runtime, trade, turn, universe};
 }
 
 const growth = {AAA: 0.004, BBB: 0.003, CCC: 0.002, DDD: 0.001, EEE: 0, FFF: -0.001};
@@ -134,6 +145,71 @@ describe('MomentumPortfolio', () => {
 
     expect(again.flatMap(({outcomes}) => outcomes.map(outcome => outcome.status))).toEqual(['kept', 'kept', 'kept']);
     expect((await broker.getOpenOrders(new TradingPair('AAA', 'USD')))[0]?.id).toBe(floor?.id);
+  });
+
+  it('places nothing in a dry run, floors included, even after a live run traded the month', async () => {
+    const {broker, now, runtime, universe} = createAccount(growth);
+    const portfolio = new MomentumPortfolio({
+      config: {topN: 3},
+      id: 'momentum',
+      state: {floors: {AAA: '1'}, tradedWindow: windowKey(now)},
+      universe,
+    });
+
+    const outcome = await runtime.decideOnce(portfolio);
+
+    expect(outcome).toEqual([]);
+    expect(await broker.getOpenOrders(new TradingPair('AAA', 'USD'))).toEqual([]);
+  });
+
+  it('leaves a ranked name alone that someone else holds', async () => {
+    const {broker, runtime, universe} = createAccount(growth);
+    await broker.placeMarketOrder(new TradingPair('AAA', 'USD'), {
+      side: OrderSide.BUY,
+      size: '1000',
+      sizeInCounter: true,
+    });
+    broker.processCandle({...(await broker.getLatestCandle(new TradingPair('AAA', 'USD'), ONE_DAY)), base: 'AAA'});
+    const portfolio = new MomentumPortfolio({config: {dryRun: false, topN: 3}, id: 'momentum', universe});
+
+    const outcome = await runtime.decideOnce(portfolio);
+
+    expect(
+      outcome.map(({pair}) => pair.base),
+      'its floor would sell their shares too'
+    ).not.toContain('AAA');
+    expect(portfolio.state.tradedWindow, 'a portfolio short of a name is not a finished month').toBeNull();
+  });
+
+  it('sells first, and buys with the proceeds only once the sells have filled', async () => {
+    const {at, broker, runtime, trade, turn, universe} = createAccount(growth);
+    const portfolio = new MomentumPortfolio({config: {dryRun: false, topN: 3}, id: 'momentum', universe});
+    await runtime.decideOnce(portfolio);
+    trade();
+    // A month later the ranking turns: FFF leads, and CCC has to go before FFF can be bought.
+    turn({AAA: 0.004, BBB: 0.003, CCC: -0.004, DDD: 0.001, EEE: 0, FFF: 0.006}, 31);
+
+    const first = await runtime.decideOnce(portfolio);
+    for (let look = 0; look < 5 && portfolio.state.tradedWindow !== windowKey(at()); look++) {
+      trade();
+      await runtime.decideOnce(portfolio);
+    }
+
+    expect(
+      first.flatMap(({outcomes}) => outcomes).every(outcome => outcome.status !== 'waiting'),
+      'only sells go out first, so none of them waits for cash'
+    ).toBe(true);
+    expect(
+      first.map(({pair}) => pair.base),
+      'nothing is bought before the sells have filled'
+    ).not.toContain('FFF');
+    expect(portfolio.state.tradedWindow, 'the rotation completes').toBe(windowKey(at()));
+    trade();
+    // What is left after selling everything rounds down below the size increment, which is not a holding.
+    const held = (await broker.listBalances()).filter(balance =>
+      new Big(balance.available).plus(balance.hold).gt('0.01')
+    );
+    expect(held.map(balance => balance.currency).sort()).toEqual(['AAA', 'BBB', 'FFF']);
   });
 
   it('refuses a month whose ranking is too short to fill the portfolio', async () => {

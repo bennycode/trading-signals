@@ -11,6 +11,12 @@ import {ATR_WARM_UP_DAYS, planRebalance, rankLatest} from './momentumRanking.js'
 import type {Holding, MomentumBar, MomentumConfig, RebalanceOrder} from './momentumRanking.js';
 
 const ONE_DAY_IN_MS = 86_400_000;
+/**
+ * A holding worth less than this is dust: what is left after selling everything is rounded down to the
+ * size increment. It cannot be sold, so counting it as a holding would leave the sale it needs pending
+ * forever.
+ */
+const DUST_VALUE = new Big(1);
 const ONE_HOUR_IN_MS = 3_600_000;
 
 export const MomentumPortfolioSchema = z
@@ -85,8 +91,8 @@ export class MomentumPortfolio implements AccountStrategy {
   readonly #config: z.output<typeof MomentumPortfolioSchema>;
   readonly #universe: readonly string[];
   #state: MomentumState;
-  /** The month of the decision in flight, and whether it carried out a rebalance. */
-  #pending: {rebalancing: boolean; window: string} | undefined;
+  /** The month of the decision in flight, and how many instruments its rebalance was planned for. */
+  #pending: {planned: number; rebalancing: boolean; window: string} | undefined;
 
   /** Set by whoever runs the strategy, to tell its user what it did. */
   onMessage?: (text: string) => void;
@@ -113,9 +119,10 @@ export class MomentumPortfolio implements AccountStrategy {
 
   async decide(context: StrategyContext): Promise<Decision> {
     const window = windowKey(context.now);
-    this.#pending = {rebalancing: false, window};
+    this.#pending = {planned: 0, rebalancing: false, window};
+    // A dry run places nothing, floors included, whatever an earlier live run left in the state.
     if (this.#state.tradedWindow === window) {
-      return this.#keepFloors(context);
+      return this.#config.dryRun ? [] : this.#keepFloors(context);
     }
 
     const ranking = this.#rankingConfig();
@@ -159,11 +166,17 @@ export class MomentumPortfolio implements AccountStrategy {
     }
 
     this.#save({...this.#state, floors});
-    this.#pending = {rebalancing: true, window};
-    return plan.orders
+    const selling = plan.orders.some(order => order.kind === 'sell');
+    const ready = plan.orders
+      // Buys wait until every sell has filled: sized now, they would be cut down to the cash there is.
+      .filter(order => !selling || order.kind === 'sell')
       .map(order => ({order, pair: new TradingPair(order.symbol, 'USD')}))
-      .filter(({pair}) => !this.#busy(context.snapshot, pair))
-      .map(({order, pair}) => ({orders: [{advice: this.#adviceFor(order), slot: 'rebalance'}], pair}));
+      // Busy instruments wait for their working order; positions it does not own are not its to trade.
+      .filter(({pair}) => !this.#busy(context.snapshot, pair) && !this.#heldByOthers(context, pair));
+    // A plan carried out only in part, or with its buys still to come, is planned again next time.
+    const whole = !selling && ready.length === plan.orders.length;
+    this.#pending = {planned: whole ? ready.length : -1, rebalancing: true, window};
+    return ready.map(({order, pair}) => ({orders: [{advice: this.#adviceFor(order), slot: 'rebalance'}], pair}));
   }
 
   /**
@@ -177,8 +190,11 @@ export class MomentumPortfolio implements AccountStrategy {
       return;
     }
     const results = outcome.flatMap(({outcomes}) => outcomes);
-    const waiting = results.filter(result => result.status === 'waiting' || result.status === 'refused');
-    if (waiting.length === 0) {
+    const placed = results.filter(result => result.status === 'placed' || result.status === 'kept');
+    // Done only if every planned instrument was routed, none was left out, and each order went out.
+    const everyOrderOut =
+      pending.planned >= 0 && outcome.length === pending.planned && placed.length === results.length;
+    if (everyOrderOut) {
       this.#save({...this.#state, tradedWindow: pending.window});
       this.onMessage?.(`Momentum rebalance ${pending.window} is out: ${results.length} order(s) placed.`);
     }
@@ -194,8 +210,9 @@ export class MomentumPortfolio implements AccountStrategy {
       .map(pair => {
         const floor = this.#state.floors[pair.base];
         const held = this.#heldOf(context.snapshot, pair);
+        // Valued at its floor, the lowest it is meant to sell for, so dust gets no stop of its own.
         const orders: DesiredOrder[] =
-          floor !== undefined && held.gt(0)
+          floor !== undefined && held.times(floor).gte(DUST_VALUE)
             ? [
                 {
                   advice: {
@@ -211,6 +228,16 @@ export class MomentumPortfolio implements AccountStrategy {
             : [];
         return {orders, pair};
       });
+  }
+
+  /**
+   * Whether someone other than this strategy holds the instrument: a position bought by hand, or left
+   * by a strategy since removed. A floor sized to everything held would sell that too, so the strategy
+   * leaves such an instrument out of its portfolio until it is given to it.
+   */
+  #heldByOthers(context: StrategyContext, pair: TradingPair): boolean {
+    const owns = context.owned.some(owned => owned.asString('/') === pair.asString('/'));
+    return !owns && this.#heldOf(context.snapshot, pair).gt(0);
   }
 
   /** Whether a rebalance order is still working on the instrument, which is left alone until it is not. */
@@ -230,12 +257,12 @@ export class MomentumPortfolio implements AccountStrategy {
     return {amount, amountIn: 'base', side: OrderSide.SELL, type: OrderType.MARKET};
   }
 
-  /** What the strategy holds: the instruments it owns, at their latest close. */
+  /** What the strategy holds: the instruments it owns, at their latest close, dust left out. */
   #holdings(context: StrategyContext, prices: ReadonlyMap<string, Big>): Holding[] {
     return context.owned.flatMap(pair => {
       const size = this.#heldOf(context.snapshot, pair);
       const price = prices.get(pair.base);
-      return size.gt(0) && price ? [{price, size, symbol: pair.base}] : [];
+      return price && size.times(price).gte(DUST_VALUE) ? [{price, size, symbol: pair.base}] : [];
     });
   }
 
