@@ -24,6 +24,7 @@ const mockMethods = {
   getClock: vi.fn(),
   getCryptoBars: vi.fn(),
   getCryptoBarsLatest: vi.fn().mockResolvedValue({bars: {}}),
+  getOrderByClientOrderId: vi.fn<AlpacaAPI['getOrderByClientOrderId']>(),
   getOrders: vi.fn(),
   getPositions: vi.fn(),
   getStockBars: vi.fn(),
@@ -46,6 +47,7 @@ vi.mock(import('./api/AlpacaAPI.js'), () => ({
     getStockBars = mockMethods.getStockBars;
     getStockBarsLatest = mockMethods.getStockBarsLatest;
     postOrder = mockMethods.postOrder;
+    getOrderByClientOrderId = mockMethods.getOrderByClientOrderId;
   } as unknown as typeof AlpacaAPI,
 }));
 
@@ -346,6 +348,46 @@ describe('AlpacaBroker', {concurrent: false}, () => {
         })
       ).rejects.toThrow('longer than the 128 characters');
       expect(mockMethods.postOrder).not.toHaveBeenCalled();
+    });
+
+    it('finds the order placed under a client id, and says when there is none', async () => {
+      const filled = {
+        asset_class: AlpacaAssetClass.US_EQUITY,
+        asset_id: 'b0b6dd9d-8b9b-48a9-ba46-b9d54906e415',
+        canceled_at: null,
+        client_order_id: 'momentum:AAPL:buy:2026-12',
+        created_at: '2026-12-01T15:00:00Z',
+        expired_at: null,
+        extended_hours: false,
+        failed_at: null,
+        filled_at: '2026-12-01T15:00:01Z',
+        filled_avg_price: '100',
+        filled_qty: '5',
+        id: 'order-789',
+        legs: null,
+        limit_price: null,
+        notional: null,
+        qty: '5',
+        replaced_at: null,
+        replaced_by: null,
+        replaces: null,
+        side: AlpacaOrderSide.BUY,
+        status: AlpacaOrderStatus.FILLED,
+        stop_price: null,
+        submitted_at: '2026-12-01T15:00:00Z',
+        symbol: 'AAPL',
+        time_in_force: TimeInForce.DAY,
+        type: AlpacaOrderType.MARKET,
+        updated_at: '2026-12-01T15:00:01Z',
+      } satisfies Order;
+      const aapl = new TradingPair('AAPL', 'USD');
+      mockMethods.getOrderByClientOrderId.mockResolvedValueOnce(filled).mockResolvedValueOnce(undefined);
+
+      expect(
+        await exchange.findOrderByClientId(aapl, 'momentum:AAPL:buy:2026-12'),
+        'a placement whose answer was lost turns out to have filled'
+      ).toEqual({filledSize: '5', kind: 'closed'});
+      expect(await exchange.findOrderByClientId(aapl, 'never-sent')).toBeUndefined();
     });
 
     it('places a stock LIMIT SELL order with gtc for whole shares', async () => {

@@ -5,6 +5,7 @@ import {
   Broker,
   chargedAs,
   type Candle,
+  type ClientOrderState,
   type FeeRate,
   type Fill,
   type LimitOrderOptions,
@@ -264,7 +265,7 @@ export abstract class BrokerMock extends Broker {
     this.#orderHolds.set(orderId, hold);
     // Taken only once the order exists: an order the venue refused never held the id.
     if (options.clientOrderId !== undefined) {
-      this.#clientOrderIds.add(options.clientOrderId);
+      this.#clientOrderIds.set(options.clientOrderId, orderId);
     }
 
     const base = {
@@ -298,8 +299,21 @@ export abstract class BrokerMock extends Broker {
     return true;
   }
 
-  /** Every client order id an order was ever placed with, which a venue never accepts twice. */
-  readonly #clientOrderIds = new Set<string>();
+  /** The order placed under every client order id, which a venue never accepts twice. */
+  readonly #clientOrderIds = new Map<string, string>();
+
+  override async findOrderByClientId(_pair: TradingPair, clientOrderId: string): Promise<ClientOrderState | undefined> {
+    const orderId = this.#clientOrderIds.get(clientOrderId);
+    if (orderId === undefined) {
+      return undefined;
+    }
+    const open = this.#pendingOrders.find(order => order.id === orderId);
+    if (open) {
+      return {kind: 'open', order: open};
+    }
+    const filled = this.#fills.filter(fill => fill.order_id === orderId);
+    return {filledSize: filled.reduce((sum, fill) => sum.plus(fill.size), new Big(0)).toFixed(), kind: 'closed'};
+  }
 
   /** Stop orders are simulated; stop-limit orders are not, see {@link placeOrder}. */
   override get supportsStopLimitOrders(): boolean {

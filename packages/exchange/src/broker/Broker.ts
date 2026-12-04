@@ -185,6 +185,12 @@ export interface PendingStopLimitOrder extends ExchangePendingOrderBase {
 
 export type PendingOrder = PendingLimitOrder | PendingMarketOrder | PendingStopOrder | PendingStopLimitOrder;
 
+/**
+ * What became of an order placed under a client order id: still working, or finished, with how much
+ * of it filled before it did. A finished order that filled nothing was cancelled, expired or refused.
+ */
+export type ClientOrderState = {kind: 'open'; order: PendingOrder} | {filledSize: string; kind: 'closed'};
+
 export interface Balance {
   /** How much of the position is available */
   available: string;
@@ -486,6 +492,15 @@ export abstract class Broker extends EventEmitter {
     return false;
   }
 
+  /**
+   * The order placed under a client order id, open or finished, or `undefined` when the venue never
+   * received it, which is the one answer that makes placing it again safe. Reconciles a placement
+   * whose answer was lost: a timeout says nothing about whether the order landed.
+   */
+  async findOrderByClientId(_pair: TradingPair, clientOrderId: string): Promise<ClientOrderState | undefined> {
+    throw new Error(`${this.getName()} does not keep client order ids, so "${clientOrderId}" cannot be looked up.`);
+  }
+
   /** The longest client order id the venue accepts. */
   protected get clientOrderIdMaxLength(): number {
     return Number.POSITIVE_INFINITY;
@@ -503,6 +518,10 @@ export abstract class Broker extends EventEmitter {
       throw new Error(
         `${this.getName()} does not keep client order ids, so "${options.clientOrderId}" cannot be sent.`
       );
+    }
+    // An empty id is no id: a venue makes one up, and a retry would place a second order.
+    if (options.clientOrderId === '') {
+      throw new Error(`${this.getName()} cannot place an order under an empty client order id.`);
     }
     if (options.clientOrderId.length > this.clientOrderIdMaxLength) {
       throw new Error(

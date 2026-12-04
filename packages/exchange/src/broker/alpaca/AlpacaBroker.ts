@@ -8,6 +8,7 @@ import {
   type Balance,
   type Candle,
   type CandleImportRequest,
+  type ClientOrderState,
   type FeeRate,
   type Fill,
   type LimitOrderOptions,
@@ -163,6 +164,25 @@ export class AlpacaBroker extends Broker implements CandleFeed {
   /** @see https://docs.alpaca.markets/us/docs/working-with-orders#using-client-order-ids */
   override get supportsClientOrderIds(): boolean {
     return true;
+  }
+
+  /** Statuses after which an order can neither fill nor be cancelled any further. */
+  static readonly #FINISHED = new Set<string>([
+    AlpacaOrderStatus.CANCELED,
+    AlpacaOrderStatus.EXPIRED,
+    AlpacaOrderStatus.FILLED,
+    AlpacaOrderStatus.REJECTED,
+    AlpacaOrderStatus.REPLACED,
+  ]);
+
+  override async findOrderByClientId(pair: TradingPair, clientOrderId: string): Promise<ClientOrderState | undefined> {
+    const order = await this.#alpacaAPI.getOrderByClientOrderId(clientOrderId);
+    if (!order) {
+      return undefined;
+    }
+    return AlpacaBroker.#FINISHED.has(order.status)
+      ? {filledSize: order.filled_qty, kind: 'closed'}
+      : {kind: 'open', order: AlpacaBrokerMapper.toOpenOrder(order, pair)};
   }
 
   /** @see https://docs.alpaca.markets/us/reference/postorder */

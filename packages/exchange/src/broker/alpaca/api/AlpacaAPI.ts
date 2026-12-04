@@ -8,6 +8,7 @@ import {ClockSchema} from './schema/ClockSchema.js';
 import {OrderSchema, type AlpacaAssetClass} from './schema/OrderSchema.js';
 import {PositionSchema} from './schema/PositionSchema.js';
 import {simplifyError} from '../../../util/simplifyError.js';
+import {SimplifiedHttpError} from '../../../util/SimplifiedHttpError.js';
 import {SnapshotsResponseSchema} from './schema/SnapshotSchema.js';
 import {z} from 'zod';
 
@@ -166,6 +167,26 @@ export class AlpacaAPI {
   async getOrders(params: {status: string; symbols?: string}) {
     const response = await this.#tradingClient.get('/v2/orders', {params});
     return z.array(OrderSchema).parse(response.data);
+  }
+
+  /**
+   * The order placed under a client order id, open or finished, or `undefined` when Alpaca has
+   * none: the request that would have created it never arrived.
+   *
+   * @see https://docs.alpaca.markets/us/reference/getorderbyclientorderid
+   */
+  async getOrderByClientOrderId(clientOrderId: string) {
+    try {
+      const response = await this.#tradingClient.get('/v2/orders:by_client_order_id', {
+        params: {client_order_id: clientOrderId},
+      });
+      return OrderSchema.parse(response.data);
+    } catch (error) {
+      if (error instanceof SimplifiedHttpError && error.status === 404) {
+        return undefined;
+      }
+      throw error;
+    }
   }
 
   /** @see https://docs.alpaca.markets/reference/deleteorderbyorderid */

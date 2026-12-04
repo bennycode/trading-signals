@@ -834,6 +834,34 @@ describe('BrokerMock', () => {
       ).rejects.toThrow('is taken');
     });
 
+    it('answers what became of the order placed under an id', async () => {
+      const exchange = createExchange('0', '1000');
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+      await exchange.placeMarketOrder(pair, {
+        clientOrderId: 'a-1',
+        side: OrderSide.BUY,
+        size: '1',
+        sizeInCounter: false,
+      });
+
+      expect((await exchange.findOrderByClientId(pair, 'a-1'))?.kind, 'placed and not yet filled').toBe('open');
+      exchange.processCandle(createCandle({close: '100', open: '100', openTimeInISO: '2025-01-01T00:01:00.000Z'}));
+      expect(await exchange.findOrderByClientId(pair, 'a-1')).toEqual({filledSize: '1', kind: 'closed'});
+      expect(
+        await exchange.findOrderByClientId(pair, 'never-sent'),
+        'no order under an id is the one answer that makes placing it safe'
+      ).toBeUndefined();
+    });
+
+    it('refuses an empty id, which a venue would replace with one of its own', async () => {
+      const exchange = createExchange('0', '1000');
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+
+      await expect(
+        exchange.placeLimitOrder(pair, {clientOrderId: '', price: '90', side: OrderSide.BUY, size: '1'})
+      ).rejects.toThrow('empty client order id');
+    });
+
     it('leaves an id free when the order under it was refused', async () => {
       const exchange = createExchange('0', '10');
       exchange.processCandle(createCandle({close: '100', open: '100'}));
