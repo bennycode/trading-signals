@@ -1,4 +1,4 @@
-import {sqliteTable, integer, text, type AnySQLiteColumn} from 'drizzle-orm/sqlite-core';
+import {sqliteTable, integer, primaryKey, text, type AnySQLiteColumn} from 'drizzle-orm/sqlite-core';
 import {sql} from 'drizzle-orm';
 
 export const accounts = sqliteTable('accounts', {
@@ -73,3 +73,35 @@ export const reports = sqliteTable('reports', {
 
 export type ReportRow = typeof reports.$inferSelect;
 export type NewReportRow = typeof reports.$inferInsert;
+
+/** Which strategy owns which instrument on an account; see `OwnershipStore` in trading-strategies. */
+export const instrumentOwners = sqliteTable(
+  'instrument_owners',
+  {
+    accountId: integer('accountId')
+      .notNull()
+      .references(() => accounts.id, {onDelete: 'cascade'}),
+    instrument: text('instrument').notNull(),
+    strategyId: text('strategyId').notNull(),
+  },
+  table => [primaryKey({columns: [table.accountId, table.instrument]})]
+);
+
+/** The order each strategy has in each slot, written before it is sent; see `OrderJournal`. */
+export const orderJournal = sqliteTable(
+  'order_journal',
+  {
+    accountId: integer('accountId')
+      .notNull()
+      .references(() => accounts.id, {onDelete: 'cascade'}),
+    clientOrderId: text('clientOrderId').notNull(),
+    instrument: text('instrument').notNull(),
+    orderId: text('orderId'),
+    reserved: text('reserved'),
+    slot: text('slot').notNull(),
+    status: text('status', {enum: ['cancelling', 'placed', 'placing']}).notNull(),
+    strategyId: text('strategyId').notNull(),
+    writtenAt: integer('writtenAt').notNull(),
+  },
+  table => [primaryKey({columns: [table.accountId, table.instrument, table.strategyId, table.slot]})]
+);
