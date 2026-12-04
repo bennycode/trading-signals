@@ -55,7 +55,7 @@ function createMockExchange() {
     getRecentCandles: vi.fn().mockResolvedValue([]),
     getTradingRules: vi.fn().mockResolvedValue(AlpacaBroker.DEFAULT_FRACTIONAL_TRADING_RULES),
     listBalances: vi.fn<TradingSessionBroker['listBalances']>().mockResolvedValue(balanceSnapshot('10', '5000')),
-    placeLimitOrder: vi.fn().mockResolvedValue({
+    placeLimitOrder: vi.fn<TradingSessionBroker['placeLimitOrder']>().mockResolvedValue({
       id: 'order-1',
       pair,
       price: '253.00',
@@ -421,6 +421,37 @@ describe('TradingSession', {concurrent: false}, () => {
 
       // One extra cancel call for clearing the pending order
       expect(exchange.cancelOpenOrders.mock.calls.length).toBeGreaterThan(cancelCallsAfterStart);
+    });
+
+    it('sizes a replacement against what the cancelled order released', async () => {
+      const advice: OrderAdvice = {
+        amount: AllAvailableAmount,
+        amountIn: 'base',
+        price: new Big('253'),
+        side: OrderSide.SELL,
+        type: OrderType.LIMIT,
+      };
+      strategy.onCandle.mockResolvedValue(advice);
+
+      await session.start();
+      exchange.emit('candle-topic-1', sampleCandle);
+      await vi.waitFor(() => expect(exchange.placeLimitOrder).toHaveBeenCalledTimes(1));
+
+      // The sell now rests and holds the whole position, which is all the candle's reading shows.
+      exchange.listBalances.mockResolvedValue(balanceSnapshot('0', '5000', '10'));
+      exchange.getOpenOrders.mockResolvedValue([
+        {id: 'order-1', pair, price: '253.00', side: OrderSide.SELL, size: '10', type: OrderType.LIMIT},
+      ]);
+      exchange.cancelOpenOrders.mockResolvedValue(['order-1']);
+      strategy.onCandle.mockResolvedValue({...advice, price: new Big('260')});
+
+      exchange.emit('candle-topic-1', sampleCandle);
+      await vi.waitFor(() => expect(exchange.placeLimitOrder).toHaveBeenCalledTimes(2));
+
+      expect(
+        exchange.placeLimitOrder.mock.calls[1]?.[1].size,
+        'the position the old order held is free again once it is cancelled, so the new one offers all of it'
+      ).toBe('10');
     });
 
     it('leaves an order that is already working for the same advice alone', async () => {

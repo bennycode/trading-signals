@@ -101,7 +101,7 @@ export class BacktestExecutor {
         await exchange.cancelOpenOrders(tradingPair);
       }
 
-      const outcome = await adviceExecutor.execute(advice);
+      const outcome = await adviceExecutor.execute(advice, await exchange.getAvailableBalances(tradingPair));
 
       if (outcome.status === 'PLACED') {
         this.#orderAdviceMap.set(outcome.order.id, advice);

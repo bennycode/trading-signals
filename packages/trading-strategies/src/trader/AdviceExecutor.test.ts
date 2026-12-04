@@ -25,12 +25,12 @@ const feeRates: FeeRate = {
 };
 
 function createExecutor(options: {baseBalance?: string; counterBalance?: string} = {}) {
+  const balances = {
+    base: new Big(options.baseBalance ?? '10'),
+    counter: new Big(options.counterBalance ?? '5000'),
+  };
   const broker = {
-    getAvailableBalances: vi.fn().mockResolvedValue({
-      base: new Big(options.baseBalance ?? '10'),
-      counter: new Big(options.counterBalance ?? '5000'),
-    }),
-    placeLimitOrder: vi.fn().mockResolvedValue({
+    placeLimitOrder: vi.fn<AdviceExecutorBroker['placeLimitOrder']>().mockResolvedValue({
       id: 'limit-1',
       pair,
       price: '100',
@@ -38,7 +38,7 @@ function createExecutor(options: {baseBalance?: string; counterBalance?: string}
       size: '1',
       type: OrderType.LIMIT,
     }),
-    placeMarketOrder: vi.fn().mockResolvedValue({
+    placeMarketOrder: vi.fn<AdviceExecutorBroker['placeMarketOrder']>().mockResolvedValue({
       id: 'market-1',
       pair,
       side: OrderSide.BUY,
@@ -54,12 +54,12 @@ function createExecutor(options: {baseBalance?: string; counterBalance?: string}
       type: OrderType.STOP,
     }),
   };
-  return {broker, executor: new AdviceExecutor({broker, feeRates, pair, tradingRules})};
+  return {balances, broker, executor: new AdviceExecutor({broker, feeRates, pair, tradingRules})};
 }
 
 describe('AdviceExecutor', () => {
   it('sells the full base holding when a counter-denominated sell requests all available', async () => {
-    const {broker, executor} = createExecutor({baseBalance: '10'});
+    const {balances, broker, executor} = createExecutor({baseBalance: '10'});
     const advice: OrderAdvice = {
       amount: AllAvailableAmount,
       amountIn: 'counter',
@@ -67,7 +67,7 @@ describe('AdviceExecutor', () => {
       type: OrderType.MARKET,
     };
 
-    const outcome = await executor.execute(advice);
+    const outcome = await executor.execute(advice, balances);
 
     expect(outcome.status).toBe('PLACED');
     expect(broker.placeMarketOrder).toHaveBeenCalledWith(pair, {
@@ -78,7 +78,7 @@ describe('AdviceExecutor', () => {
   });
 
   it('clamps a notional market buy to the available counter balance', async () => {
-    const {broker, executor} = createExecutor({counterBalance: '5000'});
+    const {balances, broker, executor} = createExecutor({counterBalance: '5000'});
     const advice: OrderAdvice = {
       amount: '6000',
       amountIn: 'counter',
@@ -86,7 +86,7 @@ describe('AdviceExecutor', () => {
       type: OrderType.MARKET,
     };
 
-    const outcome = await executor.execute(advice);
+    const outcome = await executor.execute(advice, balances);
 
     expect(outcome.status).toBe('PLACED');
     expect(broker.placeMarketOrder).toHaveBeenCalledWith(pair, {
@@ -97,7 +97,7 @@ describe('AdviceExecutor', () => {
   });
 
   it('clamps a limit sell to the available base balance', async () => {
-    const {broker, executor} = createExecutor({baseBalance: '3'});
+    const {balances, broker, executor} = createExecutor({baseBalance: '3'});
     const advice: OrderAdvice = {
       amount: '100',
       amountIn: 'base',
@@ -106,7 +106,7 @@ describe('AdviceExecutor', () => {
       type: OrderType.LIMIT,
     };
 
-    const outcome = await executor.execute(advice);
+    const outcome = await executor.execute(advice, balances);
 
     expect(outcome.status).toBe('PLACED');
     expect(broker.placeLimitOrder).toHaveBeenCalledWith(pair, {
@@ -117,7 +117,7 @@ describe('AdviceExecutor', () => {
   });
 
   it('skips with an OrderSizeBelowMinimumError instead of placing a zero-size order', async () => {
-    const {broker, executor} = createExecutor({baseBalance: '0'});
+    const {balances, broker, executor} = createExecutor({baseBalance: '0'});
     const advice: OrderAdvice = {
       amount: AllAvailableAmount,
       amountIn: 'base',
@@ -125,7 +125,7 @@ describe('AdviceExecutor', () => {
       type: OrderType.MARKET,
     };
 
-    const outcome = await executor.execute(advice);
+    const outcome = await executor.execute(advice, balances);
 
     assertSkipped(outcome);
     expect(outcome.error).toBeInstanceOf(OrderSizeBelowMinimumError);
@@ -134,7 +134,7 @@ describe('AdviceExecutor', () => {
   });
 
   it('reports broker rejections as skips instead of throwing', async () => {
-    const {broker, executor} = createExecutor();
+    const {balances, broker, executor} = createExecutor();
     broker.placeMarketOrder.mockRejectedValue(new Error('Insufficient funds'));
     const advice: OrderAdvice = {
       amount: AllAvailableAmount,
@@ -143,11 +143,27 @@ describe('AdviceExecutor', () => {
       type: OrderType.MARKET,
     };
 
-    const outcome = await executor.execute(advice);
+    const outcome = await executor.execute(advice, balances);
 
     assertSkipped(outcome);
     expect(outcome.error.message).toBe('Insufficient funds');
-    expect(outcome.balances.counter.eq('5000')).toBe(true);
+  });
+
+  it('sizes against the balances it is handed, without asking the broker', async () => {
+    const {broker, executor} = createExecutor();
+    const advice: OrderAdvice = {
+      amount: AllAvailableAmount,
+      amountIn: 'base',
+      side: OrderSide.SELL,
+      type: OrderType.MARKET,
+    };
+
+    await executor.execute(advice, {base: new Big('2'), counter: new Big('0')});
+
+    expect(
+      broker.placeMarketOrder.mock.calls[0]?.[1].size,
+      'whoever runs the executor decides when the account is read, so there is only one reader'
+    ).toBe('2');
   });
 
   describe('stop advice', () => {
@@ -156,18 +172,18 @@ describe('AdviceExecutor', () => {
     }
 
     it('places a stop for the whole holding through the broker', async () => {
-      const {broker, executor} = createExecutor({baseBalance: '10'});
+      const {balances, broker, executor} = createExecutor({baseBalance: '10'});
 
-      const outcome = await executor.execute(stopSell(AllAvailableAmount));
+      const outcome = await executor.execute(stopSell(AllAvailableAmount), balances);
 
       expect(outcome.status).toBe('PLACED');
       expect(broker.placeStopOrder).toHaveBeenCalledWith(pair, {side: OrderSide.SELL, size: '10', stopPrice: '90'});
     });
 
     it('never protects more than is held', async () => {
-      const {broker, executor} = createExecutor({baseBalance: '4'});
+      const {balances, broker, executor} = createExecutor({baseBalance: '4'});
 
-      await executor.execute(stopSell('10'));
+      await executor.execute(stopSell('10'), balances);
 
       expect(
         broker.placeStopOrder.mock.calls[0]?.[1].size,
@@ -176,27 +192,27 @@ describe('AdviceExecutor', () => {
     });
 
     it('places the trigger as the exchange would hold it', async () => {
-      const {broker, executor} = createExecutor({baseBalance: '10'});
+      const {balances, broker, executor} = createExecutor({baseBalance: '10'});
 
-      await executor.execute(stopSell(AllAvailableAmount, '90.129'));
+      await executor.execute(stopSell(AllAvailableAmount, '90.129'), balances);
 
       expect(broker.placeStopOrder.mock.calls[0]?.[1].stopPrice, 'rounded down to the counter increment').toBe('90.12');
     });
 
     it('skips a stop whose trigger rounds to zero rather than placing one that fires at once', async () => {
-      const {broker, executor} = createExecutor({baseBalance: '10'});
+      const {balances, broker, executor} = createExecutor({baseBalance: '10'});
 
-      const outcome = await executor.execute(stopSell(AllAvailableAmount, '0.000001'));
+      const outcome = await executor.execute(stopSell(AllAvailableAmount, '0.000001'), balances);
 
       expect(outcome.status).toBe('SKIPPED');
       expect(broker.placeStopOrder).not.toHaveBeenCalled();
     });
 
     it('reports a broker that cannot place stops as skipped advice', async () => {
-      const {broker, executor} = createExecutor({baseBalance: '10'});
+      const {balances, broker, executor} = createExecutor({baseBalance: '10'});
       broker.placeStopOrder.mockRejectedValue(new Error('STOP orders are not simulated yet.'));
 
-      const outcome = await executor.execute(stopSell(AllAvailableAmount));
+      const outcome = await executor.execute(stopSell(AllAvailableAmount), balances);
 
       expect(outcome.status, 'a position left unprotected has to be heard about').toBe('SKIPPED');
     });

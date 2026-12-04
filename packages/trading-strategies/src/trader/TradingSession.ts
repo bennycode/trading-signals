@@ -257,7 +257,14 @@ export class TradingSession extends EventEmitter<TradingSessionEventMap> {
       this.#ordersOnTheBook = [];
     }
 
-    const outcome = await this.#adviceExecutor!.execute(advice);
+    /*
+     * Read here rather than taken from the candle's snapshot: an order cancelled just above has
+     * released what it was holding, and what an order may spend is not always what the snapshot
+     * lists. IBKR funds a USD buy from EUR cash it converts as it fills, so its spendable cash is
+     * a figure of its own.
+     */
+    const balances = await this.#broker.getAvailableBalances(this.#pair);
+    const outcome = await this.#adviceExecutor!.execute(advice, balances);
 
     if (outcome.status === 'PLACED') {
       this.#pendingOrders.set(outcome.order.id, outcome.order);

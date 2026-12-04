@@ -8,12 +8,10 @@ import {applyPrecision} from './applyPrecision.js';
 
 export type AdviceExecutorBroker = Pick<
   TradingSessionBroker,
-  'getAvailableBalances' | 'placeLimitOrder' | 'placeMarketOrder' | 'placeStopOrder'
+  'placeLimitOrder' | 'placeMarketOrder' | 'placeStopOrder'
 >;
 
-export type AdviceExecution =
-  | {status: 'PLACED'; order: PendingOrder; balances: ExchangeAvailableBalance}
-  | {status: 'SKIPPED'; error: Error; balances: ExchangeAvailableBalance};
+export type AdviceExecution = {status: 'PLACED'; order: PendingOrder} | {status: 'SKIPPED'; error: Error};
 
 interface ResolvedOrderSize {
   size: Big;
@@ -46,17 +44,17 @@ export class AdviceExecutor {
   }
 
   /**
-   * Balances are re-fetched on every call because fills may have changed them since the
-   * advice was produced. Placement failures are returned as a `SKIPPED` outcome instead of
-   * thrown, so callers always learn about dropped advice — a backtest that silently eats a
-   * rejected order reports results a live session would never achieve.
+   * Sizes against the balances it is given rather than reading them, so whoever runs the
+   * executor is the only one asking the broker what the account holds. Those balances have to be
+   * read after any order of ours was cancelled to make room, since a cancel releases what the
+   * order was holding. Placement failures are returned as a `SKIPPED` outcome instead of thrown,
+   * so callers always learn about dropped advice — a backtest that silently eats a rejected order
+   * reports results a live session would never achieve.
    */
-  async execute(advice: OrderAdvice): Promise<AdviceExecution> {
-    const balances = await this.#broker.getAvailableBalances(this.#pair);
-
+  async execute(advice: OrderAdvice, balances: ExchangeAvailableBalance): Promise<AdviceExecution> {
     if (advice.type === OrderType.MARKET) {
       const resolved = this.#resolveMarketOrderSize(advice, balances);
-      return this.#place(advice, resolved, balances, () =>
+      return this.#place(advice, resolved, () =>
         this.#broker.placeMarketOrder(this.#pair, {
           side: advice.side,
           size: resolved.size.toFixed(),
@@ -70,7 +68,6 @@ export class AdviceExecutor {
 
     if (price.lte(0)) {
       return {
-        balances,
         error: new Error(
           `${advice.type} price "${new Big(priceSource).toFixed()}" rounds to zero and cannot be placed`
         ),
@@ -79,7 +76,7 @@ export class AdviceExecutor {
     }
 
     const resolved = this.#resolveBaseOrderSize(advice, balances, price);
-    return this.#place(advice, resolved, balances, () =>
+    return this.#place(advice, resolved, () =>
       advice.type === OrderType.LIMIT
         ? this.#broker.placeLimitOrder(this.#pair, {
             price: price.toFixed(),
@@ -97,19 +94,18 @@ export class AdviceExecutor {
   async #place(
     advice: OrderAdvice,
     resolved: ResolvedOrderSize,
-    balances: ExchangeAvailableBalance,
     placeOrder: () => Promise<PendingOrder>
   ): Promise<AdviceExecution> {
     const belowMinimum = this.#checkMinimumSize(advice, resolved);
 
     if (belowMinimum) {
-      return {balances, error: belowMinimum, status: 'SKIPPED'};
+      return {error: belowMinimum, status: 'SKIPPED'};
     }
 
     try {
-      return {balances, order: await placeOrder(), status: 'PLACED'};
+      return {order: await placeOrder(), status: 'PLACED'};
     } catch (error) {
-      return {balances, error: toError(error), status: 'SKIPPED'};
+      return {error: toError(error), status: 'SKIPPED'};
     }
   }
 
