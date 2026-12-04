@@ -38,17 +38,20 @@ class AlpacaTradingWebSocket {
     timeout: 'INFINITELY',
   } as const;
 
-  async #establishConnection(credentials: AlpacaTradingStreamCredentials): Promise<AlpacaTradingConnection> {
+  async #establishConnection(
+    credentials: AlpacaTradingStreamCredentials,
+    reconnecting?: string
+  ): Promise<AlpacaTradingConnection> {
     const singletonKey = credentials.apiKey;
-    const existingConnectionId = this.#credentialToConnectionId.get(singletonKey);
-    if (existingConnectionId) {
+    const existingConnectionId = reconnecting ?? this.#credentialToConnectionId.get(singletonKey);
+    if (existingConnectionId && !reconnecting) {
       const existing = this.#connections.get(existingConnectionId);
       if (existing) {
         return existing;
       }
     }
 
-    const connectionId = crypto.randomUUID();
+    const connectionId = reconnecting ?? crypto.randomUUID();
 
     return new Promise<AlpacaTradingConnection>((resolve, reject) => {
       const stream = new AlpacaTradingStream(credentials);
@@ -63,6 +66,12 @@ class AlpacaTradingWebSocket {
       });
 
       stream.on('authenticated', () => {
+        if (reconnecting && this.#credentialToConnectionId.get(singletonKey) !== connectionId) {
+          // Disconnected while it was coming back, so nobody is listening any more.
+          stream.close();
+          reject(new Error(`Trading WebSocket "${connectionId}" was disconnected.`));
+          return;
+        }
         console.log(`Trading WebSocket is authenticated with ID "${connectionId}".`);
         const connection = {connectionId, stream};
         this.#connections.set(connectionId, connection);
@@ -82,6 +91,22 @@ class AlpacaTradingWebSocket {
           } else {
             console.warn(`Failed to parse trade update:`, parsed.error);
           }
+        });
+
+        /*
+         * A socket drops on any network blip. Its listeners stay registered under the same ID, so
+         * whoever watches fills keeps hearing them once it is back, without knowing it was gone.
+         * Fills sent while it was down are not replayed.
+         */
+        stream.once('close', () => {
+          if (this.#connections.get(connectionId)?.stream !== stream) {
+            return;
+          }
+          this.#connections.delete(connectionId);
+          console.error(`Trading WebSocket closed for ID "${connectionId}". Reconnecting.`);
+          retry(() => this.#establishConnection(credentials, connectionId), this.#retryConfig).catch((error: unknown) =>
+            console.error(`Trading WebSocket "${connectionId}" stays closed.`, error)
+          );
         });
 
         resolve(connection);
@@ -109,11 +134,14 @@ class AlpacaTradingWebSocket {
 
   disconnect(connectionId: string) {
     const connection = this.#connections.get(connectionId);
-    if (connection) {
-      connection.stream.close();
-      this.#connections.delete(connectionId);
-      this.#listeners.delete(connectionId);
+    this.#connections.delete(connectionId);
+    this.#listeners.delete(connectionId);
+    for (const [key, id] of this.#credentialToConnectionId) {
+      if (id === connectionId) {
+        this.#credentialToConnectionId.delete(key);
+      }
     }
+    connection?.stream.close();
   }
 }
 
