@@ -19,8 +19,10 @@ const ONE_MINUTE_IN_MS = 60_000;
  */
 const DUST_VALUE = new Big(1);
 const ONE_HOUR_IN_MS = 3_600_000;
-/** How far past the latest price a limit order of the rebalance may fill, so a small move does not leave it standing. */
+/** How far above the latest price an entry's limit sits, so a small move does not leave it standing. */
 const LIMIT_SLACK = new Big(0.01);
+/** A minute older than this is no price to set a limit from: the market it came from has moved on or closed. */
+const FRESH_PRICE_IN_MS = 15 * ONE_MINUTE_IN_MS;
 
 export const MomentumPortfolioSchema = z
   .object({
@@ -41,10 +43,12 @@ export const MomentumPortfolioSchema = z
     /** How often the strategy looks at the account. A month missed while down is picked up next time. */
     everyMs: z.number().int().positive().default(ONE_HOUR_IN_MS),
     /**
-     * Trades the rebalance with limit orders, which brokers like Alpaca also fill before the open, after
-     * the close and overnight. A market order waits for the regular session instead. Each limit sits
-     * {@link LIMIT_SLACK} past the latest price; one the market runs away from leaves its name off
-     * weight until next month's rebalance. Floors are stops either way and rest until the open.
+     * Buys names not held yet with limit orders, which brokers like Alpaca also fill before the open,
+     * after the close and overnight, where a market order waits for the regular session. Each limit
+     * sits {@link LIMIT_SLACK} above a price at most {@link FRESH_PRICE_IN_MS} old; without one, the
+     * buy is a market order. A day order the market runs away from expires, and the name is bought on
+     * a later look. Sells and top-ups stay market orders, so a holding's floor is never pulled for an
+     * order that may rest for hours.
      */
     extendedHours: z.boolean().default(false),
     /** Largest number of orders one rebalance may place before it refuses and reports instead. */
@@ -135,7 +139,7 @@ export class MomentumPortfolio implements AccountStrategy {
       return [];
     }
     if (this.#state.tradedWindow === window) {
-      return this.#keepFloors(context, await this.#latestPrices(context, context.owned));
+      return this.#keepFloors(context, await this.#latestPrices(context));
     }
 
     const ranking = this.#rankingConfig();
@@ -161,7 +165,7 @@ export class MomentumPortfolio implements AccountStrategy {
       )
     );
     // A buy still working has taken its cash but not yet given its shares, so weights read now are wrong.
-    const latest = await this.#latestPrices(context, context.owned);
+    const latest = await this.#latestPrices(context);
     if (context.owned.some(pair => this.#busy(context.snapshot, pair))) {
       return this.#holdFloors(context, latest);
     }
@@ -215,19 +219,10 @@ export class MomentumPortfolio implements AccountStrategy {
     const whole = !selling && ready.length === plan.orders.length;
     this.#pending = {planned: whole ? ready.length : -1, rebalancing: true, window};
     const trading = new Set(ready.map(({pair}) => pair.asString('/')));
-    // A name not held yet has no latest price, and the limit is set from one.
-    const limits = this.#config.extendedHours
-      ? new Map([
-          ...prices,
-          ...(await this.#latestPrices(
-            context,
-            ready.map(({pair}) => pair)
-          )),
-        ])
-      : undefined;
+    const limits = await this.#entryLimits(context, ready);
     return [
       ...ready.map(({order, pair}) => ({
-        orders: [{advice: this.#adviceFor(order, limits?.get(order.symbol)), slot: 'rebalance'}],
+        orders: [{advice: this.#adviceFor(order, limits.get(order.symbol)), slot: 'rebalance'}],
         pair,
       })),
       // Holdings this look does not trade keep a floor meanwhile, from this month's plan.
@@ -238,6 +233,28 @@ export class MomentumPortfolio implements AccountStrategy {
         latest
       ),
     ];
+  }
+
+  /** The limit of each entry, a buy of a name not held, that has a fresh price to set it from. */
+  async #entryLimits(
+    context: StrategyContext,
+    ready: readonly {order: RebalanceOrder; pair: TradingPair}[]
+  ): Promise<Map<string, Big>> {
+    if (!this.#config.extendedHours) {
+      return new Map();
+    }
+    const entries = ready
+      .filter(({order, pair}) => order.kind === 'buy' && this.#heldOf(context.snapshot, pair).eq(0))
+      .map(({pair}) => pair);
+    const candles = await context.market.getRecentCandlesForPairs(entries, 1, ONE_MINUTE_IN_MS);
+    return new Map(
+      [...candles].flatMap(([key, series]) => {
+        const last = series.at(-1);
+        return last && context.now - last.openTimeInMillis <= FRESH_PRICE_IN_MS
+          ? [[key.split('/')[0] ?? key, new Big(last.close).times(LIMIT_SLACK.plus(1))] as const]
+          : [];
+      })
+    );
   }
 
   /** Buys scaled down together to the cash there is, so none is cut short by the order of placing. */
@@ -290,8 +307,8 @@ export class MomentumPortfolio implements AccountStrategy {
    * What each holding trades at now, from its latest minute. A daily close is a day old, and a holding
    * that gapped through its floor since would get a stop the broker refuses instead of a sale.
    */
-  async #latestPrices(context: StrategyContext, pairs: readonly TradingPair[]): Promise<Map<string, Big>> {
-    const candles = await context.market.getRecentCandlesForPairs(pairs, 1, ONE_MINUTE_IN_MS);
+  async #latestPrices(context: StrategyContext): Promise<Map<string, Big>> {
+    const candles = await context.market.getRecentCandlesForPairs(context.owned, 1, ONE_MINUTE_IN_MS);
     return new Map(
       [...candles].flatMap(([key, series]) => {
         const close = series.at(-1)?.close;
@@ -362,27 +379,14 @@ export class MomentumPortfolio implements AccountStrategy {
     return (snapshot.openOrders.get(instrument) ?? []).some(order => order.type !== OrderType.STOP);
   }
 
-  /** A market order, or with a `price` a limit {@link LIMIT_SLACK} past it, which also trades outside regular hours. */
-  #adviceFor(order: RebalanceOrder, price?: Big): DesiredOrder['advice'] {
+  #adviceFor(order: RebalanceOrder, limit?: Big): DesiredOrder['advice'] {
     if (order.kind === 'buy') {
-      if (price === undefined) {
-        return {amount: order.spend, amountIn: 'counter', side: OrderSide.BUY, type: OrderType.MARKET};
-      }
-      const limit = price.times(LIMIT_SLACK.plus(1));
-      return {
-        amount: order.spend.div(limit),
-        amountIn: 'base',
-        price: limit,
-        side: OrderSide.BUY,
-        type: OrderType.LIMIT,
-      };
+      return limit === undefined
+        ? {amount: order.spend, amountIn: 'counter', side: OrderSide.BUY, type: OrderType.MARKET}
+        : {amount: order.spend.div(limit), amountIn: 'base', price: limit, side: OrderSide.BUY, type: OrderType.LIMIT};
     }
     const amount = order.reason === 'left the ranking' ? AllAvailableAmount : order.size;
-    if (price === undefined) {
-      return {amount, amountIn: 'base', side: OrderSide.SELL, type: OrderType.MARKET};
-    }
-    const limit = price.times(new Big(1).minus(LIMIT_SLACK));
-    return {amount, amountIn: 'base', price: limit, side: OrderSide.SELL, type: OrderType.LIMIT};
+    return {amount, amountIn: 'base', side: OrderSide.SELL, type: OrderType.MARKET};
   }
 
   /** What the strategy holds: the instruments it owns, at their latest close, dust left out. */

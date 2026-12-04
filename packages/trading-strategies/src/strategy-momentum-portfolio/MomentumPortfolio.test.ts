@@ -88,7 +88,7 @@ function createAccount(growth: Record<string, number>, cash = '30000') {
       }
     }
   };
-  return {at, broker, market, now, runtime, trade, turn, universe};
+  return {at, broker, ledger, market, now, router, runtime, trade, turn, universe};
 }
 
 const growth = {AAA: 0.004, BBB: 0.003, CCC: 0.002, DDD: 0.001, EEE: 0, FFF: -0.001};
@@ -133,8 +133,10 @@ describe('MomentumPortfolio', () => {
     expect(new Big(usd?.available ?? 0).lt(1), 'the whole account is invested').toBe(true);
   });
 
-  it('trades with limits just past the latest price when asked to trade outside regular hours', async () => {
-    const {broker, now, runtime, trade, universe} = createAccount(growth);
+  it('enters new names with limits just above a fresh price when asked to trade outside regular hours', async () => {
+    const {at, broker, ledger, market, router, trade, universe} = createAccount(growth);
+    // The latest minute is the last candle, so a clock standing at its start reads it as fresh.
+    const runtime = new AccountRuntime({ledger, market, now: () => at() - ONE_DAY, router});
     const portfolio = new MomentumPortfolio({
       config: {dryRun: false, extendedHours: true, topN: 3},
       id: 'momentum',
@@ -149,12 +151,61 @@ describe('MomentumPortfolio', () => {
       price: latest.times(1.01).round(2, Big.roundDown).toFixed(),
       type: OrderType.LIMIT,
     });
-    expect(portfolio.state.tradedWindow).toBe(windowKey(now));
-
     trade();
     await runtime.decideOnce(portfolio);
     const held = (await broker.listBalances()).filter(balance => ['AAA', 'BBB', 'CCC'].includes(balance.currency));
     expect(held, 'every limit filled').toHaveLength(3);
+  });
+
+  it('tops up a holding with a market order, so its floor is not pulled for a limit that may rest', async () => {
+    const {at, ledger, market, router, trade, turn, universe} = createAccount(growth);
+    const runtime = new AccountRuntime({ledger, market, now: () => at() - ONE_DAY, router});
+    const portfolio = new MomentumPortfolio({
+      config: {dryRun: false, extendedHours: true, topN: 3},
+      id: 'momentum',
+      universe,
+    });
+    await runtime.decideOnce(portfolio);
+    trade();
+    // AAA falls behind BBB and CCC but stays in the top three, so it is bought back up to its weight.
+    turn({AAA: 0.002, BBB: 0.004, CCC: 0.003, DDD: 0.001, EEE: 0, FFF: -0.001}, 31);
+
+    const placed = [];
+    for (let look = 0; look < 5 && portfolio.state.tradedWindow !== windowKey(at() - ONE_DAY); look++) {
+      placed.push(...(await runtime.decideOnce(portfolio)));
+      trade();
+    }
+    const topUp = placed
+      .filter(({pair}) => pair.base === 'AAA')
+      .flatMap(({outcomes}) => outcomes)
+      .find(outcome => outcome.slot === 'rebalance' && outcome.status === 'placed');
+
+    expect(topUp?.status === 'placed' && topUp.order).toMatchObject({side: OrderSide.BUY, type: OrderType.MARKET});
+  });
+
+  it('enters with market orders unless asked to trade outside regular hours', async () => {
+    const {at, broker, ledger, market, router, universe} = createAccount(growth);
+    const runtime = new AccountRuntime({ledger, market, now: () => at() - ONE_DAY, router});
+    const portfolio = new MomentumPortfolio({config: {dryRun: false, topN: 3}, id: 'momentum', universe});
+
+    await runtime.decideOnce(portfolio);
+    const [order] = await broker.getOpenOrders(new TradingPair('AAA', 'USD'));
+
+    expect(order?.type).toBe(OrderType.MARKET);
+  });
+
+  it('enters with a market order when the latest price is too old to set a limit from', async () => {
+    const {broker, runtime, universe} = createAccount(growth);
+    const portfolio = new MomentumPortfolio({
+      config: {dryRun: false, extendedHours: true, topN: 3},
+      id: 'momentum',
+      universe,
+    });
+
+    await runtime.decideOnce(portfolio);
+    const [order] = await broker.getOpenOrders(new TradingPair('AAA', 'USD'));
+
+    expect(order?.type, 'a day-old minute is no price to set a limit from').toBe(OrderType.MARKET);
   });
 
   it('keeps each floor in place rather than replacing it on every look', async () => {
