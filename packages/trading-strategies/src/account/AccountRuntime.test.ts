@@ -45,7 +45,11 @@ function createAccount() {
   broker.processCandle(candle(msft, '100'));
   const ledger = new AccountLedger({broker, store: new InMemoryOwnershipStore()});
   const router = new OrderRouter({broker, journal: new InMemoryOrderJournal(), ledger});
-  return {broker, ledger, runtime: new AccountRuntime({ledger, market: broker, router})};
+  const market = {
+    getRecentCandles: broker.getRecentCandles.bind(broker),
+    getRecentCandlesForPairs: async () => new Map(),
+  };
+  return {broker, ledger, runtime: new AccountRuntime({ledger, market, router})};
 }
 
 /** A strategy that decides whatever the test tells it to, and remembers what it was shown. */
@@ -115,15 +119,33 @@ describe('AccountRuntime', () => {
     expect(ledger.ownerOf(aapl), 'free for another strategy').toBeUndefined();
   });
 
-  it('reports an instrument another strategy owns without stopping', async () => {
+  it('reports an instrument another strategy owns, and still carries out the rest of the decision', async () => {
     const {runtime} = createAccount();
-    const errors: string[] = [];
-    runtime.on('error', (id, error) => errors.push(`${id}: ${error.name}`));
+    const failures: string[] = [];
+    runtime.on('failure', (id, error) => failures.push(`${id}: ${error.name}`));
     await runtime.decideOnce(strategy('momentum', () => [{orders: [{advice: buy('90'), slot: 'entry'}], pair: aapl}]));
 
-    await runtime.decideOnce(strategy('scalp', () => [{orders: [{advice: buy('91'), slot: 'entry'}], pair: aapl}]));
+    const outcome = await runtime.decideOnce(
+      strategy('scalp', () => [
+        {orders: [{advice: buy('91'), slot: 'entry'}], pair: aapl},
+        {orders: [{advice: buy('80'), slot: 'entry'}], pair: msft},
+      ])
+    );
 
-    expect(errors).toEqual(['scalp: InstrumentOwnedError']);
+    expect(failures).toEqual(['scalp: InstrumentOwnedError']);
+    expect(
+      outcome.map(({pair}) => pair.base),
+      'MSFT does not depend on AAPL'
+    ).toEqual(['MSFT']);
+  });
+
+  it('keeps going when nobody listens for failures', async () => {
+    const {runtime} = createAccount();
+    const failing = strategy('broken', () => {
+      throw new Error('no data');
+    });
+
+    await expect(runtime.decideOnce(failing), 'an unheard failure must not stop the clock').resolves.toEqual([]);
   });
 
   it("asks again on the strategy's clock, until stopped", async () => {

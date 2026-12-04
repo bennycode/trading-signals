@@ -127,6 +127,11 @@ export class AccountLedger {
     this.#followed.set(pair.asString('/'), pair);
   }
 
+  /** Leaves the instrument's orders out of readings, once nothing depends on them any more. */
+  unfollow(pair: TradingPair): void {
+    this.#followed.delete(pair.asString('/'));
+  }
+
   read(): Promise<AccountSnapshot> {
     // Asked for while a reading is already waiting to start: that one began after this ask too.
     if (this.#queued) {
@@ -150,18 +155,29 @@ export class AccountLedger {
     return queued;
   }
 
-  async #readNow(pairs: readonly TradingPair[]): Promise<AccountSnapshot> {
+  /**
+   * A reading of the instruments' orders and the balances. `strict` fails when an instrument's orders
+   * cannot be read, for the one instrument a turn is about; otherwise such an instrument is left out of
+   * the reading, so one that cannot be read never blocks every other reading on the account.
+   */
+  async #readNow(pairs: readonly TradingPair[], strict = false): Promise<AccountSnapshot> {
     /*
      * Orders first, balances after. An order that fills between the two reads is then either still
      * listed or already in the balances, never in neither, which would make a live position look
      * like an instrument with nothing in it.
      */
-    const orders = await Promise.all(pairs.map(pair => this.#broker.getOpenOrders(pair)));
+    const orders = await Promise.allSettled(pairs.map(pair => this.#broker.getOpenOrders(pair)));
     const balances = await this.#broker.listBalances();
-    return {
-      balances,
-      openOrders: new Map(pairs.map((pair, index) => [pair.asString('/'), orders[index] ?? []])),
-    };
+    const openOrders = new Map<string, readonly PendingOrder[]>();
+    for (const [index, pair] of pairs.entries()) {
+      const read = orders[index];
+      if (read?.status === 'fulfilled') {
+        openOrders.set(pair.asString('/'), read.value);
+      } else if (strict) {
+        throw read?.reason;
+      }
+    }
+    return {balances, openOrders};
   }
 
   /**
@@ -182,7 +198,8 @@ export class AccountLedger {
       try {
         return await change({
           claim: during(id => this.#claim(pair, id)),
-          read: () => (open ? this.#readNow([pair]) : Promise.reject(new Error(`The turn on ${instrument} is over.`))),
+          read: () =>
+            open ? this.#readNow([pair], true) : Promise.reject(new Error(`The turn on ${instrument} is over.`)),
           releaseIfIdle: during(id => this.#releaseIfIdle(pair, id)),
         });
       } finally {
@@ -248,7 +265,7 @@ export class AccountLedger {
     if (this.#owners.get(instrument) !== strategyId) {
       return;
     }
-    const {balances, openOrders} = await this.#readNow([pair]);
+    const {balances, openOrders} = await this.#readNow([pair], true);
     const held = balances.find(balance => balance.currency === pair.base);
     const quantity = new Big(held?.available ?? 0).plus(held?.hold ?? 0);
     if (quantity.eq(0) && (openOrders.get(instrument) ?? []).length === 0) {

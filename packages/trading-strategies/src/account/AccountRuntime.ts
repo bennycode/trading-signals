@@ -34,8 +34,11 @@ export type AccountStrategy = {
 };
 
 type RuntimeEvents = {
-  /** A decision failed, or an order was refused in a way no retry will fix. The strategy keeps running. */
-  error: [strategyId: string, error: Error];
+  /**
+   * A decision failed, an instrument could not be routed, or an order was refused in a way no retry
+   * will fix. The strategy keeps running. Not named `error`, which Node throws when nobody listens.
+   */
+  failure: [strategyId: string, error: Error];
 };
 
 /**
@@ -49,7 +52,9 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
   readonly #router: OrderRouter;
   readonly #market: StrategyContext['market'];
   readonly #now: () => number;
-  readonly #timers = new Map<string, ReturnType<typeof setTimeout>>();
+  readonly #running = new Set<string>();
+  /** Each strategy's decisions, one after the other, whether scheduled or asked for directly. */
+  readonly #turns = new Map<string, Promise<unknown>>();
 
   constructor(options: {
     ledger: AccountLedger;
@@ -66,35 +71,43 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
 
   /** Starts asking the strategy for decisions, the first one now. Returns the call that stops it. */
   add(strategy: AccountStrategy): () => void {
-    if (this.#timers.has(strategy.id)) {
+    if (this.#running.has(strategy.id)) {
       throw new Error(`A strategy "${strategy.id}" is already running on this account.`);
     }
+    this.#running.add(strategy.id);
     let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
       await this.decideOnce(strategy);
       if (!stopped) {
-        this.#timers.set(
-          strategy.id,
-          setTimeout(() => void tick(), strategy.everyMs)
-        );
+        timer = setTimeout(() => void tick(), strategy.everyMs);
       }
     };
-    this.#timers.set(
-      strategy.id,
-      setTimeout(() => void tick(), 0)
-    );
+    timer = setTimeout(() => void tick(), 0);
+    // Stops only this run, however often it is called, even once the strategy was added again.
     return () => {
+      if (stopped) {
+        return;
+      }
       stopped = true;
-      clearTimeout(this.#timers.get(strategy.id));
-      this.#timers.delete(strategy.id);
+      clearTimeout(timer);
+      this.#running.delete(strategy.id);
     };
   }
 
   /**
-   * Asks the strategy for one decision and carries it out. Failures are reported as `error` events
-   * rather than thrown, so one bad decision never stops the clock.
+   * Asks the strategy for one decision and carries it out, after any decision of the same strategy
+   * still under way. Failures are reported as `failure` events rather than thrown, so one bad
+   * decision never stops the clock.
    */
-  async decideOnce(strategy: AccountStrategy): Promise<DecisionOutcome> {
+  decideOnce(strategy: AccountStrategy): Promise<DecisionOutcome> {
+    const previous = this.#turns.get(strategy.id) ?? Promise.resolve();
+    const next = previous.then(() => this.#decide(strategy));
+    this.#turns.set(strategy.id, next);
+    return next;
+  }
+
+  async #decide(strategy: AccountStrategy): Promise<DecisionOutcome> {
     try {
       await this.#ledger.start();
       const owned = this.#ledger.ownedBy(strategy.id);
@@ -106,23 +119,40 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
 
       const outcome: {outcomes: RouteOutcome[]; pair: TradingPair}[] = [];
       for (const {orders, pair} of decision) {
-        this.#ledger.follow(pair);
-        const outcomes = await this.#router.route(strategy.id, pair, orders);
-        outcome.push({outcomes, pair});
-        for (const result of outcomes) {
-          if (result.status === 'refused') {
-            this.emit('error', strategy.id, result.reason);
-          }
-        }
-        if (orders.length === 0) {
-          await this.#router.releaseIfIdle(strategy.id, pair);
+        // One instrument that cannot be routed does not keep the rest of the decision from happening.
+        try {
+          outcome.push({outcomes: await this.#route(strategy.id, pair, orders), pair});
+        } catch (error) {
+          this.#fail(strategy.id, error);
         }
       }
       strategy.onOutcome?.(outcome);
       return outcome;
     } catch (error) {
-      this.emit('error', strategy.id, error instanceof Error ? error : new Error(String(error)));
+      this.#fail(strategy.id, error);
       return [];
     }
+  }
+
+  async #route(strategyId: string, pair: TradingPair, orders: readonly DesiredOrder[]): Promise<RouteOutcome[]> {
+    this.#ledger.follow(pair);
+    const outcomes = await this.#router.route(strategyId, pair, orders);
+    for (const result of outcomes) {
+      if (result.status === 'refused') {
+        this.#fail(strategyId, result.reason);
+      }
+    }
+    if (orders.length === 0) {
+      await this.#router.releaseIfIdle(strategyId, pair);
+      // Readings stop asking about an instrument nobody owns any more.
+      if (this.#ledger.ownerOf(pair) === undefined) {
+        this.#ledger.unfollow(pair);
+      }
+    }
+    return outcomes;
+  }
+
+  #fail(strategyId: string, error: unknown): void {
+    this.emit('failure', strategyId, error instanceof Error ? error : new Error(String(error)));
   }
 }
