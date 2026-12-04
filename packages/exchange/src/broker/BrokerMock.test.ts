@@ -465,6 +465,17 @@ describe('BrokerMock', () => {
       ).rejects.toThrow('not simulated');
     });
 
+    it('judges a stop against the last price of its own instrument', async () => {
+      const exchange = createExchange('5', '0');
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+      exchange.processCandle({...createCandle({close: '20', open: '20'}), base: 'SOL'});
+
+      await expect(
+        exchange.placeStopOrder(pair, {side: OrderSide.SELL, size: '2', stopPrice: '95'}),
+        'BTC last traded at 100, so a stop at 95 has not been reached; SOL at 20 is beside the point'
+      ).resolves.toMatchObject({stopPrice: '95'});
+    });
+
     it('matches orders only against candles of their own instrument', async () => {
       const exchange = createExchange('5', '0');
       exchange.processCandle(createCandle({close: '100', open: '100'}));

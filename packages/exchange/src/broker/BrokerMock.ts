@@ -53,6 +53,8 @@ export abstract class BrokerMock extends Broker {
   readonly #orderHolds = new Map<string, {amount: Big; currency: string}>();
   readonly #fills: Fill[] = [];
   #currentCandle: Candle | undefined;
+  /** The newest close of each instrument, by `pair.asString('/')`, which prices its orders. */
+  readonly #lastCloses = new Map<string, Big>();
   #startTime: string | undefined;
   readonly #marketData: Pick<MarketDataSource, 'getCandles'> | undefined;
   #nextOrderId = 1;
@@ -102,6 +104,7 @@ export abstract class BrokerMock extends Broker {
    */
   processCandle(candle: Candle) {
     this.#currentCandle = candle;
+    this.#lastCloses.set(`${candle.base}/${candle.counter}`, new Big(candle.close));
     const newFills: Fill[] = [];
     const remaining: PendingOrder[] = [];
 
@@ -226,7 +229,8 @@ export abstract class BrokerMock extends Broker {
     }
 
     const rules = await this.getTradingRules(pair);
-    const size = this.#validatedSize(options, rules);
+    const lastClose = this.#lastCloses.get(pair.asString('/'));
+    const size = this.#validatedSize(options, rules, lastClose);
     const increment = new Big(rules.counter_increment);
     const limitPrice =
       options.type === OrderType.LIMIT ? roundDownToIncrement(new Big(options.price), increment) : undefined;
@@ -237,7 +241,6 @@ export abstract class BrokerMock extends Broker {
       assert.ok(price === undefined || price.gt(0), `Price "${price?.toFixed()}" rounds to zero or below`);
     }
     // A venue refuses a sell stop the market has already traded through, rather than resting it.
-    const lastClose = this.#currentCandle ? new Big(this.#currentCandle.close) : undefined;
     assert.ok(
       !stopPrice || !lastClose || stopPrice.lt(lastClose),
       `Stop price "${stopPrice?.toFixed()}" is not below the last price "${lastClose?.toFixed()}"`
@@ -247,7 +250,7 @@ export abstract class BrokerMock extends Broker {
     // Validate balance and put amount on hold
     const hold =
       options.side === OrderSide.BUY
-        ? {amount: this.#counterToHold(options, size, limitPrice ?? stopPrice), currency: pair.counter}
+        ? {amount: this.#counterToHold(options, size, limitPrice ?? stopPrice ?? lastClose), currency: pair.counter}
         : {amount: size, currency: pair.base};
     this.#balances.hold(hold.currency, hold.amount);
     this.#orderHolds.set(orderId, hold);
@@ -278,10 +281,9 @@ export abstract class BrokerMock extends Broker {
     return false;
   }
 
-  #validatedSize(options: OrderOptions, rules: TradingRules) {
+  #validatedSize(options: OrderOptions, rules: TradingRules, price: Big | undefined) {
     if (options.type === OrderType.MARKET && options.sizeInCounter) {
       assert.ok(options.side === OrderSide.BUY, 'BrokerMock only supports counter-sized (notional) MARKET BUY orders');
-      const price = this.#currentCandle ? new Big(this.#currentCandle.close) : undefined;
       const estimate = price?.gt(0) ? {feeRate: this.#getFeeRateSync(OrderType.MARKET), price} : undefined;
       return applyNotionalTradingRules(new Big(options.size), rules, estimate);
     }
@@ -291,14 +293,13 @@ export abstract class BrokerMock extends Broker {
   }
 
   /** Counter amount a BUY puts on hold: the estimated cost plus fee, or the notional spend as-is. */
-  #counterToHold(options: OrderOptions, size: Big, limitPrice: Big | undefined) {
+  #counterToHold(options: OrderOptions, size: Big, price: Big | undefined) {
     if (options.type === OrderType.MARKET && options.sizeInCounter) {
       // Notional market order: the size IS the full counter spend, fee included.
       return size;
     }
-    // Market orders hold best-effort, based on the current candle price if available.
-    const price = limitPrice ?? (this.#currentCandle ? new Big(this.#currentCandle.close) : new Big(0));
-    const cost = size.mul(price);
+    // Market orders hold best-effort, at the instrument's last close when one is known.
+    const cost = size.mul(price ?? new Big(0));
     return cost.plus(cost.mul(this.#getFeeRateSync(options.type)));
   }
 
