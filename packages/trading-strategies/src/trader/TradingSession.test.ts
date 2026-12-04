@@ -423,6 +423,29 @@ describe('TradingSession', {concurrent: false}, () => {
       expect(exchange.cancelOpenOrders.mock.calls.length).toBeGreaterThan(cancelCallsAfterStart);
     });
 
+    it('places nothing once it has been stopped while reading the balance', async () => {
+      const {promise: balanceRead, resolve: answerBalance} = Promise.withResolvers<{base: Big; counter: Big}>();
+      exchange.getAvailableBalances.mockReturnValueOnce(balanceRead);
+      strategy.onCandle.mockResolvedValue({
+        amount: '1',
+        amountIn: 'base',
+        side: OrderSide.BUY,
+        type: OrderType.MARKET,
+      });
+
+      await session.start();
+      const handled = exchange.listeners('candle-topic-1').map(listener => listener(sampleCandle));
+      await vi.waitFor(() => expect(exchange.getAvailableBalances).toHaveBeenCalledTimes(1));
+      await session.stop({cancelOpenOrders: true});
+      answerBalance({base: new Big('10'), counter: new Big('5000')});
+      await Promise.all(handled);
+
+      expect(
+        exchange.placeMarketOrder,
+        'a stopped session has cancelled its orders and stopped following fills, so nothing may be placed after it'
+      ).not.toHaveBeenCalled();
+    });
+
     it('sizes a replacement against what the cancelled order released', async () => {
       const advice: OrderAdvice = {
         amount: AllAvailableAmount,

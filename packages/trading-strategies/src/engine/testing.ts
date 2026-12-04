@@ -71,7 +71,10 @@ export function candlesAt(prices: string[], startAt = 0): Candle[] {
  * `history` is what the strategy's own warm-up asks the broker for, which is separate from the
  * candles it is tested on: bars dated before the first of those, as a real exchange would serve.
  */
-function brokerOptions(balances: Balances, history: Candle[]): ConstructorParameters<typeof AlpacaBrokerMock>[0] {
+function brokerOptions(
+  balances: Balances,
+  history: readonly Candle[]
+): ConstructorParameters<typeof AlpacaBrokerMock>[0] {
   return {
     balances: new Map([
       ['BTC', {available: new Big(balances.baseBalance), hold: new Big(0)}],
@@ -143,11 +146,11 @@ export function tradeLog(result: BacktestResult): string[] {
 }
 
 /** What a run of a strategy comes to, whichever path ran it. */
-export interface RunOutcome {
-  finalBaseBalance: Big;
-  finalCounterBalance: Big;
-  trades: readonly {price: Big; side: OrderSide; size: Big}[];
-}
+export type RunOutcome = {
+  readonly finalBaseBalance: Big;
+  readonly finalCounterBalance: Big;
+  readonly trades: readonly {readonly price: Big; readonly side: OrderSide; readonly size: Big}[];
+};
 
 /**
  * A run reduced to what a trader would compare: each trade, and what is held at the end. Numbers
@@ -190,9 +193,9 @@ function isCandleHandler(listener: unknown): listener is (candle: Candle) => Pro
  */
 export async function liveReplay(
   strategy: TradingSessionStrategy,
-  candles: Candle[],
+  candles: readonly Candle[],
   balances: Balances,
-  history: Candle[] = []
+  history: readonly Candle[] = []
 ): Promise<RunOutcome & {ordersPlaced: number}> {
   const broker = new ReplayBroker(brokerOptions(balances, history));
   if (candles[0]) {
