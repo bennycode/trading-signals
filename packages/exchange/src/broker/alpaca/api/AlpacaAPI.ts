@@ -164,7 +164,7 @@ export class AlpacaAPI {
   }
 
   /** @see https://docs.alpaca.markets/reference/getallorders */
-  async getOrders(params: {status: string; symbols?: string}) {
+  async getOrders(params: {limit?: number; status: string; symbols?: string}) {
     const response = await this.#tradingClient.get('/v2/orders', {params});
     return z.array(OrderSchema).parse(response.data);
   }

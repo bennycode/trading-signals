@@ -28,7 +28,7 @@ import {
 import type {CandleFeed, MarketDataSource} from '../MarketDataSource.js';
 import type {TradingPair} from '../TradingPair.js';
 import {createAlpacaSymbol, isAlpacaCryptoSymbol} from './alpacaSymbol.js';
-import {AlpacaOrderSide, AlpacaOrderStatus, type Order} from './api/schema/OrderSchema.js';
+import {AlpacaAssetClass, AlpacaOrderSide, AlpacaOrderStatus, type Order} from './api/schema/OrderSchema.js';
 import {AlpacaAPI} from './api/AlpacaAPI.js';
 import {alpacaTradingWebSocket, type AlpacaTradingConnection} from './AlpacaTradingWebSocket.js';
 import {TradeUpdateEvent, type TradeUpdateMessage} from './api/schema/TradingStreamSchema.js';
@@ -295,17 +295,22 @@ export class AlpacaBroker extends Broker implements CandleFeed {
      * The Alpaca exchange handles available portfolio cash within the "Account API"
      * @see https://alpaca.markets/docs/api-references/trading-api/account/
      */
-    const [account, openOrders] = await Promise.all([
-      this.#alpacaAPI.getAccount(),
-      this.#alpacaAPI.getOrders({status: 'open'}),
-    ]);
+    /*
+     * Orders before cash: a buy that fills between the two reads is then counted in both, which
+     * understates what is free. The other way round it would be in neither and overstate it.
+     * ponytail: one page of up to 500 open orders, paginate if an account ever holds more.
+     */
+    const openOrders = await this.#alpacaAPI.getOrders({limit: 500, status: 'open'});
+    const account = await this.#alpacaAPI.getAccount();
     const cash = new Big(account.cash);
     const committed = AlpacaBroker.#cashCommitted(openOrders);
+    // A margin debit leaves cash below zero, which nothing can be held from.
+    const held = committed.gt(cash) ? (cash.gt(0) ? cash : new Big(0)) : committed;
 
     balances.push({
-      available: (committed.gt(cash) ? new Big(0) : cash.minus(committed)).toFixed(),
+      available: cash.minus(held).gt(0) ? cash.minus(held).toFixed() : '0',
       currency: account.currency,
-      hold: (committed.gt(cash) ? cash : committed).toFixed(),
+      hold: held.toFixed(),
       position: OrderPosition.LONG,
     });
 
@@ -323,14 +328,19 @@ export class AlpacaBroker extends Broker implements CandleFeed {
     return orders
       .filter(order => order.side === AlpacaOrderSide.BUY)
       .reduce((sum, order) => {
+        const unfilled = new Big(order.qty ?? 0).minus(order.filled_qty);
+        // What has filled already left the cash; only the rest is still spoken for.
+        const spent = new Big(order.filled_qty).mul(order.filled_avg_price ?? 0);
         if (order.notional !== null) {
-          return sum.plus(order.notional);
+          return sum.plus(new Big(order.notional).minus(spent));
         }
         const price = order.limit_price ?? order.stop_price;
-        if (price === null || order.qty === null) {
+        if (price === null) {
           return sum;
         }
-        return sum.plus(new Big(order.qty).minus(order.filled_qty).mul(price));
+        // An option is quoted per share and sized in contracts of 100 shares.
+        const multiplier = order.asset_class === AlpacaAssetClass.US_OPTION ? 100 : 1;
+        return sum.plus(unfilled.mul(price).mul(multiplier));
       }, new Big(0));
   }
 

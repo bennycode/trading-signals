@@ -127,11 +127,20 @@ describe('AlpacaBroker', {concurrent: false}, () => {
     it('holds the cash that open buy orders have spoken for', async () => {
       mockMethods.getPositions.mockResolvedValue([]);
       mockMethods.getAccount.mockResolvedValue({cash: '1000', currency: 'USD', last_equity: '1000'});
-      const resting = {filled_qty: '0', limit_price: null, notional: null, qty: null, stop_price: null};
+      const resting = {
+        asset_class: AlpacaAssetClass.US_EQUITY,
+        filled_avg_price: null,
+        filled_qty: '0',
+        limit_price: null,
+        notional: null,
+        qty: null,
+        stop_price: null,
+      };
       mockMethods.getOrders.mockResolvedValue([
         {...resting, limit_price: '1', qty: '100', side: AlpacaOrderSide.BUY},
-        {...resting, filled_qty: '1', limit_price: '50', qty: '3', side: AlpacaOrderSide.BUY},
-        {...resting, notional: '200', side: AlpacaOrderSide.BUY},
+        {...resting, filled_avg_price: '50', filled_qty: '1', limit_price: '50', qty: '3', side: AlpacaOrderSide.BUY},
+        {...resting, filled_avg_price: '40', filled_qty: '2', notional: '200', side: AlpacaOrderSide.BUY},
+        {...resting, asset_class: AlpacaAssetClass.US_OPTION, limit_price: '0.5', qty: '2', side: AlpacaOrderSide.BUY},
         {...resting, limit_price: '500', qty: '5', side: AlpacaOrderSide.SELL},
         {...resting, qty: '7', side: AlpacaOrderSide.BUY},
       ]);
@@ -140,8 +149,28 @@ describe('AlpacaBroker', {concurrent: false}, () => {
 
       expect(
         cash,
-        '100 at 1, the 2 unfilled at 50 and 200 of cash; a sell raises cash, and a market buy names no price'
-      ).toEqual({available: '600', currency: 'USD', hold: '400', position: OrderPosition.LONG});
+        '100 at 1, the 2 unfilled at 50, the 120 of cash not yet spent and 2 option contracts of 100 at 0.5; a sell raises cash, and a market buy names no price'
+      ).toEqual({available: '580', currency: 'USD', hold: '420', position: OrderPosition.LONG});
+    });
+
+    it('holds nothing out of a margin debit', async () => {
+      mockMethods.getPositions.mockResolvedValue([]);
+      mockMethods.getAccount.mockResolvedValue({cash: '-500', currency: 'USD', last_equity: '1000'});
+      mockMethods.getOrders.mockResolvedValue([
+        {
+          filled_avg_price: null,
+          filled_qty: '0',
+          limit_price: '1',
+          notional: null,
+          qty: '100',
+          side: AlpacaOrderSide.BUY,
+          stop_price: null,
+        },
+      ]);
+
+      const [cash] = await exchange.listBalances();
+
+      expect(cash).toEqual({available: '0', currency: 'USD', hold: '0', position: OrderPosition.LONG});
     });
 
     it('returns positions and account cash', async () => {
