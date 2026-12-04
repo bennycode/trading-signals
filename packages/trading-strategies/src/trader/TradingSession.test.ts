@@ -70,6 +70,14 @@ function createMockExchange() {
       size: '5000',
       type: OrderType.MARKET,
     } satisfies PendingMarketOrder),
+    placeStopOrder: vi.fn<TradingSessionBroker['placeStopOrder']>().mockResolvedValue({
+      id: 'order-3',
+      pair,
+      side: OrderSide.SELL,
+      size: '10',
+      stopPrice: '240.00',
+      type: OrderType.STOP,
+    }),
     unwatchCandles: vi.fn(),
     unwatchOrders: vi.fn(),
     watchCandles: vi.fn().mockResolvedValue('candle-topic-1'),
@@ -453,6 +461,36 @@ describe('TradingSession', {concurrent: false}, () => {
         cancelCallsAfterFirstOrder
       );
       expect(onMessage, 'the reason is reported once, for the order that was actually placed').toHaveBeenCalledTimes(1);
+    });
+
+    it('places a floor once, however many candles advise it', async () => {
+      strategy.onCandle.mockResolvedValue({
+        amount: AllAvailableAmount,
+        amountIn: 'base',
+        side: OrderSide.SELL,
+        stopPrice: '240',
+        type: OrderType.STOP,
+      });
+
+      await session.start();
+
+      exchange.emit('candle-topic-1', sampleCandle);
+      await vi.waitFor(() => expect(exchange.placeStopOrder).toHaveBeenCalledTimes(1));
+
+      // The stop now holds the whole position, which is how the broker reports a resting sell.
+      exchange.listBalances.mockResolvedValue(balanceSnapshot('0', '5000', '10'));
+      exchange.getOpenOrders.mockResolvedValue([
+        {id: 'order-3', pair, side: OrderSide.SELL, size: '10', stopPrice: '240.00', type: OrderType.STOP},
+      ]);
+
+      exchange.emit('candle-topic-1', sampleCandle);
+      exchange.emit('candle-topic-1', sampleCandle);
+      await vi.waitFor(() => expect(strategy.onCandle).toHaveBeenCalledTimes(3));
+
+      expect(
+        exchange.placeStopOrder,
+        'a floor cancelled and re-sent every candle is briefly no floor at all'
+      ).toHaveBeenCalledTimes(1);
     });
   });
 

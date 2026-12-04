@@ -6,18 +6,22 @@ import {applyPrecision} from './applyPrecision.js';
 import {AllAvailableAmount} from './TradingSessionTypes.js';
 import type {OrderAdvice} from './TradingSessionTypes.js';
 
-function limitOf(advice: OrderAdvice, rules: TradingRules): Big | null {
-  // Compared as the exchange would hold it: a price is placed rounded to its increment.
-  return 'price' in advice ? applyPrecision(new Big(advice.price), rules.counter_increment) : null;
+/** The price an order rests at: a limit's price, or the trigger of a stop. */
+function priceOf(order: OrderAdvice | PendingOrder): BigSource | undefined {
+  if ('stopPrice' in order) {
+    return order.stopPrice;
+  }
+  return 'price' in order ? order.price : undefined;
 }
 
 function samePrice(advice: OrderAdvice, order: PendingOrder, rules: TradingRules): boolean {
-  const wanted = limitOf(advice, rules);
-  const offered = 'price' in order && order.price !== undefined ? new Big(order.price) : null;
-  if (!wanted || !offered) {
+  const wanted = priceOf(advice);
+  const offered = priceOf(order);
+  if (wanted === undefined || offered === undefined) {
     return wanted === offered;
   }
-  return wanted.eq(offered);
+  // Compared as the exchange would hold it: a price is placed rounded to its increment.
+  return applyPrecision(new Big(wanted), rules.counter_increment).eq(new Big(offered));
 }
 
 /**

@@ -4,7 +4,7 @@ import {AlpacaBroker, OrderSide, OrderType, TradingPair} from '@typedtrader/exch
 import type {PendingOrder} from '@typedtrader/exchange';
 import {sameOrder} from './sameOrder.js';
 import {AllAvailableAmount} from './TradingSessionTypes.js';
-import type {OrderAdvice} from './TradingSessionTypes.js';
+import type {LimitOrderAdvice, OrderAdvice, StopOrderAdvice} from './TradingSessionTypes.js';
 
 const pair = new TradingPair('BTC', 'USDT');
 
@@ -20,7 +20,7 @@ function restingSell(size: string, price = '253.00'): PendingOrder {
   return {id: 'order-1', pair, price, side: OrderSide.SELL, size, type: OrderType.LIMIT};
 }
 
-function limitSell(amount: OrderAdvice['amount'], price = '253'): OrderAdvice {
+function limitSell(amount: LimitOrderAdvice['amount'], price = '253'): LimitOrderAdvice {
   return {amount, amountIn: 'base', price: new Big(price), side: OrderSide.SELL, type: OrderType.LIMIT};
 }
 
@@ -126,6 +126,32 @@ describe('sameOrder', () => {
 
     it('is a different order at a different price', () => {
       expect(sameOrder({...buyAll, price: new Big('90')}, restingBuy, context('0'))).toBe(false);
+    });
+  });
+  describe('stops', () => {
+    function restingStop(size: string, stopPrice = '240.00'): PendingOrder {
+      return {id: 'stop-1', pair, side: OrderSide.SELL, size, stopPrice, type: OrderType.STOP};
+    }
+
+    function stopSell(stopPrice: string): StopOrderAdvice {
+      return {amount: AllAvailableAmount, amountIn: 'base', side: OrderSide.SELL, stopPrice, type: OrderType.STOP};
+    }
+
+    it('recognises the stop already protecting the holding', () => {
+      expect(
+        sameOrder(stopSell('240'), restingStop('1'), context('1')),
+        'a floor re-advised every candle must not be cancelled and re-sent every candle'
+      ).toBe(true);
+    });
+
+    it('is a different stop at a different trigger', () => {
+      expect(sameOrder(stopSell('250'), restingStop('1'), context('1')), 'a raised floor replaces the old one').toBe(
+        false
+      );
+    });
+
+    it('is a different order from a limit sell at the same price', () => {
+      expect(sameOrder(stopSell('253'), restingSell('1'), context('1'))).toBe(false);
     });
   });
 });
