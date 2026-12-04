@@ -268,6 +268,26 @@ describe('OrderRouter', () => {
     ).toEqual(['waiting']);
   });
 
+  it('forgets a removed strategy, except a placement whose answer never came', async () => {
+    const {journal, ledger, router} = createAccount();
+    await router.route('scalp', aapl, [{advice: limitBuy('90'), slot: 'entry'}]);
+    await ledger.claim(msft, 'scalp');
+    await journal.write({
+      clientOrderId: 'lost',
+      instrument: 'MSFT/USD',
+      slot: 'entry',
+      status: 'placing',
+      strategyId: 'scalp',
+      writtenAt: 0,
+    });
+
+    await router.forget('scalp');
+
+    expect(ledger.ownerOf(aapl), 'an instrument with nothing unresolved is let go').toBeUndefined();
+    expect(ledger.ownerOf(msft), 'an order that may still land keeps its instrument owned').toBe('scalp');
+    expect((await journal.all()).map(entry => entry.clientOrderId)).toEqual(['lost']);
+  });
+
   it('does not take over an instrument with orders no strategy placed', async () => {
     const {broker, ledger, router} = createAccount();
     await broker.placeLimitOrder(aapl, {price: '95', side: OrderSide.BUY, size: '1'});

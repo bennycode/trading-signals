@@ -50,6 +50,8 @@ export class StrategyMonitor {
   readonly #dispatcher: PlatformDispatcher;
   readonly #sessions: Map<number, ActiveSession> = new Map();
   readonly #accounts: Map<number, AccountServices> = new Map();
+  /** Pair strategies still starting, which already count as running on their account. */
+  readonly #starting: Map<number, Pick<ActiveSession, 'accountId' | 'kind' | 'strategyId'>> = new Map();
 
   constructor(dispatcher: PlatformDispatcher) {
     this.#dispatcher = dispatcher;
@@ -103,7 +105,7 @@ export class StrategyMonitor {
      * stops, a floor an account strategy owns included. Until pair strategies route through the same
      * ledger, the two kinds do not share an account.
      */
-    const other = [...this.#sessions.values()].find(
+    const other = [...this.#sessions.values(), ...this.#starting.values()].find(
       session => session.accountId === account.id && session.kind !== kind
     );
     if (other) {
@@ -123,6 +125,16 @@ export class StrategyMonitor {
       return;
     }
 
+    // Reserved before the first wait, so an account strategy starting meanwhile sees it.
+    this.#starting.set(row.id, {accountId: account.id, kind, strategyId: row.id});
+    try {
+      await this.#subscribePair(row, account);
+    } finally {
+      this.#starting.delete(row.id);
+    }
+  }
+
+  async #subscribePair(row: StrategyAttributes, account: AccountAttributes): Promise<void> {
     const config: unknown = JSON.parse(row.config);
 
     const strategy = createStrategy(row.strategyName, config);
@@ -172,7 +184,7 @@ export class StrategyMonitor {
 
     this.#sessions.set(row.id, {
       accountId: account.id,
-      kind,
+      kind: 'pair',
       persist: () => this.#persistStrategy(row.id, strategy),
       stop,
       strategyId: row.id,

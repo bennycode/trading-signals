@@ -118,8 +118,14 @@ export class OrderRouter {
    * working stay with the broker and are nobody's from then on, like orders placed by hand.
    */
   async forget(strategyId: string): Promise<void> {
+    const unresolved = new Set<string>();
     for (const entry of await this.#journal.all()) {
       if (entry.strategyId !== strategyId) {
+        continue;
+      }
+      // A placement whose answer never came may still land: its entry, cash and instrument stay put.
+      if (entry.status === 'placing') {
+        unresolved.add(entry.instrument);
         continue;
       }
       await this.#ledger.withInstrument(TradingPair.fromString(entry.instrument, '/'), async () => {
@@ -127,7 +133,7 @@ export class OrderRouter {
         await this.#journal.remove(entry);
       });
     }
-    await this.#ledger.disown(strategyId);
+    await this.#ledger.disown(strategyId, unresolved);
   }
 
   releaseIfIdle(strategyId: string, pair: TradingPair): Promise<void> {
