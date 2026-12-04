@@ -255,6 +255,22 @@ describe('MomentumPortfolio', () => {
       unread.map(({pair}) => pair.base),
       'an entry whose orders could not be read may still have its limit working'
     ).not.toContain('AAA');
+    const [swapped] = await broker.getOpenOrders(new TradingPair('BBB', 'USD'));
+    const limit = swapped && {...swapped, price: '1', type: OrderType.LIMIT};
+    const crowded = await portfolio.decide({
+      market,
+      now: clock.now,
+      owned: [],
+      snapshot: {
+        balances: [{available: '30000', currency: 'USD', hold: '0', position: OrderPosition.LONG}],
+        openOrders: new Map(limit ? [['BBB/USD', [limit, {...limit, id: 'placed-by-hand'}]]] : []),
+        unread: new Set<string>(),
+      },
+    });
+    expect(
+      crowded.map(({pair}) => pair.base),
+      'a second limit beside the entry is not the router to replace, and could fill alongside'
+    ).not.toContain('BBB');
   });
 
   it('places an entry again whose limit expired unfilled, and nothing else', async () => {

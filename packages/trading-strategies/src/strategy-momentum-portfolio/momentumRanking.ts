@@ -247,6 +247,8 @@ export function entriesToRetry(
     .filter(
       ({pair}) =>
         !snapshot.unread.has(pair.asString('/')) &&
+        // One limit is the entry's own; a second is not the router's to replace, and could fill too.
+        working(pair).length <= 1 &&
         working(pair).every(order => swapping && order.type === OrderType.LIMIT)
     )
     .sort((a, b) => working(b.pair).length - working(a.pair).length);
