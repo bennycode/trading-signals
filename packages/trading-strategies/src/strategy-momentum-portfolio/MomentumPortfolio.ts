@@ -9,7 +9,8 @@ import {AllAvailableAmount} from '../trader/TradingSessionTypes.js';
 import {SP500_TICKERS} from '../util/sp500Tickers.js';
 import {
   ATR_WARM_UP_DAYS,
-  cashHeldByLimits,
+  besidesFloor,
+  entriesToRetry,
   entryLimit,
   inRegularSession,
   planRebalance,
@@ -306,15 +307,7 @@ export class MomentumPortfolio implements AccountStrategy {
     if (unfilled.length < entries.length) {
       this.#save({...this.#state, entries: Object.fromEntries(unfilled)});
     }
-    const swapping = inRegularSession(context.now);
-    const retried = unfilled
-      .map(([symbol, spend]) => ({
-        order: {kind: 'buy', reason: 'entered the ranking', spend: new Big(spend), symbol} as const,
-        pair: new TradingPair(symbol, 'USD'),
-      }))
-      // Swapping needs the orders it replaces read: unread, the router could not tell what is working.
-      .filter(({pair}) => (swapping ? !snapshot.unread.has(pair.asString('/')) : !this.#busy(snapshot, pair)));
-    const freed = cashHeldByLimits(retried.flatMap(({pair}) => snapshot.openOrders.get(pair.asString('/')) ?? []));
+    const {freed, retried} = entriesToRetry(unfilled, snapshot, inRegularSession(context.now));
     const ready = withinCash(retried, this.#freeCash(snapshot).plus(freed));
     const limits = await this.#entryLimits(context, ready);
     return ready.map(({order, pair}) => ({
@@ -406,7 +399,7 @@ export class MomentumPortfolio implements AccountStrategy {
     if (snapshot.unread.has(instrument)) {
       return true;
     }
-    return (snapshot.openOrders.get(instrument) ?? []).some(order => order.type !== OrderType.STOP);
+    return besidesFloor(snapshot.openOrders.get(instrument)).length > 0;
   }
 
   #adviceFor(order: RebalanceOrder, limit?: Big): DesiredOrder['advice'] {

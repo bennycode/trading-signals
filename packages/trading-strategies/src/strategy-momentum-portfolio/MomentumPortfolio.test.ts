@@ -194,6 +194,26 @@ describe('MomentumPortfolio', () => {
     expect(portfolio.state.entries, 'a market buy is not waited for').toEqual({});
   });
 
+  it('routes the swaps of resting limits before an expired entry, so their cash is free when it buys', async () => {
+    const {at, broker, ledger, market, router, universe} = createAccount(growth);
+    const clock = {now: at() - ONE_DAY};
+    const runtime = new AccountRuntime({ledger, market, now: () => clock.now, router});
+    const portfolio = new MomentumPortfolio({
+      config: {dryRun: false, extendedHours: true, topN: 3},
+      id: 'momentum',
+      universe,
+    });
+    const aaa = new TradingPair('AAA', 'USD');
+    await runtime.decideOnce(portfolio);
+    const [expired] = await broker.getOpenOrders(aaa);
+    await broker.cancelOrderById(aaa, expired?.id ?? '');
+
+    clock.now += 15 * ONE_HOUR;
+    const outcome = await runtime.decideOnce(portfolio);
+
+    expect(outcome.map(({pair}) => pair.base)).toEqual(['BBB', 'CCC', 'AAA']);
+  });
+
   it('swaps an entry limit still resting at the open for a market buy of the same cash', async () => {
     const {at, broker, ledger, market, router, universe} = createAccount(growth);
     const clock = {now: at() - ONE_DAY};
@@ -216,6 +236,11 @@ describe('MomentumPortfolio', () => {
       'the limit is gone, a market buy in its place'
     ).toEqual([OrderType.MARKET]);
     expect(new Big(working[0]?.size ?? 0).eq(planned ?? -1), 'spending what the limit held back').toBe(true);
+    await runtime.decideOnce(portfolio);
+    expect(
+      (await broker.getOpenOrders(aaa)).map(order => order.id),
+      'the market buy still working is left alone'
+    ).toEqual([working[0]?.id]);
     const unread = await portfolio.decide({
       market,
       now: clock.now,

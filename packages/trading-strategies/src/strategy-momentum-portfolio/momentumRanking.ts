@@ -1,6 +1,7 @@
 import Big from 'big.js';
 import {ATR} from 'trading-signals';
-import {OrderType} from '@typedtrader/exchange';
+import {OrderType, TradingPair} from '@typedtrader/exchange';
+import type {AccountSnapshot} from '../account/AccountLedger.js';
 import type {Candle, PendingOrder} from '@typedtrader/exchange';
 
 /**
@@ -218,12 +219,44 @@ export function withinCash<T extends {readonly order: RebalanceOrder}>(ready: re
   );
 }
 
-/** The cash an instrument's resting limits hold back from what the account reports free. */
-export function cashHeldByLimits(orders: readonly PendingOrder[]): Big {
-  return orders.reduce(
-    (sum, order) => (order.type === OrderType.LIMIT ? sum.plus(new Big(order.size).times(order.price)) : sum),
-    new Big(0)
-  );
+/** An instrument's working orders other than its floor, the stop that protects a holding. */
+export function besidesFloor(orders: readonly PendingOrder[] = []): PendingOrder[] {
+  return orders.filter(order => order.type !== OrderType.STOP);
+}
+
+/**
+ * The unfilled entries to buy again, each with the cash it was planned with, and the cash their
+ * resting limits hold back from what the account reports free.
+ *
+ * An entry is bought again once nothing works on it any more, or, while `swapping` in the regular
+ * session, when only its limit does, which the router then replaces with a market buy. Never the
+ * market buy that replaced it, and never before its orders were read. Swaps go first: each frees its
+ * own limit's cash before it buys, so a buy routed after them finds that cash free.
+ */
+export function entriesToRetry(
+  unfilled: readonly (readonly [symbol: string, spend: string])[],
+  snapshot: AccountSnapshot,
+  swapping: boolean
+): {freed: Big; retried: {order: RebalanceOrder; pair: TradingPair}[]} {
+  const working = (pair: TradingPair) => besidesFloor(snapshot.openOrders.get(pair.asString('/')));
+  const retried = unfilled
+    .map(([symbol, spend]) => ({
+      order: {kind: 'buy', reason: 'entered the ranking', spend: new Big(spend), symbol} as const,
+      pair: new TradingPair(symbol, 'USD'),
+    }))
+    .filter(
+      ({pair}) =>
+        !snapshot.unread.has(pair.asString('/')) &&
+        working(pair).every(order => swapping && order.type === OrderType.LIMIT)
+    )
+    .sort((a, b) => working(b.pair).length - working(a.pair).length);
+  const freed = retried
+    .flatMap(({pair}) => working(pair))
+    .reduce(
+      (sum, order) => (order.type === OrderType.LIMIT ? sum.plus(new Big(order.size).times(order.price)) : sum),
+      new Big(0)
+    );
+  return {freed, retried};
 }
 
 const NEW_YORK_CLOCK = new Intl.DateTimeFormat('en-US', {
