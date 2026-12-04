@@ -391,6 +391,11 @@ describe('AlpacaBroker', {concurrent: false}, () => {
         'a placement whose answer was lost turns out to have filled'
       ).toEqual({filledSize: '5', kind: 'closed'});
       expect(await exchange.findOrderByClientId(aapl, 'never-sent')).toBeUndefined();
+      mockMethods.getOrderByClientOrderId.mockResolvedValueOnce({...filled, status: AlpacaOrderStatus.CALCULATED});
+      expect(
+        (await exchange.findOrderByClientId(aapl, 'momentum:AAPL:buy:2026-12'))?.kind,
+        'filled in full and only settling, so nothing more will fill'
+      ).toBe('closed');
       await expect(
         exchange.findOrderByClientId(new TradingPair('MSFT', 'USD'), 'momentum:AAPL:buy:2026-12'),
         'Alpaca looks ids up account-wide, so an AAPL fill must not be reported as MSFT'
