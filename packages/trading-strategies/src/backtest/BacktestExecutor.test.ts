@@ -256,6 +256,35 @@ describe('BacktestExecutor', () => {
       expect(result.finalBaseBalance.gt(new Big(0))).toBe(true);
     });
 
+    it('fills orders when the feed names the instrument differently from the broker', async () => {
+      class BuyOnce extends Strategy {
+        static override NAME = 'BuyOnce';
+        #bought = false;
+
+        protected override async processCandle(): Promise<OrderAdvice | void> {
+          if (this.#bought) {
+            return undefined;
+          }
+          this.#bought = true;
+          return {amount: '1', amountIn: 'base', side: OrderSide.BUY, type: OrderType.MARKET};
+        }
+      }
+      // Labelled the way the feed labels them, not the way the broker trades them.
+      const candles = [
+        {...createCandle({close: '50', open: '50', openTimeInISO: '2025-01-01T00:00:00.000Z'}), base: 'AAPL'},
+        {...createCandle({close: '50', open: '50', openTimeInISO: '2025-01-01T00:01:00.000Z'}), base: 'AAPL'},
+      ];
+
+      const result = await new BacktestExecutor({
+        broker: createMockExchange(),
+        candles,
+        strategy: new BuyOnce(),
+        tradingPair,
+      }).execute();
+
+      expect(result.trades, 'a replay of one pair trades that pair, whatever its feed calls it').toHaveLength(1);
+    });
+
     it('runs a full buy-and-sell cycle and computes profit/loss', async () => {
       const strategy = new BuyBelowSellAbove({
         buyBelow: '100',

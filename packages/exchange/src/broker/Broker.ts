@@ -472,12 +472,17 @@ export abstract class Broker extends EventEmitter {
   }
 
   /**
-   * Whether {@link placeStopOrder} and {@link placeStopLimitOrder} reach the venue on this broker.
-   * It is asked before an entry order rather than after it, because the outcome to avoid is a
-   * filled position whose protective exit then turns out to be unplaceable.
+   * Whether {@link placeStopOrder} can place the protective exit of a long position, which is a sell
+   * stop, on this broker. It is asked before an entry order rather than after it, because the outcome
+   * to avoid is a filled position whose protective exit then turns out to be unplaceable.
    */
   get supportsStopOrders(): boolean {
     return true;
+  }
+
+  /** Whether {@link placeStopLimitOrder} reaches the venue. A venue with stops has both unless it says otherwise. */
+  get supportsStopLimitOrders(): boolean {
+    return this.supportsStopOrders;
   }
 
   /**
@@ -536,6 +541,10 @@ export abstract class Broker extends EventEmitter {
     resting: PendingStopLimitOrder | PendingStopOrder,
     prices: {price: string; stopPrice: string}
   ): Promise<PendingStopLimitOrder> {
+    // Refused before the cancel, so an unsupported move leaves the resting stop exactly as it was.
+    if (!this.supportsStopLimitOrders) {
+      throw new Error(`${this.getName()} cannot place a stop-limit order, so it cannot move a stop to one.`);
+    }
     await this.cancelOrderById(pair, resting.id);
 
     try {

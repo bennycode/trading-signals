@@ -132,7 +132,7 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
          * Asked before the order rather than after it, because the outcome to avoid is a filled
          * position whose protective exit then turns out to be unplaceable.
          */
-        if (!broker.supportsStopOrders) {
+        if (!broker.supportsStopLimitOrders) {
           throw new Error(
             `${BROKERS[key].id} cannot place a protective stop yet. Omit --stop-atr and place the stop yourself.`
           );
@@ -184,7 +184,8 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
         return {json: {fill, order, stop: {...placement, orderId: stop.id, stopPrice: stop.stopPrice}}};
       }
       case 'trail': {
-        if (!broker.supportsStopOrders) {
+        // A move always re-places the stop as a stop-limit.
+        if (!broker.supportsStopLimitOrders) {
           throw new Error(`${BROKERS[key].id} cannot place a protective stop yet, so it cannot move one either.`);
         }
 
