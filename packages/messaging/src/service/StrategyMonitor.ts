@@ -20,8 +20,9 @@ import {logger} from '../logger.js';
 import type {PlatformDispatcher} from './PlatformDispatcher.js';
 
 interface ActiveSession {
-  /** The account whose runtime runs it, for an account strategy. */
-  accountId?: number;
+  accountId: number;
+  /** An account strategy runs on its account's runtime; a pair strategy on its own session. */
+  kind: 'account' | 'pair';
   /** Writes the strategy's state and config to its row. */
   persist: () => void;
   strategyId: number;
@@ -58,10 +59,7 @@ export class StrategyMonitor {
    * Start all persisted strategies. Call once on application startup.
    */
   async start(): Promise<void> {
-    // Account strategies first, so their instruments are known before a pair strategy asks for one.
-    const rows = Strategy.findAllOrderedById().sort(
-      (a, b) => Number(isAccountStrategy(b.strategyName)) - Number(isAccountStrategy(a.strategyName))
-    );
+    const rows = Strategy.findAllOrderedById();
     for (const row of rows) {
       try {
         await this.subscribeToStrategy(row);
@@ -99,20 +97,30 @@ export class StrategyMonitor {
       return;
     }
 
-    if (isAccountStrategy(row.strategyName)) {
-      this.#sessions.set(row.id, {...this.#driveOnAccount(row, account), accountId: account.id, strategyId: row.id});
-      logger.info({strategyId: row.id, strategyName: row.strategyName, trigger: 'account'}, 'Started strategy');
-      return;
+    const kind = isAccountStrategy(row.strategyName) ? 'account' : 'pair';
+    /*
+     * A pair strategy trades past the account's ledger and cancels every order on its pair when it
+     * stops, a floor an account strategy owns included. Until pair strategies route through the same
+     * ledger, the two kinds do not share an account.
+     */
+    const other = [...this.#sessions.values()].find(
+      session => session.accountId === account.id && session.kind !== kind
+    );
+    if (other) {
+      throw new Error(
+        `Strategy "${other.strategyId}" on this account is a ${other.kind} strategy, and the two kinds cannot share an account yet.`
+      );
     }
 
-    // A pair strategy cancels every order on its pair when it stops, a floor an account strategy owns included.
-    const services = this.#accounts.get(account.id);
-    if (services) {
-      await services.ledger.start();
-      const owner = services.ledger.ownerOf(TradingPair.fromString(row.pair, ','));
-      if (owner !== undefined) {
-        throw new Error(`${row.pair} is traded by strategy "${owner}" on this account.`);
-      }
+    if (kind === 'account') {
+      this.#sessions.set(row.id, {
+        ...this.#driveOnAccount(row, account),
+        accountId: account.id,
+        kind,
+        strategyId: row.id,
+      });
+      logger.info({strategyId: row.id, strategyName: row.strategyName, trigger: 'account'}, 'Started strategy');
+      return;
     }
 
     const config: unknown = JSON.parse(row.config);
@@ -162,7 +170,13 @@ export class StrategyMonitor {
       }
     };
 
-    this.#sessions.set(row.id, {persist: () => this.#persistStrategy(row.id, strategy), stop, strategyId: row.id});
+    this.#sessions.set(row.id, {
+      accountId: account.id,
+      kind,
+      persist: () => this.#persistStrategy(row.id, strategy),
+      stop,
+      strategyId: row.id,
+    });
     logger.info(
       {pair: row.pair, strategyId: row.id, strategyName: row.strategyName, trigger: trigger.kind},
       'Started strategy'
@@ -173,7 +187,7 @@ export class StrategyMonitor {
    * A strategy that decides about many instruments at once, run by its account's runtime. Its orders
    * are left in place when it stops: a floor under a holding protects it whoever is running.
    */
-  #driveOnAccount(row: StrategyAttributes, account: AccountAttributes): Omit<ActiveSession, 'strategyId'> {
+  #driveOnAccount(row: StrategyAttributes, account: AccountAttributes): Pick<ActiveSession, 'persist' | 'stop'> {
     const config: unknown = JSON.parse(row.config);
     const state: unknown = row.state === null ? undefined : JSON.parse(row.state);
     const strategy = createAccountStrategy(row.strategyName, {config, id: String(row.id), state});
@@ -184,8 +198,16 @@ export class StrategyMonitor {
     };
     const persist = () => Strategy.updateState(row.id, JSON.stringify(strategy.state));
     strategy.onSave = persist;
-    const stop = this.#servicesFor(account).runtime.add(strategy);
-    return {persist, stop: async () => stop()};
+    const {runtime} = this.#servicesFor(account);
+    const stop = runtime.add(strategy);
+    // Stopped only once its decision under way is done, so nothing it routes outlives it.
+    return {
+      persist,
+      stop: async () => {
+        stop();
+        await runtime.settled(String(row.id));
+      },
+    };
   }
 
   #servicesFor(account: AccountAttributes): AccountServices {
@@ -313,7 +335,7 @@ export class StrategyMonitor {
     if (active) {
       await active.stop({cancelOpenOrders: true});
       this.#sessions.delete(strategyId);
-      if (active.accountId !== undefined) {
+      if (active.kind === 'account') {
         // An unreachable broker must not keep the strategy from being removed; its instruments stay owned then.
         try {
           await this.#accounts.get(active.accountId)?.runtime.remove(String(strategyId));
@@ -328,7 +350,9 @@ export class StrategyMonitor {
 
   /** Lets go of the account's broker once no account strategy runs on it any more. */
   async #closeAccountIfIdle(accountId: number): Promise<void> {
-    const inUse = [...this.#sessions.values()].some(session => session.accountId === accountId);
+    const inUse = [...this.#sessions.values()].some(
+      session => session.accountId === accountId && session.kind === 'account'
+    );
     if (!inUse) {
       await this.#closeAccount(accountId);
     }

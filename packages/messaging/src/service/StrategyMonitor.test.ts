@@ -372,4 +372,25 @@ describe('StrategyMonitor account strategies', () => {
     await expect(monitor.unsubscribeFromStrategy(99)).resolves.toBeUndefined();
     await monitor.stop();
   });
+
+  it('does not let a pair strategy and an account strategy share an account', async () => {
+    mockAccountModel.findByPk.mockReturnValue({
+      apiKey: 'key',
+      apiSecret: 'secret',
+      exchange: 'Alpaca',
+      id: 7,
+      isPaper: true,
+      userId: 'telegram:42',
+    });
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+    await monitor.subscribeToStrategy(createStrategyRow({id: 200}));
+
+    await expect(
+      monitor.subscribeToStrategy(
+        createStrategyRow({config: '{}', id: 201, pair: '*', strategyName: '@typedtrader/strategy-momentum-portfolio'})
+      ),
+      'a pair strategy would cancel the portfolio floor on its pair when it stops'
+    ).rejects.toThrow(/cannot share an account/);
+    await monitor.stop();
+  });
 });
