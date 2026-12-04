@@ -423,6 +423,15 @@ describe('BrokerMock', () => {
       expect((await exchange.getAvailableBalances(pair)).base.toFixed(), 'nothing was held').toBe('5');
     });
 
+    it('refuses a sell stop the market has already traded through', async () => {
+      const exchange = createExchange('5', '0');
+      exchange.processCandle(createCandle({close: '94', open: '96'}));
+
+      await expect(exchange.placeStopOrder(pair, {side: OrderSide.SELL, size: '2', stopPrice: '95'})).rejects.toThrow(
+        'not below the last price'
+      );
+    });
+
     it('refuses a stop buy, whose gapped fill the reserved cash need not cover', async () => {
       const exchange = createExchange('0', '1000');
       exchange.processCandle(createCandle({close: '100', open: '100'}));

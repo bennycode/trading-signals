@@ -236,6 +236,12 @@ export abstract class BrokerMock extends Broker {
     for (const price of [limitPrice, stopPrice]) {
       assert.ok(price === undefined || price.gt(0), `Price "${price?.toFixed()}" rounds to zero or below`);
     }
+    // A venue refuses a sell stop the market has already traded through, rather than resting it.
+    const lastClose = this.#currentCandle ? new Big(this.#currentCandle.close) : undefined;
+    assert.ok(
+      !stopPrice || !lastClose || stopPrice.lt(lastClose),
+      `Stop price "${stopPrice?.toFixed()}" is not below the last price "${lastClose?.toFixed()}"`
+    );
     const orderId = String(this.#nextOrderId++);
 
     // Validate balance and put amount on hold

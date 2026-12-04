@@ -472,9 +472,9 @@ export abstract class Broker extends EventEmitter {
   }
 
   /**
-   * Whether {@link placeStopOrder} reaches the venue on this broker. It is asked before an entry
-   * order rather than after it, because the outcome to avoid is a filled position whose protective
-   * exit then turns out to be unplaceable.
+   * Whether {@link placeStopOrder} can place the protective exit of a long position, which is a sell
+   * stop, on this broker. It is asked before an entry order rather than after it, because the outcome
+   * to avoid is a filled position whose protective exit then turns out to be unplaceable.
    */
   get supportsStopOrders(): boolean {
     return true;
