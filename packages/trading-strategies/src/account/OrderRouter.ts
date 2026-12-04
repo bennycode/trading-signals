@@ -146,6 +146,16 @@ export class OrderRouter {
       if (!stillWanted()) {
         return [];
       }
+      /*
+       * Orders nobody's journal knows of are someone's by hand; a strategy taking the instrument over
+       * would sell what they bought along with its own.
+       */
+      if (this.#ledger.ownerOf(pair) === undefined && desired.length > 0) {
+        const outside = (await turn.read()).openOrders.get(pair.asString('/')) ?? [];
+        if (outside.length > 0) {
+          return slotNames.map(slot => waiting(slot, `${pair.asString('/')} has orders no strategy placed.`));
+        }
+      }
       await turn.claim(strategyId);
       const snapshot = await turn.read();
       const state = await this.#reconciler.reconcile(strategyId, pair, snapshot);

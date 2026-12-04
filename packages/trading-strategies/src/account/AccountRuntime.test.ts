@@ -139,6 +139,22 @@ describe('AccountRuntime', () => {
     ).toEqual(['MSFT']);
   });
 
+  it('refuses a decision that names an instrument twice', async () => {
+    const {broker, runtime} = createAccount();
+    const failures: string[] = [];
+    runtime.on('failure', (_, error) => failures.push(error.message));
+
+    await runtime.decideOnce(
+      strategy('momentum', () => [
+        {orders: [{advice: buy('90'), slot: 'entry'}], pair: aapl},
+        {orders: [{advice: buy('91'), slot: 'other'}], pair: aapl},
+      ])
+    );
+
+    expect(failures[0]).toMatch(/repeats one/);
+    expect(await broker.getOpenOrders(aapl), 'nothing of an ambiguous decision is carried out').toEqual([]);
+  });
+
   it('keeps going when nobody listens for failures', async () => {
     const {runtime} = createAccount();
     const failing = strategy('broken', () => {

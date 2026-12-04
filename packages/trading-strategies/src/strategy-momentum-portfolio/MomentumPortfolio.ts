@@ -121,13 +121,21 @@ export class MomentumPortfolio implements AccountStrategy {
     const window = windowKey(context.now);
     this.#pending = {planned: 0, rebalancing: false, window};
     // A dry run places nothing, floors included, whatever an earlier live run left in the state.
+    if (this.#config.dryRun && this.#state.tradedWindow === window) {
+      return [];
+    }
     if (this.#state.tradedWindow === window) {
-      return this.#config.dryRun ? [] : this.#keepFloors(context);
+      return this.#keepFloors(context, await this.#latestPrices(context, context.owned, 1));
     }
 
     const ranking = this.#rankingConfig();
     const needed = ranking.formationDays + ranking.skipDays + ATR_WARM_UP_DAYS;
-    const pairs = this.#universe.map(symbol => new TradingPair(symbol, 'USD'));
+    const universe = new Set(this.#universe);
+    // Held names are priced even once they left the universe, so they can still be sold.
+    const pairs = [
+      ...this.#universe.map(symbol => new TradingPair(symbol, 'USD')),
+      ...context.owned.filter(pair => !universe.has(pair.base)),
+    ];
     const candles = await context.market.getRecentCandlesForPairs(pairs, needed, ONE_DAY_IN_MS);
     const bySymbol = new Map([...candles].map(([key, series]) => [key.split('/')[0] ?? key, series.map(toBar)]));
     const prices = new Map(
@@ -136,12 +144,17 @@ export class MomentumPortfolio implements AccountStrategy {
         return close === undefined ? [] : [[symbol, new Big(close)] as const];
       })
     );
+    const ranked = new Map([...bySymbol].filter(([symbol]) => universe.has(symbol)));
+    // A buy still working has taken its cash but not yet given its shares, so weights read now are wrong.
+    if (context.owned.some(pair => this.#busy(context.snapshot, pair))) {
+      return this.#keepFloors(context, prices);
+    }
 
     const unpriced = context.owned.filter(pair => this.#heldOf(context.snapshot, pair).gt(0) && !prices.has(pair.base));
     if (unpriced.length > 0) {
       // Planned without it, the holding would count for nothing and could lose its floor; nothing moves instead.
       this.onMessage?.(`Momentum rebalance waits: no price for ${unpriced.map(pair => pair.base).join(', ')}.`);
-      return [];
+      return this.#holdFloors(context, prices);
     }
     const holdings = this.#holdings(context, prices);
     const plan = planRebalance({
@@ -149,17 +162,17 @@ export class MomentumPortfolio implements AccountStrategy {
       equity: this.#equity(context.snapshot, holdings),
       holdings,
       prices,
-      target: rankLatest(bySymbol, ranking),
+      target: rankLatest(ranked, ranking),
     });
     if ('refusal' in plan) {
       this.onMessage?.(`Momentum rebalance refused: ${plan.refusal}`);
-      return [];
+      return this.#holdFloors(context, prices);
     }
     if (plan.orders.length > this.#config.maxOrders) {
       this.onMessage?.(
         `Momentum rebalance refused: ${plan.orders.length} orders exceeds the cap of ${this.#config.maxOrders}.`
       );
-      return [];
+      return this.#holdFloors(context, prices);
     }
 
     const floors = Object.fromEntries([...plan.floors].map(([symbol, floor]) => [symbol, floor.toFixed(2)]));
@@ -192,7 +205,8 @@ export class MomentumPortfolio implements AccountStrategy {
       ...this.#floorsFor(
         context,
         context.owned.filter(pair => !trading.has(pair.asString('/'))),
-        symbol => plan.floors.get(symbol)?.toFixed(2)
+        symbol => plan.floors.get(symbol)?.toFixed(2),
+        prices
       ),
     ];
   }
@@ -234,8 +248,27 @@ export class MomentumPortfolio implements AccountStrategy {
   }
 
   /** Once the month is traded: every holding's floor in place, and nothing kept that is no longer held. */
-  #keepFloors(context: StrategyContext): Decision {
-    return this.#floorsFor(context, context.owned, symbol => this.#state.floors[symbol]);
+  #keepFloors(context: StrategyContext, prices: ReadonlyMap<string, Big>): Decision {
+    return this.#floorsFor(context, context.owned, symbol => this.#state.floors[symbol], prices);
+  }
+
+  /** While a month cannot be traded, last month's floors stay under what is held; a dry run places none. */
+  #holdFloors(context: StrategyContext, prices: ReadonlyMap<string, Big>): Decision {
+    return this.#config.dryRun ? [] : this.#keepFloors(context, prices);
+  }
+
+  async #latestPrices(
+    context: StrategyContext,
+    pairs: readonly TradingPair[],
+    days: number
+  ): Promise<Map<string, Big>> {
+    const candles = await context.market.getRecentCandlesForPairs(pairs, days, ONE_DAY_IN_MS);
+    return new Map(
+      [...candles].flatMap(([key, series]) => {
+        const close = series.at(-1)?.close;
+        return close === undefined ? [] : [[key.split('/')[0] ?? key, new Big(close)] as const];
+      })
+    );
   }
 
   /**
@@ -246,7 +279,8 @@ export class MomentumPortfolio implements AccountStrategy {
   #floorsFor(
     context: StrategyContext,
     pairs: readonly TradingPair[],
-    floorOf: (symbol: string) => string | undefined
+    floorOf: (symbol: string) => string | undefined,
+    prices: ReadonlyMap<string, Big>
   ): Decision {
     return pairs
       .filter(pair => !this.#busy(context.snapshot, pair))
@@ -254,21 +288,26 @@ export class MomentumPortfolio implements AccountStrategy {
         const floor = this.#config.atrMultiple === 0 ? undefined : floorOf(pair.base);
         const held = this.#heldOf(context.snapshot, pair);
         // Valued at its floor, the lowest it is meant to sell for, so dust gets no stop of its own.
-        const orders: DesiredOrder[] =
-          floor !== undefined && held.times(floor).gte(DUST_VALUE)
-            ? [
-                {
-                  advice: {
-                    amount: AllAvailableAmount,
-                    amountIn: 'base',
-                    side: OrderSide.SELL,
-                    stopPrice: floor,
-                    type: OrderType.STOP,
-                  },
-                  slot: 'floor',
+        if (floor === undefined || held.times(floor).lt(DUST_VALUE)) {
+          return {orders: [], pair};
+        }
+        // Gapped through its floor before the stop rested: a stop there would be refused, so it sells now.
+        const price = prices.get(pair.base);
+        const breached = price !== undefined && price.lte(floor);
+        const orders: DesiredOrder[] = [
+          {
+            advice: breached
+              ? {amount: AllAvailableAmount, amountIn: 'base', side: OrderSide.SELL, type: OrderType.MARKET}
+              : {
+                  amount: AllAvailableAmount,
+                  amountIn: 'base',
+                  side: OrderSide.SELL,
+                  stopPrice: floor,
+                  type: OrderType.STOP,
                 },
-              ]
-            : [];
+            slot: 'floor',
+          },
+        ];
         return {orders, pair};
       });
   }

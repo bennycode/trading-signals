@@ -88,7 +88,7 @@ function createAccount(growth: Record<string, number>, cash = '30000') {
       }
     }
   };
-  return {at, broker, now, runtime, trade, turn, universe};
+  return {at, broker, market, now, runtime, trade, turn, universe};
 }
 
 const growth = {AAA: 0.004, BBB: 0.003, CCC: 0.002, DDD: 0.001, EEE: 0, FFF: -0.001};
@@ -213,23 +213,41 @@ describe('MomentumPortfolio', () => {
   });
 
   it('leaves a ranked name alone that someone else is short of', async () => {
-    const portfolio = new MomentumPortfolio({config: {dryRun: false, topN: 3}, id: 'momentum', universe: ['AAA']});
+    const {at, market, universe} = createAccount(growth);
+    const portfolio = new MomentumPortfolio({config: {dryRun: false, topN: 3}, id: 'momentum', universe});
 
     const decision = await portfolio.decide({
-      market: {getRecentCandles: async () => [], getRecentCandlesForPairs: async () => new Map()},
-      now: Date.now(),
+      market,
+      now: at(),
       owned: [],
       snapshot: {
-        balances: [{available: '5', currency: 'AAA', hold: '0', position: OrderPosition.SHORT}],
+        balances: [
+          {available: '30000', currency: 'USD', hold: '0', position: OrderPosition.LONG},
+          {available: '5', currency: 'AAA', hold: '0', position: OrderPosition.SHORT},
+        ],
         openOrders: new Map(),
         unread: new Set<string>(),
       },
     });
 
-    expect(
-      decision.map(({pair}) => pair.base),
-      'buying it would cover their short'
-    ).not.toContain('AAA');
+    const bought = decision.map(({pair}) => pair.base);
+    expect(bought, 'the rest of the ranking is bought').toContain('BBB');
+    expect(bought, 'buying it would cover their short').not.toContain('AAA');
+  });
+
+  it('sells at once a holding that gapped through its floor before the stop could rest', async () => {
+    const {broker, runtime, trade, turn, universe} = createAccount(growth);
+    const portfolio = new MomentumPortfolio({config: {dryRun: false, topN: 3}, id: 'momentum', universe});
+    await runtime.decideOnce(portfolio);
+    // AAA falls hard within the same month, below the floor set from the price it was bought at.
+    turn({AAA: -0.01}, 1);
+    trade();
+
+    await runtime.decideOnce(portfolio);
+    trade();
+
+    const aaa = (await broker.listBalances()).find(balance => balance.currency === 'AAA');
+    expect(new Big(aaa?.available ?? 0).plus(aaa?.hold ?? 0).lt('0.01'), 'the floor is what it is for').toBe(true);
   });
 
   it('keeps a floor under the holdings it has while the rest of the month cannot be traded', async () => {

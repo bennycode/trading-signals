@@ -135,6 +135,11 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
         return [];
       }
       const decision = await strategy.decide({market: this.#market, now: this.#now(), owned, snapshot});
+      // Routed twice from one reading, the second route could not tell a fill it saw from one it did not.
+      const instruments = decision.map(({pair}) => pair.asString('/'));
+      if (new Set(instruments).size !== instruments.length) {
+        throw new Error(`A decision names each instrument once, but ${instruments.join(', ')} repeats one.`);
+      }
 
       const outcome: {outcomes: RouteOutcome[]; pair: TradingPair}[] = [];
       for (const {orders, pair} of decision) {
