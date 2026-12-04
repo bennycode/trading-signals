@@ -65,15 +65,19 @@ describe('AccountLedger', () => {
 
     it('never answers a request with a reading that began before it was made', async () => {
       const {broker, ledger} = createAccount();
+      ledger.follow(aapl);
+      const {promise: stale, resolve: answerStale} = Promise.withResolvers<[]>();
+      vi.spyOn(broker, 'getOpenOrders').mockReturnValueOnce(stale);
       const first = ledger.read();
-      // Placed while the first reading is under way, so only a later reading can see the hold.
+      // Placed while the first reading is still waiting for the broker, so only a later one sees it.
       broker.processCandle(candle(aapl, '100'));
       await broker.placeLimitOrder(aapl, {price: '90', side: OrderSide.BUY, size: '1'});
 
-      const later = await ledger.read();
-      await first;
+      const later = ledger.read();
+      answerStale([]);
 
-      expect(later.balances.find(balance => balance.currency === 'USD')?.hold).toBe('90');
+      expect((await first).openOrders.get('AAPL/USD'), 'the first began before the order existed').toEqual([]);
+      expect((await later).openOrders.get('AAPL/USD'), 'asked for after it was placed').toHaveLength(1);
     });
   });
 
@@ -119,6 +123,27 @@ describe('AccountLedger', () => {
       await ledger.releaseIfIdle(aapl, 'momentum');
 
       expect(ledger.ownerOf(aapl), 'decided from a fresh reading, not one the caller had').toBe('momentum');
+    });
+
+    it('lets a change claim its instrument within its own turn', async () => {
+      const {ledger} = createAccount();
+
+      const placed = await ledger.withInstrument(aapl, async turn => {
+        await turn.claim('momentum');
+        return 'placed';
+      });
+
+      expect(placed, 'a claim and a placement in one turn, with nothing able to come between them').toBe('placed');
+      expect(ledger.ownerOf(aapl)).toBe('momentum');
+    });
+
+    it('tries a failed start again rather than repeating its failure', async () => {
+      const {broker, store} = createAccount();
+      vi.spyOn(store, 'owners').mockRejectedValueOnce(new Error('database locked'));
+      const ledger = new AccountLedger({broker, store});
+
+      await expect(ledger.start()).rejects.toThrow('database locked');
+      await expect(ledger.start()).resolves.toBeUndefined();
     });
 
     it('waits for the owners from before a restart before granting a claim', async () => {
