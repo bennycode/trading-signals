@@ -186,10 +186,11 @@ export interface PendingStopLimitOrder extends ExchangePendingOrderBase {
 export type PendingOrder = PendingLimitOrder | PendingMarketOrder | PendingStopOrder | PendingStopLimitOrder;
 
 /**
- * What became of an order placed under a client order id: still working, or finished, with how much
- * of it filled before it did. A finished order that filled nothing was cancelled, expired or refused.
+ * What became of an order placed under a client order id: still working or finished, and how much of
+ * it has filled either way, since an order can fill in parts. A finished order that filled nothing
+ * was cancelled, expired or refused.
  */
-export type ClientOrderState = {kind: 'open'; order: PendingOrder} | {filledSize: string; kind: 'closed'};
+export type ClientOrderState = {filledSize: string} & ({kind: 'open'; order: PendingOrder} | {kind: 'closed'});
 
 export interface Balance {
   /** How much of the position is available */

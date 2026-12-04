@@ -189,7 +189,7 @@ export class AlpacaBroker extends Broker implements CandleFeed {
     }
     return AlpacaBroker.#FINISHED.has(order.status)
       ? {filledSize: order.filled_qty, kind: 'closed'}
-      : {kind: 'open', order: AlpacaBrokerMapper.toOpenOrder(order, pair)};
+      : {filledSize: order.filled_qty, kind: 'open', order: AlpacaBrokerMapper.toOpenOrder(order, pair)};
   }
 
   /** @see https://docs.alpaca.markets/us/reference/postorder */

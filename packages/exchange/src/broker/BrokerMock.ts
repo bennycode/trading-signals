@@ -312,12 +312,12 @@ export abstract class BrokerMock extends Broker {
       `Client order id "${clientOrderId}" belongs to an order for ${placed.pair.asString('/')}, not ${pair.asString('/')}.`
     );
     const orderId = placed.id;
+    const filledSize = this.#fills
+      .filter(fill => fill.order_id === orderId)
+      .reduce((sum, fill) => sum.plus(fill.size), new Big(0))
+      .toFixed();
     const open = this.#pendingOrders.find(order => order.id === orderId);
-    if (open) {
-      return {kind: 'open', order: open};
-    }
-    const filled = this.#fills.filter(fill => fill.order_id === orderId);
-    return {filledSize: filled.reduce((sum, fill) => sum.plus(fill.size), new Big(0)).toFixed(), kind: 'closed'};
+    return open ? {filledSize, kind: 'open', order: open} : {filledSize, kind: 'closed'};
   }
 
   /** Stop orders are simulated; stop-limit orders are not, see {@link placeOrder}. */
