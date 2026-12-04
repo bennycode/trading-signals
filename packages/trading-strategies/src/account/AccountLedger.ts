@@ -49,7 +49,15 @@ export class AccountLedger {
     this.#store = options.store;
   }
 
-  async start(): Promise<void> {
+  #starting: Promise<void> | undefined;
+
+  /** Safe to call more than once: there is only ever one subscription to the account's fills. */
+  start(): Promise<void> {
+    this.#starting ??= this.#subscribe();
+    return this.#starting;
+  }
+
+  async #subscribe(): Promise<void> {
     this.#owners = new Map(await this.#store.owners());
     this.#fillTopic = await this.#broker.watchOrders();
     this.#broker.on(this.#fillTopic, this.#onFill);
@@ -61,6 +69,7 @@ export class AccountLedger {
       this.#broker.unwatchOrders(this.#fillTopic);
       this.#fillTopic = undefined;
     }
+    this.#starting = undefined;
   }
 
   readonly #onFill = (fill: Fill): void => {
@@ -105,10 +114,13 @@ export class AccountLedger {
 
   async #readNow(): Promise<AccountSnapshot> {
     const pairs = [...this.#followed.values()];
-    const [balances, orders] = await Promise.all([
-      this.#broker.listBalances(),
-      Promise.all(pairs.map(pair => this.#broker.getOpenOrders(pair))),
-    ]);
+    /*
+     * Orders first, balances after. An order that fills between the two reads is then either still
+     * listed or already in the balances, never in neither, which would make a live position look
+     * like an instrument with nothing in it.
+     */
+    const orders = await Promise.all(pairs.map(pair => this.#broker.getOpenOrders(pair)));
+    const balances = await this.#broker.listBalances();
     return {
       balances,
       openOrders: new Map(pairs.map((pair, index) => [pair.asString('/'), orders[index] ?? []])),
@@ -129,8 +141,14 @@ export class AccountLedger {
     if (owner !== undefined) {
       throw new InstrumentOwnedError(instrument, owner, strategyId);
     }
+    // Taken before persisting, in the same step as the check, so two claims at once cannot both win.
     this.#owners.set(instrument, strategyId);
-    await this.#store.setOwner(instrument, strategyId);
+    try {
+      await this.#store.setOwner(instrument, strategyId);
+    } catch (error) {
+      this.#owners.delete(instrument);
+      throw error;
+    }
   }
 
   /**
@@ -142,9 +160,13 @@ export class AccountLedger {
     if (this.#owners.get(instrument) !== strategyId) {
       return;
     }
+    // A reading that did not cover the instrument says nothing about its orders.
+    const working = snapshot.openOrders.get(instrument);
+    if (working === undefined) {
+      return;
+    }
     const held = snapshot.balances.find(balance => balance.currency === pair.base);
     const quantity = new Big(held?.available ?? 0).plus(held?.hold ?? 0);
-    const working = snapshot.openOrders.get(instrument) ?? [];
     if (quantity.eq(0) && working.length === 0) {
       this.#owners.delete(instrument);
       await this.#store.removeOwner(instrument);
@@ -152,33 +174,39 @@ export class AccountLedger {
   }
 
   /**
-   * Promises cash to an order on its way to the broker, until it gets there and the broker holds it
-   * itself. Two strategies buying in the same moment are therefore sized against what the other has
-   * not already spent. Returns the call that releases it, which is safe to make more than once.
+   * What an order on the instrument may spend, with the part it takes promised to it until it reaches
+   * the broker and the broker holds it itself. `take` is given what is spendable and returns how much
+   * of the counter currency the order will use.
+   *
+   * Reading what is spendable and promising part of it happen as one step: after the broker answers,
+   * nothing else runs until the promise is made. Two strategies buying at once are therefore sized one
+   * after the other, the second against what the first did not take.
+   *
+   * Spendable is asked of the broker rather than taken from a reading, because a broker can fund an
+   * order from cash it converts as it fills, which a reading does not list in the order's currency.
+   * The returned `release` is safe to call more than once.
    */
-  reserve(currency: string, amount: Big): () => void {
-    const reservations = this.#reserved.get(currency) ?? [];
-    const reservation = new Big(amount);
-    reservations.push(reservation);
-    this.#reserved.set(currency, reservations);
-    return () => {
-      const index = reservations.indexOf(reservation);
-      if (index !== -1) {
-        reservations.splice(index, 1);
-      }
-    };
-  }
-
-  /**
-   * What an order on the instrument may spend right now: what the broker says is spendable, less the
-   * cash promised to orders still on their way. Asked of the broker rather than taken from a reading,
-   * because a broker can fund an order from cash it converts as it fills, which a reading does not
-   * list in the order's currency.
-   */
-  async spendable(pair: TradingPair): Promise<ExchangeAvailableBalance> {
+  async takeSpendable(
+    pair: TradingPair,
+    take: (spendable: ExchangeAvailableBalance) => Big
+  ): Promise<{release: () => void; spendable: ExchangeAvailableBalance}> {
     const available = await this.#broker.getAvailableBalances(pair);
-    const promised = (this.#reserved.get(pair.counter) ?? []).reduce((sum, amount) => sum.plus(amount), new Big(0));
+    const reservations = this.#reserved.get(pair.counter) ?? [];
+    const promised = reservations.reduce((sum, amount) => sum.plus(amount), new Big(0));
     const counter = available.counter.minus(promised);
-    return {base: available.base, counter: counter.gt(0) ? counter : new Big(0)};
+    const spendable = {base: available.base, counter: counter.gt(0) ? counter : new Big(0)};
+    // Its own object, so releasing it can never release another order's promise by mistake.
+    const reservation = new Big(take(spendable));
+    reservations.push(reservation);
+    this.#reserved.set(pair.counter, reservations);
+    return {
+      release: () => {
+        const index = reservations.indexOf(reservation);
+        if (index !== -1) {
+          reservations.splice(index, 1);
+        }
+      },
+      spendable,
+    };
   }
 }

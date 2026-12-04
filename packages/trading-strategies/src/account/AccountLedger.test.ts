@@ -110,6 +110,25 @@ describe('AccountLedger', () => {
       expect(ledger.ownerOf(aapl), 'free for another strategy').toBeUndefined();
     });
 
+    it('keeps an instrument when the reading did not cover its orders', async () => {
+      const {ledger} = createAccount({AAPL: '0', USD: '10000'});
+      await ledger.claim(aapl, 'momentum');
+
+      await ledger.releaseIfIdle(aapl, 'momentum', await ledger.read());
+
+      expect(ledger.ownerOf(aapl), 'no orders read is not the same as no orders').toBe('momentum');
+    });
+
+    it('is not taken when keeping it fails', async () => {
+      const {broker, store} = createAccount();
+      vi.spyOn(store, 'setOwner').mockRejectedValueOnce(new Error('disk full'));
+      const ledger = new AccountLedger({broker, store});
+
+      await expect(ledger.claim(aapl, 'momentum')).rejects.toThrow('disk full');
+
+      expect(ledger.ownerOf(aapl), 'an owner that a restart would forget is no owner').toBeUndefined();
+    });
+
     it('keeps an instrument while a position in it is held', async () => {
       const {ledger} = createAccount({AAPL: '3', USD: '10000'});
       ledger.follow(aapl);
@@ -122,30 +141,38 @@ describe('AccountLedger', () => {
   });
 
   describe('cash', () => {
-    it('keeps cash promised to an order on its way out of what the next order may spend', async () => {
+    it('sizes two orders taking cash at once one after the other', async () => {
       const {ledger} = createAccount();
 
-      const release = ledger.reserve('USD', new Big('6000'));
-      const whilePromised = await ledger.spendable(msft);
-      release();
-      release();
-      const afterwards = await ledger.spendable(msft);
+      const [first, second] = await Promise.all([
+        ledger.takeSpendable(aapl, spendable => spendable.counter),
+        ledger.takeSpendable(msft, spendable => spendable.counter),
+      ]);
 
-      expect(whilePromised.counter.toFixed(), 'a second strategy cannot spend the same dollars').toBe('4000');
-      expect(afterwards.counter.toFixed(), 'released once, however often it is called').toBe('10000');
+      expect(first.spendable.counter.toFixed()).toBe('10000');
+      expect(
+        second.spendable.counter.toFixed(),
+        'the second asked before the first took anything, and still cannot spend the same dollars'
+      ).toBe('0');
     });
 
-    it('never reports less than nothing to spend', async () => {
+    it('gives the cash back once released, however often that is asked', async () => {
       const {ledger} = createAccount();
-      ledger.reserve('USD', new Big('12000'));
+      const {release} = await ledger.takeSpendable(aapl, () => new Big('6000'));
 
-      expect((await ledger.spendable(aapl)).counter.toFixed()).toBe('0');
+      const whileTaken = await ledger.takeSpendable(msft, () => new Big(0));
+      release();
+      release();
+      const afterwards = await ledger.takeSpendable(msft, () => new Big(0));
+
+      expect(whileTaken.spendable.counter.toFixed()).toBe('4000');
+      expect(afterwards.spendable.counter.toFixed()).toBe('10000');
     });
   });
 
   it('hears every fill on the account through its one subscription', async () => {
     const {broker, ledger} = createAccount();
-    await ledger.start();
+    await Promise.all([ledger.start(), ledger.start()]);
     const fills: Fill[] = [];
     ledger.onFill(fill => fills.push(fill));
     broker.processCandle(candle(aapl, '100'));
