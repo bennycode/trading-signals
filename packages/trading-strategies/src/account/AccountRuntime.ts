@@ -178,12 +178,14 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
     try {
       outcomes = await this.#router.route(strategyId, pair, orders, () => !stopped());
     } finally {
-      // Followed only while someone owns it, so a refused instrument is not asked about on every reading.
-      if (this.#ledger.ownerOf(pair) === undefined) {
-        this.#ledger.unfollow(pair);
-      } else {
+      // Followed once owned, so its orders are in every reading from now on.
+      if (this.#ledger.ownerOf(pair) !== undefined) {
         this.#ledger.follow(pair);
       }
+    }
+    // A route skipped because the strategy was stopped changes nothing, ownership included.
+    if (stopped()) {
+      return outcomes;
     }
     for (const result of outcomes) {
       if (result.status === 'refused') {

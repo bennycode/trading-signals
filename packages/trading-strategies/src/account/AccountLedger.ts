@@ -143,8 +143,8 @@ export class AccountLedger {
     this.#followed.set(pair.asString('/'), pair);
   }
 
-  /** Order reads still under way, by instrument, so a stalled one is waited on rather than started again. */
-  readonly #orderReads = new Map<string, {read: Promise<PendingOrder[]>; startedAt: number}>();
+  /** When each order read still under way began, by instrument, so a stalled one is not joined by more. */
+  readonly #orderReads = new Map<string, Set<number>>();
 
   /**
    * An instrument's open orders, from a read started now, so it lists everything placed before it was
@@ -155,24 +155,23 @@ export class AccountLedger {
   #openOrders(pair: TradingPair): Promise<PendingOrder[]> {
     const instrument = pair.asString('/');
     const now = Date.now();
-    const stalled = this.#orderReads.get(instrument);
-    if (stalled && now - stalled.startedAt >= ORDER_READ_TIMEOUT_MS) {
+    const underWay = this.#orderReads.get(instrument) ?? new Set<number>();
+    if ([...underWay].some(startedAt => now - startedAt >= ORDER_READ_TIMEOUT_MS)) {
       return Promise.reject(new Error(`${instrument} orders are still not answering.`));
     }
+    // Its own token, so two reads begun in the same millisecond are still told apart.
+    const token = now + underWay.size / 1000;
+    underWay.add(token);
+    this.#orderReads.set(instrument, underWay);
     const read = this.#broker.getOpenOrders(pair);
-    const started = {read, startedAt: now};
-    void read.then(
-      () => this.#forgetRead(instrument, started),
-      () => this.#forgetRead(instrument, started)
-    );
-    this.#orderReads.set(instrument, started);
+    const forget = () => {
+      underWay.delete(token);
+      if (underWay.size === 0 && this.#orderReads.get(instrument) === underWay) {
+        this.#orderReads.delete(instrument);
+      }
+    };
+    void read.then(forget, forget);
     return withTimeout(read, ORDER_READ_TIMEOUT_MS, `${instrument} orders`);
-  }
-
-  #forgetRead(instrument: string, read: {read: Promise<PendingOrder[]>; startedAt: number}): void {
-    if (this.#orderReads.get(instrument) === read) {
-      this.#orderReads.delete(instrument);
-    }
   }
 
   /** Leaves the instrument's orders out of readings, once nothing depends on them any more. */
@@ -220,7 +219,7 @@ export class AccountLedger {
     if (strict && failed?.status === 'rejected') {
       throw failed.reason;
     }
-    const balances = await this.#broker.listBalances();
+    const balances = await withTimeout(this.#broker.listBalances(), ORDER_READ_TIMEOUT_MS, 'Balances');
     const openOrders = new Map<string, readonly PendingOrder[]>();
     const unread = new Set<string>();
     for (const [index, pair] of pairs.entries()) {
