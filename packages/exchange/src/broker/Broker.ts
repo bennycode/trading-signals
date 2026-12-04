@@ -541,6 +541,10 @@ export abstract class Broker extends EventEmitter {
     resting: PendingStopLimitOrder | PendingStopOrder,
     prices: {price: string; stopPrice: string}
   ): Promise<PendingStopLimitOrder> {
+    // Refused before the cancel, so an unsupported move leaves the resting stop exactly as it was.
+    if (!this.supportsStopLimitOrders) {
+      throw new Error(`${this.getName()} cannot place a stop-limit order, so it cannot move a stop to one.`);
+    }
     await this.cancelOrderById(pair, resting.id);
 
     try {

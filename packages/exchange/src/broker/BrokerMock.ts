@@ -216,6 +216,14 @@ export abstract class BrokerMock extends Broker {
     if (options.type === OrderType.STOP_LIMIT) {
       throw new Error(`${options.type} orders are not simulated yet.`);
     }
+    /*
+     * A stop buy fills above its trigger whenever the market gaps, so the cash it reserved need not
+     * cover it, and settling the difference would lend the backtest money. Only the protective sell
+     * is placed by any strategy, so that is the only stop simulated.
+     */
+    if (options.type === OrderType.STOP && options.side === OrderSide.BUY) {
+      throw new Error('Stop buy orders are not simulated yet.');
+    }
 
     const rules = await this.getTradingRules(pair);
     const size = this.#validatedSize(options, rules);

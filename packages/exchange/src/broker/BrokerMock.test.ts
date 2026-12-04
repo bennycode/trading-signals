@@ -417,13 +417,33 @@ describe('BrokerMock', () => {
       const exchange = createExchange('5', '1000');
       exchange.processCandle(createCandle({close: '100', open: '100'}));
 
-      await expect(exchange.placeStopOrder(pair, {side: OrderSide.BUY, size: '1', stopPrice: '-5'})).rejects.toThrow(
+      await expect(exchange.placeStopOrder(pair, {side: OrderSide.SELL, size: '1', stopPrice: '-5'})).rejects.toThrow(
         'rounds to zero or below'
       );
+      expect((await exchange.getAvailableBalances(pair)).base.toFixed(), 'nothing was held').toBe('5');
+    });
+
+    it('refuses a stop buy, whose gapped fill the reserved cash need not cover', async () => {
+      const exchange = createExchange('0', '1000');
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+
+      await expect(exchange.placeStopOrder(pair, {side: OrderSide.BUY, size: '1', stopPrice: '105'})).rejects.toThrow(
+        'not simulated'
+      );
+    });
+
+    it('leaves a resting stop untouched when asked to move it to a stop-limit it cannot place', async () => {
+      const exchange = createExchange('5', '0');
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+      const stop = await exchange.placeStopOrder(pair, {side: OrderSide.SELL, size: '2', stopPrice: '95'});
+
+      await expect(exchange.replaceStopOrder(pair, stop, {price: '96', stopPrice: '97'})).rejects.toThrow(
+        'cannot place a stop-limit'
+      );
       expect(
-        (await exchange.getAvailableBalances(pair)).counter.toFixed(),
-        'a negative hold would have added cash'
-      ).toBe('1000');
+        (await exchange.getOpenOrders(pair)).map(order => order.id),
+        'the caller still holds the id of the stop protecting it'
+      ).toEqual([stop.id]);
     });
 
     it('refuses a stop-limit, whose fill a bar cannot settle', async () => {

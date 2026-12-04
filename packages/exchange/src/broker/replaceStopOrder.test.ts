@@ -35,11 +35,15 @@ const RESTING_STOP: PendingStopOrder = {
 
 /**
  * Overrides only the three calls {@link Broker.replaceStopOrder} makes, so the cancel-and-replace
- * sequence is observable without simulating a trigger. {@link BrokerMock} refuses stop orders in
- * `placeOrder`, which this never reaches.
+ * sequence is observable without simulating a trigger. {@link BrokerMock} refuses stop-limit orders
+ * in `placeOrder`, which this never reaches, so it reports them as supported itself.
  */
 class StopBroker extends BrokerMock {
   readonly cancelled: string[] = [];
+
+  override get supportsStopLimitOrders(): boolean {
+    return true;
+  }
 
   readonly placeStopLimit = vi.fn<Broker['placeStopLimitOrder']>().mockImplementation(async (pair, options) => ({
     id: '2',
