@@ -93,7 +93,9 @@ export function rankLatest(bySymbol: ReadonlyMap<string, readonly MomentumBar[]>
     if (recent === undefined || past === undefined || past.close <= 0 || atr === undefined) {
       continue;
     }
-    if ((atr / recent.close) * 100 < config.minAtrPercent) {
+    // Measured against the price on the decision day, which is what the floor is set from.
+    const latest = bars.at(-1)?.close ?? recent.close;
+    if ((atr / latest) * 100 < config.minAtrPercent) {
       continue;
     }
     ranked.push({atr, returnPct: ((recent.close - past.close) / past.close) * 100, symbol});

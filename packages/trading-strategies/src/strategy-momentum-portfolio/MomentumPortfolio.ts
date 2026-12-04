@@ -137,6 +137,12 @@ export class MomentumPortfolio implements AccountStrategy {
       })
     );
 
+    const unpriced = context.owned.filter(pair => this.#heldOf(context.snapshot, pair).gt(0) && !prices.has(pair.base));
+    if (unpriced.length > 0) {
+      // Planned without it, the holding would count for nothing and could lose its floor; nothing moves instead.
+      this.onMessage?.(`Momentum rebalance waits: no price for ${unpriced.map(pair => pair.base).join(', ')}.`);
+      return [];
+    }
     const holdings = this.#holdings(context, prices);
     const plan = planRebalance({
       config: ranking,
@@ -167,16 +173,43 @@ export class MomentumPortfolio implements AccountStrategy {
 
     this.#save({...this.#state, floors});
     const selling = plan.orders.some(order => order.kind === 'sell');
-    const ready = plan.orders
-      // Buys wait until every sell has filled: sized now, they would be cut down to the cash there is.
-      .filter(order => !selling || order.kind === 'sell')
-      .map(order => ({order, pair: new TradingPair(order.symbol, 'USD')}))
-      // Busy instruments wait for their working order; positions it does not own are not its to trade.
-      .filter(({pair}) => !this.#busy(context.snapshot, pair) && !this.#heldByOthers(context, pair));
+    const ready = this.#withinCash(
+      plan.orders
+        // Buys wait until every sell has filled: sized now, they would be cut down to the cash there is.
+        .filter(order => !selling || order.kind === 'sell')
+        .map(order => ({order, pair: new TradingPair(order.symbol, 'USD')}))
+        // Busy instruments wait for their working order; positions it does not own are not its to trade.
+        .filter(({pair}) => !this.#busy(context.snapshot, pair) && !this.#heldByOthers(context, pair)),
+      this.#freeCash(context.snapshot)
+    );
     // A plan carried out only in part, or with its buys still to come, is planned again next time.
     const whole = !selling && ready.length === plan.orders.length;
     this.#pending = {planned: whole ? ready.length : -1, rebalancing: true, window};
-    return ready.map(({order, pair}) => ({orders: [{advice: this.#adviceFor(order), slot: 'rebalance'}], pair}));
+    const trading = new Set(ready.map(({pair}) => pair.asString('/')));
+    return [
+      ...ready.map(({order, pair}) => ({orders: [{advice: this.#adviceFor(order), slot: 'rebalance'}], pair})),
+      // Holdings this look does not trade keep a floor meanwhile, from this month's plan.
+      ...this.#floorsFor(
+        context,
+        context.owned.filter(pair => !trading.has(pair.asString('/'))),
+        symbol => plan.floors.get(symbol)?.toFixed(2)
+      ),
+    ];
+  }
+
+  /** Buys scaled down together to the cash there is, so none is cut short by the order of placing. */
+  #withinCash(
+    ready: readonly {order: RebalanceOrder; pair: TradingPair}[],
+    cash: Big
+  ): {order: RebalanceOrder; pair: TradingPair}[] {
+    const spend = ready.reduce((sum, {order}) => (order.kind === 'buy' ? sum.plus(order.spend) : sum), new Big(0));
+    if (spend.lte(cash) || spend.eq(0)) {
+      return [...ready];
+    }
+    const share = cash.div(spend);
+    return ready.map(entry =>
+      entry.order.kind === 'buy' ? {...entry, order: {...entry.order, spend: entry.order.spend.times(share)}} : entry
+    );
   }
 
   /**
@@ -189,26 +222,36 @@ export class MomentumPortfolio implements AccountStrategy {
     if (!pending?.rebalancing) {
       return;
     }
-    const results = outcome.flatMap(({outcomes}) => outcomes);
-    const placed = results.filter(result => result.status === 'placed' || result.status === 'kept');
-    // Done only if every planned instrument was routed, none was left out, and each order went out.
-    const everyOrderOut =
-      pending.planned >= 0 && outcome.length === pending.planned && placed.length === results.length;
+    // Floors placed beside the rebalance say nothing about it, so only its own slot counts.
+    const rebalance = outcome.flatMap(({outcomes}) => outcomes.filter(result => result.slot === 'rebalance'));
+    const placed = rebalance.filter(result => result.status === 'placed' || result.status === 'kept');
+    // Done only if every planned instrument was routed and its order went out.
+    const everyOrderOut = pending.planned >= 0 && placed.length === pending.planned;
     if (everyOrderOut) {
       this.#save({...this.#state, tradedWindow: pending.window});
-      this.onMessage?.(`Momentum rebalance ${pending.window} is out: ${results.length} order(s) placed.`);
+      this.onMessage?.(`Momentum rebalance ${pending.window} is out: ${placed.length} order(s) placed.`);
     }
   }
 
   /** Once the month is traded: every holding's floor in place, and nothing kept that is no longer held. */
   #keepFloors(context: StrategyContext): Decision {
-    if (this.#config.atrMultiple === 0) {
-      return [];
-    }
-    return context.owned
+    return this.#floorsFor(context, context.owned, symbol => this.#state.floors[symbol]);
+  }
+
+  /**
+   * A floor for each instrument held, from `floorOf`, and none for one no longer held or with floors
+   * turned off, which cancels a stop left resting. Instruments with a rebalance order working are left
+   * alone.
+   */
+  #floorsFor(
+    context: StrategyContext,
+    pairs: readonly TradingPair[],
+    floorOf: (symbol: string) => string | undefined
+  ): Decision {
+    return pairs
       .filter(pair => !this.#busy(context.snapshot, pair))
       .map(pair => {
-        const floor = this.#state.floors[pair.base];
+        const floor = this.#config.atrMultiple === 0 ? undefined : floorOf(pair.base);
         const held = this.#heldOf(context.snapshot, pair);
         // Valued at its floor, the lowest it is meant to sell for, so dust gets no stop of its own.
         const orders: DesiredOrder[] =
@@ -237,7 +280,9 @@ export class MomentumPortfolio implements AccountStrategy {
    */
   #heldByOthers(context: StrategyContext, pair: TradingPair): boolean {
     const owns = context.owned.some(owned => owned.asString('/') === pair.asString('/'));
-    return !owns && this.#heldOf(context.snapshot, pair).gt(0);
+    // Either side counts: buying into someone's short would cover it for them.
+    const balance = context.snapshot.balances.find(entry => entry.currency === pair.base);
+    return !owns && new Big(balance?.available ?? 0).plus(balance?.hold ?? 0).gt(0);
   }
 
   /** Whether a rebalance order is still working on the instrument, which is left alone until it is not. */
@@ -276,9 +321,11 @@ export class MomentumPortfolio implements AccountStrategy {
 
   /** The portfolio's worth: free cash plus its own holdings, never positions another strategy owns. */
   #equity(snapshot: AccountSnapshot, holdings: readonly Holding[]): Big {
-    const cash = snapshot.balances.find(entry => entry.currency === 'USD');
-    const free = new Big(cash?.available ?? 0);
-    return holdings.reduce((sum, holding) => sum.plus(holding.size.times(holding.price)), free);
+    return holdings.reduce((sum, holding) => sum.plus(holding.size.times(holding.price)), this.#freeCash(snapshot));
+  }
+
+  #freeCash(snapshot: AccountSnapshot): Big {
+    return new Big(snapshot.balances.find(entry => entry.currency === 'USD')?.available ?? 0);
   }
 
   #rankingConfig(): MomentumConfig {

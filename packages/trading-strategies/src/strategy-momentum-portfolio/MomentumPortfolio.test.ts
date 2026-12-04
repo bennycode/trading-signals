@@ -1,6 +1,6 @@
 import Big from 'big.js';
 import {describe, expect, it} from 'vitest';
-import {AlpacaBrokerMock, OrderSide, OrderType, TradingPair} from '@typedtrader/exchange';
+import {AlpacaBrokerMock, OrderPosition, OrderSide, OrderType, TradingPair} from '@typedtrader/exchange';
 import type {Candle} from '@typedtrader/exchange';
 import {AccountLedger} from '../account/AccountLedger.js';
 import {AccountRuntime} from '../account/AccountRuntime.js';
@@ -210,6 +210,48 @@ describe('MomentumPortfolio', () => {
       new Big(balance.available).plus(balance.hold).gt('0.01')
     );
     expect(held.map(balance => balance.currency).sort()).toEqual(['AAA', 'BBB', 'FFF']);
+  });
+
+  it('leaves a ranked name alone that someone else is short of', async () => {
+    const portfolio = new MomentumPortfolio({config: {dryRun: false, topN: 3}, id: 'momentum', universe: ['AAA']});
+
+    const decision = await portfolio.decide({
+      market: {getRecentCandles: async () => [], getRecentCandlesForPairs: async () => new Map()},
+      now: Date.now(),
+      owned: [],
+      snapshot: {
+        balances: [{available: '5', currency: 'AAA', hold: '0', position: OrderPosition.SHORT}],
+        openOrders: new Map(),
+        unread: new Set<string>(),
+      },
+    });
+
+    expect(
+      decision.map(({pair}) => pair.base),
+      'buying it would cover their short'
+    ).not.toContain('AAA');
+  });
+
+  it('keeps a floor under the holdings it has while the rest of the month cannot be traded', async () => {
+    const {broker, runtime, trade, universe} = createAccount(growth);
+    await broker.placeMarketOrder(new TradingPair('AAA', 'USD'), {
+      side: OrderSide.BUY,
+      size: '1000',
+      sizeInCounter: true,
+    });
+    trade();
+    const portfolio = new MomentumPortfolio({config: {dryRun: false, topN: 3}, id: 'momentum', universe});
+
+    await runtime.decideOnce(portfolio);
+    trade();
+    await runtime.decideOnce(portfolio);
+
+    expect(portfolio.state.tradedWindow, 'AAA is not its to buy, so the month stays open').toBeNull();
+    const resting = await broker.getOpenOrders(new TradingPair('BBB', 'USD'));
+    expect(
+      resting.map(order => order.type),
+      'BBB is held all the same, and protected'
+    ).toEqual([OrderType.STOP]);
   });
 
   it('refuses a month whose ranking is too short to fill the portfolio', async () => {
