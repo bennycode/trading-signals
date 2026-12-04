@@ -145,7 +145,12 @@ export class MomentumPortfolio implements AccountStrategy {
         return close === undefined ? [] : [[symbol, new Big(close)] as const];
       })
     );
-    const ranked = new Map([...bySymbol].filter(([symbol]) => universe.has(symbol)));
+    // Names someone else holds are not its to trade, so the next in line takes their place and the month can finish.
+    const ranked = new Map(
+      [...bySymbol].filter(
+        ([symbol]) => universe.has(symbol) && !this.#heldByOthers(context, new TradingPair(symbol, 'USD'))
+      )
+    );
     // A buy still working has taken its cash but not yet given its shares, so weights read now are wrong.
     const latest = await this.#latestPrices(context);
     if (context.owned.some(pair => this.#busy(context.snapshot, pair))) {
@@ -194,7 +199,7 @@ export class MomentumPortfolio implements AccountStrategy {
         .filter(order => !selling || order.kind === 'sell')
         .map(order => ({order, pair: new TradingPair(order.symbol, 'USD')}))
         // Busy instruments wait for their working order; positions it does not own are not its to trade.
-        .filter(({pair}) => !this.#busy(context.snapshot, pair) && !this.#heldByOthers(context, pair)),
+        .filter(({pair}) => !this.#busy(context.snapshot, pair)),
       this.#freeCash(context.snapshot)
     );
     // A plan carried out only in part, or with its buys still to come, is planned again next time.

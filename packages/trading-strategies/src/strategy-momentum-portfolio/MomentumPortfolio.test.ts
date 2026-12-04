@@ -174,11 +174,13 @@ describe('MomentumPortfolio', () => {
 
     const outcome = await runtime.decideOnce(portfolio);
 
+    const bought = outcome.map(({pair}) => pair.base);
+    expect(bought, 'its floor would sell their shares too').not.toContain('AAA');
+    expect(bought, 'the next in line takes its place').toEqual(['BBB', 'CCC', 'DDD']);
     expect(
-      outcome.map(({pair}) => pair.base),
-      'its floor would sell their shares too'
-    ).not.toContain('AAA');
-    expect(portfolio.state.tradedWindow, 'a portfolio short of a name is not a finished month').toBeNull();
+      portfolio.state.tradedWindow,
+      'so the month can finish and nothing stopped out is bought back'
+    ).not.toBeNull();
   });
 
   it('sells first, and buys with the proceeds only once the sells have filled', async () => {
@@ -186,10 +188,13 @@ describe('MomentumPortfolio', () => {
     const portfolio = new MomentumPortfolio({config: {dryRun: false, topN: 3}, id: 'momentum', universe});
     await runtime.decideOnce(portfolio);
     trade();
-    // A month later the ranking turns: FFF leads, and CCC has to go before FFF can be bought.
-    turn({AAA: 0.004, BBB: 0.003, CCC: -0.004, DDD: 0.001, EEE: 0, FFF: 0.006}, 31);
+    // A month later FFF leads, pushing CCC out; AAA and BBB stay close enough to their weight to be left alone.
+    turn({AAA: 0.004, BBB: 0.003, CCC: 0.002, DDD: 0.001, EEE: 0, FFF: 0.006}, 31);
 
     const first = await runtime.decideOnce(portfolio);
+    const meanwhile = await Promise.all(
+      ['AAA', 'BBB'].map(async symbol => (await broker.getOpenOrders(new TradingPair(symbol, 'USD'))).map(o => o.type))
+    );
     for (let look = 0; look < 5 && portfolio.state.tradedWindow !== windowKey(at()); look++) {
       trade();
       await runtime.decideOnce(portfolio);
@@ -203,6 +208,10 @@ describe('MomentumPortfolio', () => {
       first.map(({pair}) => pair.base),
       'nothing is bought before the sells have filled'
     ).not.toContain('FFF');
+    expect(meanwhile, 'holdings the rotation leaves alone keep a floor while it is under way').toEqual([
+      [OrderType.STOP],
+      [OrderType.STOP],
+    ]);
     expect(portfolio.state.tradedWindow, 'the rotation completes').toBe(windowKey(at()));
     trade();
     // What is left after selling everything rounds down below the size increment, which is not a holding.
@@ -248,28 +257,6 @@ describe('MomentumPortfolio', () => {
 
     const aaa = (await broker.listBalances()).find(balance => balance.currency === 'AAA');
     expect(new Big(aaa?.available ?? 0).plus(aaa?.hold ?? 0).lt('0.01'), 'the floor is what it is for').toBe(true);
-  });
-
-  it('keeps a floor under the holdings it has while the rest of the month cannot be traded', async () => {
-    const {broker, runtime, trade, universe} = createAccount(growth);
-    await broker.placeMarketOrder(new TradingPair('AAA', 'USD'), {
-      side: OrderSide.BUY,
-      size: '1000',
-      sizeInCounter: true,
-    });
-    trade();
-    const portfolio = new MomentumPortfolio({config: {dryRun: false, topN: 3}, id: 'momentum', universe});
-
-    await runtime.decideOnce(portfolio);
-    trade();
-    await runtime.decideOnce(portfolio);
-
-    expect(portfolio.state.tradedWindow, 'AAA is not its to buy, so the month stays open').toBeNull();
-    const resting = await broker.getOpenOrders(new TradingPair('BBB', 'USD'));
-    expect(
-      resting.map(order => order.type),
-      'BBB is held all the same, and protected'
-    ).toEqual([OrderType.STOP]);
   });
 
   it('refuses a month whose ranking is too short to fill the portfolio', async () => {
