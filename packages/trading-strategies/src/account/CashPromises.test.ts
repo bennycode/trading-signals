@@ -1,44 +1,28 @@
+import Big from 'big.js';
 import {describe, expect, it} from 'vitest';
 import {CashPromises} from './CashPromises.js';
 
-function counted() {
-  const released: string[] = [];
-  return {release: (name: string) => () => released.push(name), released};
-}
-
 describe('CashPromises', () => {
-  it('keeps a promise until its order fills', () => {
+  it('keeps a promise until it is settled, once', () => {
     const promises = new CashPromises();
-    const {release, released} = counted();
-    promises.keep('a', release('a'), 'order-1');
+    const released: string[] = [];
+    promises.keep('a', new Big(100), () => released.push('a'));
 
-    promises.filled('order-2');
-    expect(released, 'another order filling changes nothing').toEqual([]);
-    promises.filled('order-1');
+    promises.settle('a');
+    promises.settle('a');
 
     expect(released).toEqual(['a']);
-    expect(promises.has('a')).toBe(false);
-  });
-
-  it('settles a promise whose fill was heard before the order was known', () => {
-    const promises = new CashPromises();
-    const {release, released} = counted();
-    promises.filled('order-1');
-
-    promises.keep('a', release('a'));
-    promises.link('a', 'order-1');
-
-    expect(released, 'a market buy can fill before its placement is answered').toEqual(['a']);
+    expect(promises.amountOf('a').toFixed()).toBe('0');
   });
 
   it('replaces a promise kept under the same id rather than adding a second', () => {
     const promises = new CashPromises();
-    const {release, released} = counted();
-    promises.keep('a', release('first'));
+    const released: string[] = [];
+    promises.keep('a', new Big(100), () => released.push('first'));
 
-    promises.keep('a', release('resend'));
+    promises.keep('a', new Big(80), () => released.push('resend'));
 
     expect(released, 'the first attempt gives way to its resend').toEqual(['first']);
-    expect(promises.has('a')).toBe(true);
+    expect(promises.amountOf('a').toFixed()).toBe('80');
   });
 });

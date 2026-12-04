@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import Big from 'big.js';
 import {OrderSide, OrderType} from '@typedtrader/exchange';
-import type {Broker, Fill, PendingOrder, TradingPair} from '@typedtrader/exchange';
+import type {Broker, PendingOrder, TradingPair} from '@typedtrader/exchange';
 import type {AdviceExecutor} from '../trader/AdviceExecutor.js';
 import {sameOrder} from '../trader/sameOrder.js';
 import type {OrderAdvice} from '../trader/TradingSessionTypes.js';
@@ -85,12 +85,7 @@ export class OrderRouter {
     this.#journal = options.journal;
     this.#ledger = options.ledger;
     this.#now = options.now ?? Date.now;
-    this.#ledger.onFill(this.#onFill);
   }
-
-  readonly #onFill = (fill: Fill): void => {
-    this.#promises.filled(fill.order_id);
-  };
 
   /** Makes the strategy's orders on the instrument the ones it asks for, slot by slot. */
   route(strategyId: string, pair: TradingPair, desired: readonly DesiredOrder[]): Promise<RouteOutcome[]> {
@@ -128,7 +123,7 @@ export class OrderRouter {
         if (entry.status === 'placing') {
           await this.#write({...entry, orderId: working.id, status: 'placed'});
         }
-        await this.#squarePromise(pair, entry, working);
+        this.#promises.settle(entry.clientOrderId);
         state.slots.set(entry.slot, {entry, order: working});
       } else if (entry.status === 'placed') {
         await this.#end(entry, state);
@@ -176,14 +171,15 @@ export class OrderRouter {
       const found = await this.#broker.findOrderByClientId(pair, entry.clientOrderId);
       if (found?.kind === 'open') {
         await this.#write({...entry, orderId: found.order.id, status: 'placed'});
-        await this.#squarePromise(pair, entry, found.order);
+        this.#promises.settle(entry.clientOrderId);
         state.slots.set(entry.slot, {entry, order: found.order});
       } else if (found?.kind === 'closed') {
         await this.#end(entry, state);
       } else if (expired) {
-        await this.#forget(entry);
+        // Not found in all that time: taken never to have arrived, and the strategy decides again.
+        await this.#end(entry, state);
       } else {
-        // Not received yet: a resend under the same id is safe, so the slot is free to settle.
+        // Not received yet: a resend under the same id is safe, so the slot may settle, alone.
         state.slots.set(entry.slot, {entry});
       }
       return;
@@ -191,7 +187,7 @@ export class OrderRouter {
     const [only] = context.unaccounted;
     if (only && context.lost === 1 && context.unaccounted.length === 1) {
       await this.#write({...entry, orderId: only.id, status: 'placed'});
-      await this.#squarePromise(pair, entry, only);
+      this.#promises.settle(entry.clientOrderId);
       state.slots.set(entry.slot, {entry, order: only});
     } else if (expired) {
       // Never arrived and already filled look the same, so the strategy decides again.
@@ -213,12 +209,16 @@ export class OrderRouter {
     const owned = ownedBase(snapshot, pair);
     const wanted = new Set(desired.map(order => order.slot));
     const outcomes = new Map<string, RouteOutcome>();
-    const toCancel = [...state.slots.values()].filter(slot => !wanted.has(slot.entry.slot));
+    // A placement not yet received may still land, so only its own resend may happen beside it.
+    const resending = new Set([...state.slots.values()].filter(slot => !slot.order).map(slot => slot.entry.slot));
+    const toCancel = resending.size > 0 ? [] : [...state.slots.values()].filter(slot => !wanted.has(slot.entry.slot));
     const toPlace: DesiredOrder[] = [];
 
     for (const order of desired) {
       const current = state.slots.get(order.slot);
-      if (state.ended.has(order.slot)) {
+      if (resending.size > 0 && !resending.has(order.slot)) {
+        outcomes.set(order.slot, waiting(order.slot, `An order on ${pair.asString('/')} is still unresolved.`));
+      } else if (state.ended.has(order.slot)) {
         outcomes.set(
           order.slot,
           waiting(order.slot, `The order in slot "${order.slot}" ended since the strategy decided.`)
@@ -233,6 +233,11 @@ export class OrderRouter {
       }
     }
 
+    for (const slot of resending) {
+      if (!wanted.has(slot)) {
+        outcomes.set(slot, waiting(slot, `The order in slot "${slot}" cannot be cancelled until it is found.`));
+      }
+    }
     const blocked = await this.#cancelAndConfirm(turn, pair, toCancel, wanted, outcomes);
     // Once anything on the instrument is unresolved, nothing more is placed on it this time.
     let unresolved = blocked.size > 0;
@@ -338,18 +343,33 @@ export class OrderRouter {
       strategyId,
       writtenAt: this.#now(),
     };
-    // A resend takes the place of its first attempt's promise rather than adding a second.
-    this.#promises.settle(entry.clientOrderId);
+    const buying = advice.side === OrderSide.BUY;
+    if (buying && advice.type === OrderType.MARKET && advice.amountIn === 'base') {
+      return {
+        outcome: {
+          reason: new Error(
+            `A market buy sized in shares names no price, so its cost cannot be held. Size slot "${slot}" in cash or give it a limit.`
+          ),
+          slot,
+          status: 'refused',
+        },
+        uncertain: false,
+      };
+    }
     let needed = new Big(0);
+    let free = new Big(0);
     const {release, spendable} = await this.#ledger.takeSpendable(pair, available => {
-      needed = executor.counterNeeded(advice, available);
+      // A resend's first attempt gives up its promise to this one in the same step, so its cash is never free.
+      const prior = this.#promises.amountOf(entry.clientOrderId);
+      free = available.counter.plus(prior);
+      needed = executor.counterNeeded(advice, {...available, counter: free});
+      this.#promises.settle(entry.clientOrderId);
       return needed;
     });
-    const buying = advice.side === OrderSide.BUY;
-    if (buying && (needed.gt(spendable.counter) || spendable.counter.eq(0))) {
+    if (buying && (needed.gt(free) || free.eq(0))) {
       // A resend keeps its entry and its cash: the first attempt is not known to have failed.
       if (resend) {
-        this.#promises.keep(entry.clientOrderId, release);
+        this.#promises.keep(entry.clientOrderId, needed, release);
       } else {
         release();
       }
@@ -367,16 +387,11 @@ export class OrderRouter {
     }
 
     const naming = this.#broker.supportsClientOrderIds ? {clientOrderId: entry.clientOrderId} : {};
-    const outcome = await executor.execute(advice, spendable, naming);
-    // A market buy for a quantity names no price, so the broker cannot hold its cash; the router does.
-    const unpriced = advice.type === OrderType.MARKET && buying && advice.amountIn === 'base';
+    const outcome = await executor.execute(advice, {...spendable, counter: free}, naming);
 
     if (outcome.status === 'PLACED') {
-      if (unpriced) {
-        this.#promises.keep(entry.clientOrderId, release, outcome.order.id);
-      } else {
-        release();
-      }
+      // The broker holds a priced order's cash itself from now on.
+      release();
       await this.#write({...entry, orderId: outcome.order.id, status: 'placed'});
       return {outcome: {order: outcome.order, slot, status: 'placed'}, uncertain: false};
     }
@@ -384,7 +399,7 @@ export class OrderRouter {
     const landed = mayHaveLanded(outcome.error);
     // A buy that may have landed keeps its cash until it is found or known never to have arrived.
     if (landed && buying) {
-      this.#promises.keep(entry.clientOrderId, release);
+      this.#promises.keep(entry.clientOrderId, needed, release);
     } else {
       release();
     }
@@ -396,23 +411,6 @@ export class OrderRouter {
       outcome: {reason: outcome.error, slot, status: canWaitFor(outcome.error) ? 'waiting' : 'refused'},
       uncertain: landed || resend !== undefined,
     };
-  }
-
-  /**
-   * Squares the cash promised to an order now seen on the book with what the broker counts. A priced
-   * order is counted by the broker, so its promise is released; an unpriced one keeps it, and after a
-   * restart, when nothing was promised for it, it is promised again before any other buy is sized.
-   */
-  async #squarePromise(pair: TradingPair, entry: JournalEntry, order: PendingOrder): Promise<void> {
-    const unpriced = order.type === OrderType.MARKET && order.side === OrderSide.BUY && !order.sizeInCounter;
-    if (!unpriced) {
-      this.#promises.settle(entry.clientOrderId);
-    } else if (this.#promises.has(entry.clientOrderId)) {
-      this.#promises.link(entry.clientOrderId, order.id);
-    } else {
-      const {release} = await this.#ledger.takeSpendable(pair, spendable => spendable.counter);
-      this.#promises.keep(entry.clientOrderId, release, order.id);
-    }
   }
 
   #write(entry: JournalEntry): Promise<void> {
