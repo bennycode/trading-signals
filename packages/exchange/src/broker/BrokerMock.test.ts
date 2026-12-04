@@ -799,6 +799,56 @@ describe('BrokerMock', () => {
     });
   });
 
+  describe('client order ids', () => {
+    it('keeps the id an order was placed with', async () => {
+      const exchange = createExchange('0', '1000');
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+
+      const order = await exchange.placeLimitOrder(pair, {
+        clientOrderId: 'a-1',
+        price: '90',
+        side: OrderSide.BUY,
+        size: '1',
+      });
+
+      expect(order.clientOrderId).toBe('a-1');
+      expect((await exchange.getOpenOrders(pair))[0]?.clientOrderId, 'an order read back is recognisable by it').toBe(
+        'a-1'
+      );
+    });
+
+    it('refuses a second order under an id it has seen, even once the first has gone', async () => {
+      const exchange = createExchange('0', '1000');
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+      const first = await exchange.placeLimitOrder(pair, {
+        clientOrderId: 'a-1',
+        price: '90',
+        side: OrderSide.BUY,
+        size: '1',
+      });
+      await exchange.cancelOrderById(pair, first.id);
+
+      await expect(
+        exchange.placeLimitOrder(pair, {clientOrderId: 'a-1', price: '90', side: OrderSide.BUY, size: '1'}),
+        'a retried placement must not become a second order'
+      ).rejects.toThrow('is taken');
+    });
+
+    it('leaves an id free when the order under it was refused', async () => {
+      const exchange = createExchange('0', '10');
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+
+      await expect(
+        exchange.placeLimitOrder(pair, {clientOrderId: 'a-1', price: '90', side: OrderSide.BUY, size: '1'})
+      ).rejects.toThrow();
+      exchange.processCandle(createCandle({close: '5', open: '5', openTimeInISO: '2025-01-01T00:01:00.000Z'}));
+
+      await expect(
+        exchange.placeLimitOrder(pair, {clientOrderId: 'a-1', price: '5', side: OrderSide.BUY, size: '1'})
+      ).resolves.toMatchObject({clientOrderId: 'a-1'});
+    });
+  });
+
   describe('1-candle delay', () => {
     it('does not fill orders on the same candle they are placed', async () => {
       const exchange = createExchange('5', '0');

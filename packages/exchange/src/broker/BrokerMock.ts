@@ -246,6 +246,13 @@ export abstract class BrokerMock extends Broker {
       !stopPrice || !lastClose || stopPrice.lt(lastClose),
       `Stop price "${stopPrice?.toFixed()}" is not below the last price "${lastClose?.toFixed()}"`
     );
+    // A venue refuses a second order under an id it has already seen, filled or not.
+    if (options.clientOrderId !== undefined) {
+      assert.ok(
+        !this.#clientOrderIds.has(options.clientOrderId),
+        `Client order id "${options.clientOrderId}" is taken`
+      );
+    }
     const orderId = String(this.#nextOrderId++);
 
     // Validate balance and put amount on hold
@@ -255,8 +262,18 @@ export abstract class BrokerMock extends Broker {
         : {amount: size, currency: pair.base};
     this.#balances.hold(hold.currency, hold.amount);
     this.#orderHolds.set(orderId, hold);
+    // Taken only once the order exists: an order the venue refused never held the id.
+    if (options.clientOrderId !== undefined) {
+      this.#clientOrderIds.add(options.clientOrderId);
+    }
 
-    const base = {id: orderId, pair, side: options.side, size: size.toFixed()};
+    const base = {
+      ...(options.clientOrderId === undefined ? {} : {clientOrderId: options.clientOrderId}),
+      id: orderId,
+      pair,
+      side: options.side,
+      size: size.toFixed(),
+    };
     if (options.type === OrderType.LIMIT && limitPrice) {
       const pending: PendingLimitOrder = {...base, price: limitPrice.toFixed(), type: OrderType.LIMIT};
       this.#pendingOrders.push(pending);
@@ -276,6 +293,13 @@ export abstract class BrokerMock extends Broker {
     this.#pendingOrders.push(pending);
     return pending;
   }
+
+  override get supportsClientOrderIds(): boolean {
+    return true;
+  }
+
+  /** Every client order id an order was ever placed with, which a venue never accepts twice. */
+  readonly #clientOrderIds = new Set<string>();
 
   /** Stop orders are simulated; stop-limit orders are not, see {@link placeOrder}. */
   override get supportsStopLimitOrders(): boolean {

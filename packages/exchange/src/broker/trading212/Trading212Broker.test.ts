@@ -119,6 +119,21 @@ describe('Trading212Broker', {concurrent: false}, () => {
     });
   });
   describe('placeOrder', () => {
+    it('refuses a client order id it would drop, before reaching the venue', async () => {
+      await expect(
+        broker.placeMarketOrder(new TradingPair('AAPL_US_EQ', 'USD'), {
+          clientOrderId: 'momentum:AAPL:buy:2026-12',
+          side: OrderSide.BUY,
+          size: '1',
+          sizeInCounter: false,
+        })
+      ).rejects.toThrow('does not keep client order ids');
+      expect(
+        mockMethods.placeMarketOrder,
+        'an order its caller believes cannot be placed twice must not go out without that guarantee'
+      ).not.toHaveBeenCalled();
+    });
+
     const LIMIT_PAIR = new TradingPair('AMD_US_EQ', 'USD');
     const INSTRUMENTS = [
       {

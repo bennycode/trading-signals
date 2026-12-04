@@ -284,6 +284,30 @@ describe('AlpacaBroker', {concurrent: false}, () => {
       });
     });
 
+    it('sends the client order id its caller chose, and reports it back', async () => {
+      mockMethods.postOrder.mockResolvedValue({
+        client_order_id: 'momentum:AAPL:buy:2026-12',
+        id: 'order-789',
+        limit_price: '100',
+        notional: null,
+        qty: '5',
+        side: AlpacaOrderSide.BUY,
+        type: AlpacaOrderType.LIMIT,
+      });
+
+      const order = await exchange.placeLimitOrder(new TradingPair('AAPL', 'USD'), {
+        clientOrderId: 'momentum:AAPL:buy:2026-12',
+        price: '100',
+        side: OrderSide.BUY,
+        size: '5',
+      });
+
+      expect(mockMethods.postOrder.mock.calls[0]?.[0]).toMatchObject({client_order_id: 'momentum:AAPL:buy:2026-12'});
+      expect(order.clientOrderId, 'whoever placed it recognises the order by the id it chose').toBe(
+        'momentum:AAPL:buy:2026-12'
+      );
+    });
+
     it('places a stock LIMIT SELL order with gtc for whole shares', async () => {
       mockMethods.postOrder.mockResolvedValue({
         id: 'order-456',

@@ -63,6 +63,7 @@ export class AlpacaBrokerMapper {
   static toPendingOrder(order: Order, pair: TradingPair, options: OrderOptions) {
     if (order.type === 'market') {
       const pendingOrder: PendingMarketOrder = {
+        clientOrderId: order.client_order_id,
         id: order.id,
         pair,
         side: options.side,
@@ -79,6 +80,7 @@ export class AlpacaBrokerMapper {
     }
     if (order.type === 'stop') {
       const pendingOrder: PendingStopOrder = {
+        clientOrderId: order.client_order_id,
         id: order.id,
         pair,
         side: options.side,
@@ -91,6 +93,7 @@ export class AlpacaBrokerMapper {
 
     if (order.type === 'stop_limit') {
       const pendingOrder: PendingStopLimitOrder = {
+        clientOrderId: order.client_order_id,
         id: order.id,
         pair,
         price: `${order.limit_price}`,
@@ -103,6 +106,7 @@ export class AlpacaBrokerMapper {
     }
 
     const pendingOrder: PendingLimitOrder = {
+      clientOrderId: order.client_order_id,
       id: order.id,
       pair,
       price: `${order.limit_price}`,
@@ -129,6 +133,7 @@ export class AlpacaBrokerMapper {
 
     if (order.type === 'market') {
       const pendingOrder: PendingMarketOrder = {
+        clientOrderId: order.client_order_id,
         id: order.id,
         pair,
         side,
@@ -148,6 +153,7 @@ export class AlpacaBrokerMapper {
     if (order.stop_price !== null) {
       if (order.limit_price !== null) {
         const pendingStopLimit: PendingStopLimitOrder = {
+          clientOrderId: order.client_order_id,
           id: order.id,
           pair,
           price: order.limit_price,
@@ -160,6 +166,7 @@ export class AlpacaBrokerMapper {
       }
 
       const pendingStop: PendingStopOrder = {
+        clientOrderId: order.client_order_id,
         id: order.id,
         pair,
         side,
@@ -171,6 +178,7 @@ export class AlpacaBrokerMapper {
     }
 
     const pendingOrder: PendingLimitOrder = {
+      clientOrderId: order.client_order_id,
       id: order.id,
       pair,
       price: `${order.limit_price}`,

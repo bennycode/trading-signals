@@ -14,6 +14,12 @@ export {OrderPosition, OrderSide, OrderType} from './orderEnums.js';
 export type {Candle, CandleBase} from '../schemas.js';
 
 interface OrderBase {
+  /**
+   * An id the caller chooses, which the venue keeps with the order and refuses a second order for.
+   * A placement retried after a timeout therefore cannot open a second order, and an order placed
+   * before a restart can be recognised by it. Only on a broker whose `supportsClientOrderIds` says so.
+   */
+  clientOrderId?: string;
   side: OrderSide;
   size: string;
   type: OrderType;
@@ -102,6 +108,8 @@ export function getFilledBaseAmount(fill: Fill): Big {
 }
 
 export interface ExchangePendingOrderBase {
+  /** The id the order was placed with, where the venue keeps one. */
+  clientOrderId?: string;
   id: string;
   pair: TradingPair;
   side: OrderSide;
@@ -450,6 +458,7 @@ export abstract class Broker extends EventEmitter {
     options: Omit<LimitOrderOptions, 'type' | 'sizeInCounter'>
   ): Promise<PendingLimitOrder> {
     return this.placeOrder(pair, {
+      ...this.#clientOrderIdOf(options),
       price: options.price,
       side: options.side,
       size: options.size,
@@ -464,11 +473,33 @@ export abstract class Broker extends EventEmitter {
    */
   placeMarketOrder(pair: TradingPair, options: Omit<MarketOrderOptions, 'type'>): Promise<PendingMarketOrder> {
     return this.placeOrder(pair, {
+      ...this.#clientOrderIdOf(options),
       side: options.side,
       size: options.size,
       sizeInCounter: options.sizeInCounter,
       type: OrderType.MARKET,
     });
+  }
+
+  /** Whether an order can carry a caller-chosen {@link OrderBase.clientOrderId} on this broker. */
+  get supportsClientOrderIds(): boolean {
+    return false;
+  }
+
+  /**
+   * Refuses a client id this broker would drop: an order its caller believes is protected against a
+   * second placement must not be sent without that protection.
+   */
+  #clientOrderIdOf(options: {clientOrderId?: string}): {clientOrderId?: string} {
+    if (options.clientOrderId === undefined) {
+      return {};
+    }
+    if (!this.supportsClientOrderIds) {
+      throw new Error(
+        `${this.getName()} does not keep client order ids, so "${options.clientOrderId}" cannot be sent.`
+      );
+    }
+    return {clientOrderId: options.clientOrderId};
   }
 
   /**
@@ -497,6 +528,7 @@ export abstract class Broker extends EventEmitter {
     options: Omit<StopOrderOptions, 'type' | 'sizeInCounter'>
   ): Promise<PendingStopOrder> {
     return this.placeOrder(pair, {
+      ...this.#clientOrderIdOf(options),
       side: options.side,
       size: options.size,
       sizeInCounter: false,
@@ -517,6 +549,7 @@ export abstract class Broker extends EventEmitter {
     options: Omit<StopLimitOrderOptions, 'type' | 'sizeInCounter'>
   ): Promise<PendingStopLimitOrder> {
     return this.placeOrder(pair, {
+      ...this.#clientOrderIdOf(options),
       price: options.price,
       side: options.side,
       size: options.size,

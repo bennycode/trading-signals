@@ -160,6 +160,11 @@ export class AlpacaBroker extends Broker implements CandleFeed {
     return AlpacaBroker.NAME;
   }
 
+  /** @see https://docs.alpaca.markets/us/docs/working-with-orders#using-client-order-ids */
+  override get supportsClientOrderIds(): boolean {
+    return true;
+  }
+
   getSmallestInterval() {
     return ms('1m');
   }
@@ -415,7 +420,7 @@ export class AlpacaBroker extends Broker implements CandleFeed {
      * submission by querying the id.
      * @see https://docs.alpaca.markets/us/docs/working-with-orders#using-client-order-ids
      */
-    const config = AlpacaBrokerMapper.toOrderRequest(options, symbol, isCrypto, randomUUID());
+    const config = AlpacaBrokerMapper.toOrderRequest(options, symbol, isCrypto, options.clientOrderId ?? randomUUID());
     const order = await this.#alpacaAPI.postOrder(config);
     return AlpacaBrokerMapper.toPendingOrder(order, pair, options);
   }
