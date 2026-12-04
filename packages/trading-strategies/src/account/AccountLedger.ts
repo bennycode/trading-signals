@@ -276,6 +276,23 @@ export class AccountLedger {
     return turn;
   }
 
+  /**
+   * Gives up every instrument a strategy owns, whatever it holds there, once it is removed for good.
+   * What it held is nobody's from then on, so no strategy takes it over as its own.
+   */
+  async disown(strategyId: string, except: ReadonlySet<string> = new Set()): Promise<void> {
+    await this.start();
+    for (const pair of this.ownedBy(strategyId).filter(owned => !except.has(owned.asString('/')))) {
+      await this.withInstrument(pair, async () => {
+        const instrument = pair.asString('/');
+        if (this.#owners.get(instrument) === strategyId) {
+          await this.#store.removeOwner(instrument);
+          this.#owners.delete(instrument);
+        }
+      });
+    }
+  }
+
   /** Who owns the instrument, as of the owners loaded by {@link start}. */
   ownerOf(pair: TradingPair): string | undefined {
     return this.#owners.get(pair.asString('/'));

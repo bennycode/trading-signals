@@ -96,6 +96,17 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
     };
   }
 
+  /** Resolves once no decision of the strategy is under way, so a stopped one has truly stopped. */
+  async settled(strategyId: string): Promise<void> {
+    await this.#turns.get(strategyId);
+  }
+
+  /** Forgets a strategy removed for good, after any decision of it still under way. */
+  async remove(strategyId: string): Promise<void> {
+    await this.settled(strategyId);
+    await this.#router.forget(strategyId);
+  }
+
   /**
    * Asks the strategy for one decision and carries it out, after any decision of the same strategy
    * still under way. Failures are reported as `failure` events rather than thrown, so one bad

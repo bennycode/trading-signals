@@ -82,6 +82,18 @@ vi.mock(import('../logger.js'), () => ({
   logger: {debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn()} as unknown as typeof logger,
 }));
 
+/** A real database in memory, so account strategies keep their owners and journal as in production. */
+vi.mock(import('../database/initializeDatabase.js'), async () => {
+  const {default: Database} = await import('better-sqlite3-multiple-ciphers');
+  const {drizzle} = await import('drizzle-orm/better-sqlite3');
+  const {migrate} = await import('drizzle-orm/better-sqlite3/migrator');
+  const {join} = await import('node:path');
+  const schema = await import('../database/schema.js');
+  const db = drizzle(new Database(':memory:'), {schema});
+  migrate(db, {migrationsFolder: join(import.meta.dirname, '../../migrations')});
+  return {db, initializeDatabase: vi.fn()};
+});
+
 vi.mock(import('../database/models/Account.js'), () => ({
   Account: mockAccountModel as unknown as typeof Account,
 }));
@@ -91,6 +103,7 @@ vi.mock(import('../database/models/Strategy.js'), () => ({
 }));
 
 const {formatStrategyMessage, STRATEGY_ERROR_LOG_MESSAGE, StrategyMonitor} = await import('./StrategyMonitor.js');
+const {createStrategy: createStrategyMock} = await import('trading-strategies');
 const {PlatformDispatcher} = await import('./PlatformDispatcher.js');
 
 /** Wraps `toBeDefined` in an assertion function so the check also narrows the type. */
@@ -279,7 +292,7 @@ describe('StrategyMonitor interval-driven strategies', () => {
   it('runs the strategy on a clock instead of subscribing to a pair', async () => {
     const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
 
-    await monitor.subscribeToStrategy(createStrategyRow({strategyName: '@typedtrader/strategy-momentum-portfolio'}));
+    await monitor.subscribeToStrategy(createStrategyRow({strategyName: '@typedtrader/strategy-interval-test'}));
 
     await vi.waitFor(() => expect(mockStrategy.onTrigger).toHaveBeenCalledTimes(1));
     expect(
@@ -329,5 +342,55 @@ describe('StrategyMonitor interval-driven strategies', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('StrategyMonitor account strategies', () => {
+  it('runs a strategy that trades many instruments on its account, not as a pair strategy', async () => {
+    mockAccountModel.findByPk.mockReturnValue({
+      apiKey: 'key',
+      apiSecret: 'secret',
+      exchange: 'Alpaca',
+      id: 7,
+      isPaper: true,
+      userId: 'telegram:42',
+    });
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+
+    await monitor.subscribeToStrategy(
+      createStrategyRow({config: '{}', id: 99, pair: '*', strategyName: '@typedtrader/strategy-momentum-portfolio'})
+    );
+
+    expect(
+      vi.mocked(createStrategyMock),
+      'an account strategy is not built as a single-pair strategy'
+    ).not.toHaveBeenCalledWith('@typedtrader/strategy-momentum-portfolio', expect.anything());
+    // The stand-in broker can read nothing, so the first decision fails, and is reported rather than thrown.
+    await vi.waitFor(() =>
+      expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({strategyId: '99'}), STRATEGY_ERROR_LOG_MESSAGE)
+    );
+    await expect(monitor.unsubscribeFromStrategy(99)).resolves.toBeUndefined();
+    await monitor.stop();
+  });
+
+  it('does not let a pair strategy and an account strategy share an account', async () => {
+    mockAccountModel.findByPk.mockReturnValue({
+      apiKey: 'key',
+      apiSecret: 'secret',
+      exchange: 'Alpaca',
+      id: 7,
+      isPaper: true,
+      userId: 'telegram:42',
+    });
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+    await monitor.subscribeToStrategy(createStrategyRow({id: 200}));
+
+    await expect(
+      monitor.subscribeToStrategy(
+        createStrategyRow({config: '{}', id: 201, pair: '*', strategyName: '@typedtrader/strategy-momentum-portfolio'})
+      ),
+      'a pair strategy would cancel the portfolio floor on its pair when it stops'
+    ).rejects.toThrow(/cannot share an account/);
+    await monitor.stop();
   });
 });

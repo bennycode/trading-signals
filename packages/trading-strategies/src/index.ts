@@ -1,5 +1,11 @@
 export * from './account/index.js';
 export * from './strategy-momentum-portfolio/index.js';
+export {
+  createAccountStrategy,
+  getAccountStrategyNames,
+  isAccountStrategy,
+  type HostedAccountStrategy,
+} from './strategy/AccountStrategyRegistry.js';
 export * from './backtest/index.js';
 export * from './engine/index.js';
 export * from './strategy/index.js';

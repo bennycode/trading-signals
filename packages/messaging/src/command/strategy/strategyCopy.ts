@@ -1,5 +1,5 @@
 import {TradingPair} from '@typedtrader/exchange';
-import {createStrategy} from 'trading-strategies';
+import {createStrategy, isAccountStrategy} from 'trading-strategies';
 import {Strategy, type StrategyAttributes} from '../../database/models/Strategy.js';
 import {assertId} from '../../validation/assertId.js';
 import {getAccountOrError} from '../../validation/getAccountOrError.js';
@@ -37,6 +37,9 @@ export const strategyCopy = async (request: string, userId: string): Promise<Str
   try {
     const sourceId = assertId(sourceIdStr);
     const source = Strategy.findByPk(sourceId);
+    if (source && isAccountStrategy(source.strategyName)) {
+      return {message: 'A strategy that trades a whole account cannot be copied. Add a new one with /strategyAdd.'};
+    }
 
     if (!source) {
       return {message: `Strategy with ID "${sourceId}" not found`};

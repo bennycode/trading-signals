@@ -98,7 +98,7 @@ export class MomentumPortfolio implements AccountStrategy {
   /** Set by whoever runs the strategy, to tell its user what it did. */
   onMessage?: (text: string) => void;
   /** Set by whoever runs the strategy, to keep its state across restarts. */
-  onSave?: (state: MomentumState) => void;
+  onSave?: () => void;
 
   constructor(options: {
     config: MomentumPortfolioConfig;
@@ -401,6 +401,6 @@ export class MomentumPortfolio implements AccountStrategy {
 
   #save(state: MomentumState): void {
     this.#state = state;
-    this.onSave?.(state);
+    this.onSave?.();
   }
 }
