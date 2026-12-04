@@ -1,13 +1,13 @@
 import {randomUUID} from 'node:crypto';
 import Big from 'big.js';
-import {OrderPosition, OrderSide, OrderType} from '@typedtrader/exchange';
+import {OrderSide, OrderType} from '@typedtrader/exchange';
 import type {Broker, Fill, PendingOrder, TradingPair, TradingRules} from '@typedtrader/exchange';
 import {AdviceExecutor} from '../trader/AdviceExecutor.js';
-import {OrderSizeBelowMinimumError} from '../trader/OrderSizeBelowMinimumError.js';
 import {sameOrder} from '../trader/sameOrder.js';
 import type {OrderAdvice} from '../trader/TradingSessionTypes.js';
-import type {AccountLedger, AccountSnapshot} from './AccountLedger.js';
+import type {AccountLedger, AccountSnapshot, InstrumentTurn} from './AccountLedger.js';
 import type {JournalEntry, OrderJournal} from './OrderJournal.js';
+import {canWaitFor, mayHaveLanded, ownedBase, UNANSWERED_FOR_MS, workingOrder} from './routing.js';
 
 export type RouterBroker = Pick<
   Broker,
@@ -26,9 +26,9 @@ export type DesiredOrder = {readonly advice: OrderAdvice; readonly slot: string}
 
 /**
  * What became of a slot. `waiting` will be tried again on the strategy's next decision: there was no
- * cash for it yet, the market was shut, an earlier placement is still unresolved, or the slot's order
- * ended since the strategy decided, which makes the decision stale. `refused` will not succeed however
- * often it is tried.
+ * cash for it yet, the market was shut, something on the instrument is still unresolved, or the slot's
+ * order ended since the strategy decided, which makes the decision stale. `refused` will not succeed
+ * however often it is tried.
  */
 export type RouteOutcome = {readonly slot: string} & (
   | {readonly order: PendingOrder; readonly status: 'kept' | 'placed'}
@@ -36,36 +36,18 @@ export type RouteOutcome = {readonly slot: string} & (
   | {readonly reason: Error; readonly status: 'refused' | 'waiting'}
 );
 
-const WAITING = /insufficient|buying power|market is closed|market closed|not open|halted|outside .*hours/i;
-/** A venue refusing an id it has already seen: the order sent under it exists. */
-const DUPLICATE_ID = /client.?order.?id.*(unique|taken|exists|duplicate)|duplicate.*client/i;
-
-/**
- * Whether the request may have reached the broker even though it failed: a timeout, a server error,
- * a venue that says so itself (IBKR), or a refusal of a client order id that is already in use.
- */
-function mayHaveLanded(error: Error): boolean {
-  const status = 'status' in error && typeof error.status === 'number' ? error.status : undefined;
-  return (
-    status === 0 ||
-    (status !== undefined && status >= 500) ||
-    error.name === 'IbkrAmbiguousOrderError' ||
-    DUPLICATE_ID.test(error.message)
-  );
-}
-
-function canWaitFor(error: Error): boolean {
-  return error instanceof OrderSizeBelowMinimumError || mayHaveLanded(error) || WAITING.test(error.message);
-}
-
-function ownedBase(snapshot: AccountSnapshot, pair: TradingPair): Big {
-  const held = snapshot.balances.find(balance => balance.currency === pair.base);
-  return held && held.position === OrderPosition.LONG ? new Big(held.available).plus(held.hold) : new Big(0);
-}
-
 const waiting = (slot: string, reason: string): RouteOutcome => ({reason: new Error(reason), slot, status: 'waiting'});
 
 type Slot = {entry: JournalEntry; order?: PendingOrder};
+
+/** The strategy's slots as the broker has them, after every journal entry was squared with it. */
+type Reconciled = {
+  /** Slots whose order ended since the strategy decided, so acting on its decision would be stale. */
+  ended: Set<string>;
+  slots: Map<string, Slot>;
+  /** Slots with a placement or cancel that nothing has settled yet, which block the instrument. */
+  unresolved: Set<string>;
+};
 
 /**
  * The only writer of orders on an account.
@@ -77,31 +59,46 @@ type Slot = {entry: JournalEntry; order?: PendingOrder};
  * Every change to an instrument runs in that instrument's turn on the {@link AccountLedger}, which
  * also claims the instrument for the strategy, so two strategies can never trade the same one and a
  * slow placement on one instrument never holds up another. Each order is written to the
- * {@link OrderJournal} before it is sent, under a client order id where the broker keeps them, so a
- * placement whose answer was lost is found again rather than sent twice.
+ * {@link OrderJournal} before it is sent, under a client order id where the broker keeps them.
  *
- * Known limit: a buy sized in cash and cut down to the cash there was is placed smaller than asked,
- * and asking for it again replaces it, since the order on the book no longer matches the request.
+ * While anything on an instrument is unresolved, a placement whose answer was lost or a cancel not yet
+ * seen to land, nothing else on it is changed: every slot waits until a reading settles it. That is
+ * what keeps a lost answer from becoming a second order, and a cancel that has not landed from being
+ * followed by a replacement that buys twice.
+ *
+ * It relies on the broker reporting cash held by resting orders as not spendable, which IBKR does not
+ * do yet. Known limit: a buy sized in cash and cut down to the cash there was is placed smaller than
+ * asked, and asking for it again replaces it.
  */
 export class OrderRouter {
   readonly #broker: RouterBroker;
   readonly #journal: OrderJournal;
   readonly #ledger: AccountLedger;
+  readonly #now: () => number;
   readonly #executors = new Map<string, Promise<{executor: AdviceExecutor; rules: TradingRules}>>();
-  /** Cash promised to orders the broker cannot price yet, by order id, until each fills or ends. */
-  readonly #unpriced = new Map<string, {instrument: string; release: () => void}>();
+  /** Cash promised to buys the broker cannot price yet, by client order id, until each is settled. */
+  readonly #unpriced = new Map<string, {orderId?: string; release: () => void}>();
 
-  constructor(options: {broker: RouterBroker; journal: OrderJournal; ledger: AccountLedger}) {
+  constructor(options: {broker: RouterBroker; journal: OrderJournal; ledger: AccountLedger; now?: () => number}) {
     this.#broker = options.broker;
     this.#journal = options.journal;
     this.#ledger = options.ledger;
+    this.#now = options.now ?? Date.now;
     this.#ledger.onFill(this.#onFill);
   }
 
   readonly #onFill = (fill: Fill): void => {
-    this.#unpriced.get(fill.order_id)?.release();
-    this.#unpriced.delete(fill.order_id);
+    for (const [clientOrderId, promise] of this.#unpriced) {
+      if (promise.orderId === fill.order_id) {
+        this.#settleUnpriced(clientOrderId);
+      }
+    }
   };
+
+  #settleUnpriced(clientOrderId: string): void {
+    this.#unpriced.get(clientOrderId)?.release();
+    this.#unpriced.delete(clientOrderId);
+  }
 
   /** Makes the strategy's orders on the instrument the ones it asks for, slot by slot. */
   route(strategyId: string, pair: TradingPair, desired: readonly DesiredOrder[]): Promise<RouteOutcome[]> {
@@ -112,173 +109,205 @@ export class OrderRouter {
     return this.#ledger.withInstrument(pair, async turn => {
       await turn.claim(strategyId);
       const snapshot = await turn.read();
-      const {ended, slots} = await this.#currentSlots(strategyId, pair, snapshot);
-      const outcomes: RouteOutcome[] = [];
-      const wanted = new Set(slotNames);
-
-      for (const [slot, current] of slots) {
-        if (!wanted.has(slot)) {
-          outcomes.push(await this.#withdraw(current, slot));
-        }
+      const state = await this.#reconcile(strategyId, pair, snapshot);
+      if (state.unresolved.size > 0) {
+        const affected = new Set([...state.slots.keys(), ...state.unresolved, ...slotNames]);
+        return [...affected].map(slot => waiting(slot, `An order on ${pair.asString('/')} is still unresolved.`));
       }
-      for (const order of desired) {
-        const current = slots.get(order.slot);
-        if (ended.has(order.slot)) {
-          outcomes.push(waiting(order.slot, `The order in slot "${order.slot}" ended since the strategy decided.`));
-        } else if (
-          current &&
-          !current.order &&
-          current.entry.status === 'placing' &&
-          !this.#broker.supportsClientOrderIds
-        ) {
-          outcomes.push(waiting(order.slot, `An earlier order in slot "${order.slot}" is still unaccounted for.`));
-        } else {
-          outcomes.push(await this.#settle(strategyId, pair, snapshot, order, current));
-        }
-      }
-      return outcomes;
+      return this.#apply(turn, strategyId, pair, snapshot, state, desired);
     });
   }
 
-  /**
-   * The strategy's slots on the instrument with the order working in each, and the slots whose order
-   * has ended since the last route: filled, cancelled, or never sent.
-   */
-  async #currentSlots(
-    strategyId: string,
-    pair: TradingPair,
-    snapshot: AccountSnapshot
-  ): Promise<{ended: Set<string>; slots: Map<string, Slot>}> {
+  /** Squares every journal entry of the strategy on the instrument with what the broker has. */
+  async #reconcile(strategyId: string, pair: TradingPair, snapshot: AccountSnapshot): Promise<Reconciled> {
     const instrument = pair.asString('/');
     const open = snapshot.openOrders.get(instrument) ?? [];
-    this.#releaseEndedUnpriced(instrument, open);
-
     const entries = (await this.#journal.entries(instrument)).filter(entry => entry.strategyId === strategyId);
     const linked = new Set(entries.map(entry => entry.orderId));
     const unaccounted = open.filter(order => !linked.has(order.id));
-    const lost = entries.filter(entry => entry.status === 'placing');
-    const slots = new Map<string, Slot>();
-    const ended = new Set<string>();
+    const lost = entries.filter(entry => entry.status === 'placing' && !workingOrder(entry, open)).length;
+    const state: Reconciled = {ended: new Set(), slots: new Map(), unresolved: new Set()};
 
     for (const entry of entries) {
-      const working = open.find(
-        order =>
-          order.id === entry.orderId ||
-          (order.clientOrderId !== undefined && order.clientOrderId === entry.clientOrderId)
-      );
-      if (working) {
-        slots.set(entry.slot, {entry, order: working});
+      const working = workingOrder(entry, open);
+      if (entry.status === 'cancelling') {
+        await this.#reconcileCancel(pair, entry, working, state);
+      } else if (working) {
+        if (entry.status === 'placing') {
+          await this.#write({...entry, orderId: working.id, status: 'placed'});
+        }
+        this.#notePrice(entry.clientOrderId, working.id);
+        state.slots.set(entry.slot, {entry, order: working});
       } else if (entry.status === 'placed') {
-        await this.#journal.remove(entry);
-        ended.add(entry.slot);
+        await this.#end(entry, state);
       } else {
-        await this.#recover(pair, entry, {lost: lost.length, unaccounted}, slots, ended);
+        await this.#reconcileLost(pair, entry, {lost, unaccounted}, state);
       }
     }
-    return {ended, slots};
+    return state;
+  }
+
+  /** A cancel is settled once the order has left the book; until then it is sent again. */
+  async #reconcileCancel(
+    pair: TradingPair,
+    entry: JournalEntry,
+    working: PendingOrder | undefined,
+    state: Reconciled
+  ): Promise<void> {
+    if (working) {
+      await this.#broker.cancelOrderById(pair, working.id);
+      state.unresolved.add(entry.slot);
+      return;
+    }
+    if (await this.#filledMeanwhile(pair, entry)) {
+      state.ended.add(entry.slot);
+    }
+    await this.#forget(entry);
   }
 
   /**
    * Where an order went whose placement never got an answer. With client order ids the broker is asked
-   * by the id: still working, finished, or not received, which makes sending it again under the same
-   * id safe. Without them, the order on the instrument that no slot accounts for is the one, but only
-   * when exactly one placement is lost and exactly one order is unaccounted for, so it cannot be
-   * matched to the wrong slot. With no order unaccounted for, it either never arrived or already
-   * filled, which cannot be told apart, so the slot waits for the strategy to decide again. Otherwise
-   * the entry stays until it can be matched.
+   * by the id: still working, finished, or not received, in which case sending it again under that id
+   * is safe. Without them, the order on the instrument that no slot accounts for is the one, but only
+   * when exactly one placement is lost and exactly one order is unaccounted for. Anything else holds
+   * the instrument, for at most {@link UNANSWERED_FOR_MS}, after which the order is taken never to have
+   * arrived.
    */
-  async #recover(
+  async #reconcileLost(
     pair: TradingPair,
     entry: JournalEntry,
     context: {lost: number; unaccounted: readonly PendingOrder[]},
-    slots: Map<string, Slot>,
-    ended: Set<string>
+    state: Reconciled
   ): Promise<void> {
+    const expired = this.#now() - entry.writtenAt > UNANSWERED_FOR_MS;
     if (this.#broker.supportsClientOrderIds) {
-      const state = await this.#broker.findOrderByClientId(pair, entry.clientOrderId);
-      if (state?.kind === 'open') {
-        await this.#journal.write({...entry, orderId: state.order.id, status: 'placed'});
-        slots.set(entry.slot, {entry, order: state.order});
-      } else if (state?.kind === 'closed') {
-        await this.#journal.remove(entry);
-        ended.add(entry.slot);
+      const found = await this.#broker.findOrderByClientId(pair, entry.clientOrderId);
+      if (found?.kind === 'open') {
+        await this.#write({...entry, orderId: found.order.id, status: 'placed'});
+        this.#notePrice(entry.clientOrderId, found.order.id);
+        state.slots.set(entry.slot, {entry, order: found.order});
+      } else if (found?.kind === 'closed') {
+        await this.#end(entry, state);
+      } else if (expired) {
+        await this.#forget(entry);
       } else {
-        slots.set(entry.slot, {entry});
+        // Not received yet: a resend under the same id is safe, so the slot is free to settle.
+        state.slots.set(entry.slot, {entry});
       }
       return;
     }
     const [only] = context.unaccounted;
     if (only && context.lost === 1 && context.unaccounted.length === 1) {
-      await this.#journal.write({...entry, orderId: only.id, status: 'placed'});
-      slots.set(entry.slot, {entry, order: only});
-    } else if (context.unaccounted.length === 0) {
-      // Nothing on the instrument is unaccounted for: it never arrived or has already filled.
-      await this.#journal.remove(entry);
-      ended.add(entry.slot);
+      await this.#write({...entry, orderId: only.id, status: 'placed'});
+      this.#notePrice(entry.clientOrderId, only.id);
+      state.slots.set(entry.slot, {entry, order: only});
+    } else if (expired) {
+      // Never arrived and already filled look the same, so the strategy decides again.
+      await this.#end(entry, state);
     } else {
-      slots.set(entry.slot, {entry});
+      state.unresolved.add(entry.slot);
     }
   }
 
-  /** Cash promised to an unpriced order on this instrument is released once the order is gone. */
-  #releaseEndedUnpriced(instrument: string, open: readonly PendingOrder[]): void {
-    const ids = new Set(open.map(order => order.id));
-    for (const [id, promise] of this.#unpriced) {
-      if (promise.instrument === instrument && !ids.has(id)) {
-        promise.release();
-        this.#unpriced.delete(id);
-      }
-    }
-  }
-
-  /**
-   * Cancels a slot no longer wanted. A placement still unaccounted for keeps its entry, so the order is
-   * cancelled once it turns up instead of living on with nothing following it.
-   */
-  async #withdraw(current: Slot, slot: string): Promise<RouteOutcome> {
-    if (!current.order) {
-      return waiting(slot, `The order in slot "${slot}" cannot be cancelled until it is found.`);
-    }
-    await this.#broker.cancelOrderById(current.order.pair, current.order.id);
-    await this.#journal.remove(current.entry);
-    return {slot, status: 'cancelled'};
-  }
-
-  async #settle(
+  async #apply(
+    turn: InstrumentTurn,
     strategyId: string,
     pair: TradingPair,
     snapshot: AccountSnapshot,
-    desired: DesiredOrder,
-    current: Slot | undefined
-  ): Promise<RouteOutcome> {
+    state: Reconciled,
+    desired: readonly DesiredOrder[]
+  ): Promise<RouteOutcome[]> {
     const {executor, rules} = await this.#executorFor(pair);
-    if (current?.order && sameOrder(desired.advice, current.order, {ownedBase: ownedBase(snapshot, pair), rules})) {
-      return {order: current.order, slot: desired.slot, status: 'kept'};
-    }
-    if (current?.order) {
-      await this.#broker.cancelOrderById(pair, current.order.id);
-      await this.#journal.remove(current.entry);
-      if (await this.#filledMeanwhile(pair, current.entry)) {
-        return waiting(desired.slot, `The order in slot "${desired.slot}" filled before it could be replaced.`);
+    const owned = ownedBase(snapshot, pair);
+    const wanted = new Set(desired.map(order => order.slot));
+    const outcomes = new Map<string, RouteOutcome>();
+    const toCancel = [...state.slots.values()].filter(slot => !wanted.has(slot.entry.slot));
+    const toPlace: DesiredOrder[] = [];
+
+    for (const order of desired) {
+      const current = state.slots.get(order.slot);
+      if (state.ended.has(order.slot)) {
+        outcomes.set(
+          order.slot,
+          waiting(order.slot, `The order in slot "${order.slot}" ended since the strategy decided.`)
+        );
+      } else if (current?.order && sameOrder(order.advice, current.order, {ownedBase: owned, rules})) {
+        outcomes.set(order.slot, {order: current.order, slot: order.slot, status: 'kept'});
+      } else {
+        if (current?.order) {
+          toCancel.push(current);
+        }
+        toPlace.push(order);
       }
     }
-    // A placement still unaccounted for is resent under the id it was first sent with, accepted only once.
-    const resend = current && !current.order ? current.entry.clientOrderId : undefined;
-    const entry: JournalEntry = {
-      clientOrderId: resend ?? `${strategyId}.${desired.slot}.${randomUUID().slice(0, 13)}`,
-      instrument: pair.asString('/'),
-      slot: desired.slot,
-      status: 'placing',
-      strategyId,
-    };
-    await this.#journal.write(entry);
-    return this.#place(pair, executor, entry, desired);
+
+    const blocked = await this.#cancelAndConfirm(turn, pair, toCancel, wanted, outcomes);
+    for (const order of toPlace) {
+      if (!blocked.has(order.slot)) {
+        outcomes.set(order.slot, await this.#place(strategyId, pair, executor, order, state.slots.get(order.slot)));
+      }
+    }
+    return [...outcomes.values()];
   }
 
   /**
-   * Whether a cancelled order filled, wholly or in part, before the cancel reached the broker: a venue
-   * may answer a cancel for an order it has just filled without saying so. Only a broker that keeps
-   * client order ids can be asked.
+   * Cancels, then reads the instrument again to see each order gone. One still listed keeps its entry
+   * as `cancelling` and blocks its slot, since a replacement sent now could fill beside it. One that
+   * filled before the cancel landed makes the slot's decision stale. A dropped slot whose placement is
+   * not yet received keeps its entry, so the order is cancelled once it turns up. Returns the slots
+   * that cannot be placed this time.
+   */
+  async #cancelAndConfirm(
+    turn: InstrumentTurn,
+    pair: TradingPair,
+    toCancel: readonly Slot[],
+    wanted: ReadonlySet<string>,
+    outcomes: Map<string, RouteOutcome>
+  ): Promise<Set<string>> {
+    const blocked = new Set<string>();
+    const cancelling: JournalEntry[] = [];
+    for (const {entry, order} of toCancel) {
+      if (!order) {
+        outcomes.set(
+          entry.slot,
+          waiting(entry.slot, `The order in slot "${entry.slot}" cannot be cancelled until it is found.`)
+        );
+        continue;
+      }
+      await this.#broker.cancelOrderById(pair, order.id);
+      const marked: JournalEntry = {...entry, orderId: order.id, status: 'cancelling'};
+      await this.#write(marked);
+      cancelling.push(marked);
+    }
+    if (cancelling.length === 0) {
+      return blocked;
+    }
+    const open = (await turn.read()).openOrders.get(pair.asString('/')) ?? [];
+    for (const entry of cancelling) {
+      if (workingOrder(entry, open)) {
+        blocked.add(entry.slot);
+        outcomes.set(entry.slot, waiting(entry.slot, `The order in slot "${entry.slot}" has not left the book yet.`));
+        continue;
+      }
+      const filled = await this.#filledMeanwhile(pair, entry);
+      await this.#forget(entry);
+      if (!wanted.has(entry.slot)) {
+        outcomes.set(entry.slot, {slot: entry.slot, status: 'cancelled'});
+      } else if (filled) {
+        blocked.add(entry.slot);
+        outcomes.set(
+          entry.slot,
+          waiting(entry.slot, `The order in slot "${entry.slot}" filled before it was replaced.`)
+        );
+      }
+    }
+    return blocked;
+  }
+
+  /**
+   * Whether an order filled, wholly or in part, before the cancel reached the broker: a venue may
+   * answer a cancel for an order it has just filled without saying so. Only a broker that keeps client
+   * order ids can be asked.
    */
   async #filledMeanwhile(pair: TradingPair, entry: JournalEntry): Promise<boolean> {
     if (!this.#broker.supportsClientOrderIds) {
@@ -289,49 +318,86 @@ export class OrderRouter {
   }
 
   async #place(
+    strategyId: string,
     pair: TradingPair,
     executor: AdviceExecutor,
-    entry: JournalEntry,
-    desired: DesiredOrder
+    desired: DesiredOrder,
+    current: Slot | undefined
   ): Promise<RouteOutcome> {
-    const {advice} = desired;
+    const {advice, slot} = desired;
+    // A placement not yet received is resent under the id it was first sent with, accepted only once.
+    const resend = current && !current.order ? current.entry : undefined;
+    const entry: JournalEntry = resend ?? {
+      clientOrderId: `${strategyId}.${slot}.${randomUUID().slice(0, 13)}`,
+      instrument: pair.asString('/'),
+      slot,
+      status: 'placing',
+      strategyId,
+      writtenAt: this.#now(),
+    };
     let needed = new Big(0);
     const {release, spendable} = await this.#ledger.takeSpendable(pair, available => {
       needed = executor.counterNeeded(advice, available);
       return needed;
     });
-    const buying = advice.side === OrderSide.BUY;
-    if (buying && (needed.gt(spendable.counter) || spendable.counter.eq(0))) {
+    if (advice.side === OrderSide.BUY && (needed.gt(spendable.counter) || spendable.counter.eq(0))) {
       release();
-      await this.#journal.remove(entry);
-      return waiting(
-        desired.slot,
-        `Slot "${desired.slot}" needs ${needed.toFixed()} ${pair.counter} that is not free.`
-      );
+      // A resend keeps its entry: the first attempt is not known to have failed.
+      return waiting(slot, `Slot "${slot}" needs ${needed.toFixed()} ${pair.counter} that is not free.`);
+    }
+    if (!resend) {
+      await this.#write(entry);
     }
 
     const naming = this.#broker.supportsClientOrderIds ? {clientOrderId: entry.clientOrderId} : {};
     const outcome = await executor.execute(advice, spendable, naming);
+    // A market buy for a quantity names no price, so the broker cannot hold its cash; the router does.
+    const unpriced = advice.type === OrderType.MARKET && advice.side === OrderSide.BUY && advice.amountIn === 'base';
 
     if (outcome.status === 'PLACED') {
-      const {order} = outcome;
-      // Settled before the journal is written, so a failed write cannot strand the promised cash.
-      if (order.type === OrderType.MARKET && order.side === OrderSide.BUY && !order.sizeInCounter) {
-        // A market buy for a quantity names no price, so the broker cannot hold its cash yet.
-        this.#unpriced.set(order.id, {instrument: entry.instrument, release});
+      if (unpriced) {
+        this.#unpriced.set(entry.clientOrderId, {orderId: outcome.order.id, release});
       } else {
         release();
       }
-      await this.#journal.write({...entry, orderId: order.id, status: 'placed'});
-      return {order, slot: desired.slot, status: 'placed'};
+      await this.#write({...entry, orderId: outcome.order.id, status: 'placed'});
+      return {order: outcome.order, slot, status: 'placed'};
     }
 
-    release();
-    // An answer that never came may still mean the order arrived, so the entry stays to be found again.
-    if (!mayHaveLanded(outcome.error)) {
+    const landed = mayHaveLanded(outcome.error);
+    if (landed && unpriced) {
+      this.#unpriced.set(entry.clientOrderId, {release});
+    } else {
+      release();
+    }
+    // An answer that never came, or a resend refused, may still mean an order arrived: the entry stays.
+    if (!landed && !resend) {
       await this.#journal.remove(entry);
     }
-    return {reason: outcome.error, slot: desired.slot, status: canWaitFor(outcome.error) ? 'waiting' : 'refused'};
+    return {reason: outcome.error, slot, status: canWaitFor(outcome.error) ? 'waiting' : 'refused'};
+  }
+
+  /** Links cash promised to an unpriced buy to the order the broker created for it. */
+  #notePrice(clientOrderId: string, orderId: string): void {
+    const promise = this.#unpriced.get(clientOrderId);
+    if (promise) {
+      promise.orderId = orderId;
+    }
+  }
+
+  #write(entry: JournalEntry): Promise<void> {
+    return this.#journal.write({...entry, writtenAt: this.#now()});
+  }
+
+  /** The slot's order ended since the strategy decided. */
+  async #end(entry: JournalEntry, state: Reconciled): Promise<void> {
+    state.ended.add(entry.slot);
+    await this.#forget(entry);
+  }
+
+  async #forget(entry: JournalEntry): Promise<void> {
+    this.#settleUnpriced(entry.clientOrderId);
+    await this.#journal.remove(entry);
   }
 
   /** One executor per instrument, since its trading rules and fees cost two requests to learn. */

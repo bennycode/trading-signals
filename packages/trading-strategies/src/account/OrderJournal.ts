@@ -1,16 +1,19 @@
 /**
  * The order a strategy has in one slot of one instrument, written before it is sent.
  *
- * `placing` means the order may or may not have reached the broker: the answer has not come back,
- * or never did. `placed` means the broker answered with the order's id.
+ * `placing` means the order may or may not have reached the broker: the answer has not come back, or
+ * never did. `placed` means the broker answered with the order's id. `cancelling` means a cancel was
+ * sent and the order has not yet been seen to leave the book.
  */
 export type JournalEntry = {
   readonly clientOrderId: string;
   readonly instrument: string;
   readonly orderId?: string;
   readonly slot: string;
-  readonly status: 'placed' | 'placing';
+  readonly status: 'cancelling' | 'placed' | 'placing';
   readonly strategyId: string;
+  /** When the entry was last written, in milliseconds, which bounds how long an unanswered one waits. */
+  readonly writtenAt: number;
 };
 
 /**
