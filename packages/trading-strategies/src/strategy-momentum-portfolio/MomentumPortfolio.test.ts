@@ -10,6 +10,7 @@ import {OrderRouter} from '../account/OrderRouter.js';
 import {MomentumPortfolio, windowKey} from './MomentumPortfolio.js';
 
 const ONE_DAY = 86_400_000;
+const ONE_HOUR = 3_600_000;
 const START = Date.UTC(2025, 0, 1);
 /** Enough daily history to rank on: a year of formation, a month of skip and the range's warm-up. */
 const DAYS = 360;
@@ -162,6 +163,114 @@ describe('MomentumPortfolio', () => {
     const held = (await broker.listBalances()).filter(balance => ['AAA', 'BBB', 'CCC'].includes(balance.currency));
     expect(held, 'every limit filled').toHaveLength(3);
     expect(portfolio.state.entries, 'filled entries are let go, so a later stop-out is not bought back').toEqual({});
+  });
+
+  it('enters new names at market inside the regular session, where a limit could be left behind', async () => {
+    const {at, broker, ledger, market, router, universe} = createAccount(growth);
+    // Friday 10:00 in New York, the day the latest candle opened.
+    const now = at() - ONE_DAY + 15 * ONE_HOUR;
+    const fresh = {
+      ...market,
+      // Each latest minute stamped right now, so only the session can keep a limit off the buy.
+      getRecentCandlesForPairs: async (pairs: readonly TradingPair[], count: number) =>
+        new Map(
+          [...(await market.getRecentCandlesForPairs(pairs, count))].map(([key, candles]) => [
+            key,
+            candles.map(candle => ({...candle, openTimeInMillis: now})),
+          ])
+        ),
+    };
+    const runtime = new AccountRuntime({ledger, market: fresh, now: () => now, router});
+    const portfolio = new MomentumPortfolio({
+      config: {dryRun: false, extendedHours: true, topN: 3},
+      id: 'momentum',
+      universe,
+    });
+
+    await runtime.decideOnce(portfolio);
+    const [order] = await broker.getOpenOrders(new TradingPair('AAA', 'USD'));
+
+    expect(order?.type).toBe(OrderType.MARKET);
+    expect(portfolio.state.entries, 'a market buy is not waited for').toEqual({});
+  });
+
+  it('routes the swaps of resting limits before an expired entry, so their cash is free when it buys', async () => {
+    const {at, broker, ledger, market, router, universe} = createAccount(growth);
+    const clock = {now: at() - ONE_DAY};
+    const runtime = new AccountRuntime({ledger, market, now: () => clock.now, router});
+    const portfolio = new MomentumPortfolio({
+      config: {dryRun: false, extendedHours: true, topN: 3},
+      id: 'momentum',
+      universe,
+    });
+    const aaa = new TradingPair('AAA', 'USD');
+    await runtime.decideOnce(portfolio);
+    const [expired] = await broker.getOpenOrders(aaa);
+    await broker.cancelOrderById(aaa, expired?.id ?? '');
+
+    clock.now += 15 * ONE_HOUR;
+    const outcome = await runtime.decideOnce(portfolio);
+
+    expect(outcome.map(({pair}) => pair.base)).toEqual(['BBB', 'CCC', 'AAA']);
+  });
+
+  it('swaps an entry limit still resting at the open for a market buy of the same cash', async () => {
+    const {at, broker, ledger, market, router, universe} = createAccount(growth);
+    const clock = {now: at() - ONE_DAY};
+    const runtime = new AccountRuntime({ledger, market, now: () => clock.now, router});
+    const portfolio = new MomentumPortfolio({
+      config: {dryRun: false, extendedHours: true, topN: 3},
+      id: 'momentum',
+      universe,
+    });
+    const aaa = new TradingPair('AAA', 'USD');
+    await runtime.decideOnce(portfolio);
+    const planned = portfolio.state.entries.AAA;
+
+    clock.now += 15 * ONE_HOUR;
+    await runtime.decideOnce(portfolio);
+    const working = await broker.getOpenOrders(aaa);
+
+    expect(
+      working.map(order => order.type),
+      'the limit is gone, a market buy in its place'
+    ).toEqual([OrderType.MARKET]);
+    expect(new Big(working[0]?.size ?? 0).eq(planned ?? -1), 'spending what the limit held back').toBe(true);
+    await runtime.decideOnce(portfolio);
+    expect(
+      (await broker.getOpenOrders(aaa)).map(order => order.id),
+      'the market buy still working is left alone'
+    ).toEqual([working[0]?.id]);
+    const unread = await portfolio.decide({
+      market,
+      now: clock.now,
+      owned: [],
+      snapshot: {
+        balances: [{available: '30000', currency: 'USD', hold: '0', position: OrderPosition.LONG}],
+        openOrders: new Map(),
+        unread: new Set(['AAA/USD']),
+      },
+    });
+    expect(
+      unread.map(({pair}) => pair.base),
+      'an entry whose orders could not be read may still have its limit working'
+    ).not.toContain('AAA');
+    const [swapped] = await broker.getOpenOrders(new TradingPair('BBB', 'USD'));
+    const limit = swapped && {...swapped, price: '1', type: OrderType.LIMIT};
+    const crowded = await portfolio.decide({
+      market,
+      now: clock.now,
+      owned: [],
+      snapshot: {
+        balances: [{available: '30000', currency: 'USD', hold: '0', position: OrderPosition.LONG}],
+        openOrders: new Map(limit ? [['BBB/USD', [limit, {...limit, id: 'placed-by-hand'}]]] : []),
+        unread: new Set<string>(),
+      },
+    });
+    expect(
+      crowded.map(({pair}) => pair.base),
+      'a second limit beside the entry is not the router to replace, and could fill alongside'
+    ).not.toContain('BBB');
   });
 
   it('places an entry again whose limit expired unfilled, and nothing else', async () => {
