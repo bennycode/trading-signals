@@ -1,7 +1,7 @@
 import {describe, it, vi} from 'vitest';
 import type {ExpectStatic} from 'vitest';
 import type {Candle} from '@typedtrader/exchange';
-import type {TradingSessionStrategy} from '../trader/index.js';
+import type {Strategy} from '../strategy/Strategy.js';
 import {BuyBelowSellAbove} from '../strategy-buy-below-sell-above/buyBelowSellAbove.js';
 import {BuyOnce} from '../strategy-buy-once/buyOnce.js';
 import {CoinFlip} from '../strategy-coin-flip/coinFlip.js';
@@ -42,7 +42,7 @@ const week = loadCandles();
  */
 async function outcome(
   expect: ExpectStatic,
-  make: () => TradingSessionStrategy,
+  make: () => Strategy,
   candles: Candle[],
   balances: Balances,
   options: {beforeEachRun?: () => void; history?: Candle[]} = {}
