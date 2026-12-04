@@ -28,7 +28,7 @@ import {
 import type {CandleFeed, MarketDataSource} from '../MarketDataSource.js';
 import type {TradingPair} from '../TradingPair.js';
 import {createAlpacaSymbol, isAlpacaCryptoSymbol} from './alpacaSymbol.js';
-import {AlpacaOrderStatus} from './api/schema/OrderSchema.js';
+import {AlpacaOrderSide, AlpacaOrderStatus, type Order} from './api/schema/OrderSchema.js';
 import {AlpacaAPI} from './api/AlpacaAPI.js';
 import {alpacaTradingWebSocket, type AlpacaTradingConnection} from './AlpacaTradingWebSocket.js';
 import {TradeUpdateEvent, type TradeUpdateMessage} from './api/schema/TradingStreamSchema.js';
@@ -295,16 +295,43 @@ export class AlpacaBroker extends Broker implements CandleFeed {
      * The Alpaca exchange handles available portfolio cash within the "Account API"
      * @see https://alpaca.markets/docs/api-references/trading-api/account/
      */
-    const account = await this.#alpacaAPI.getAccount();
+    const [account, openOrders] = await Promise.all([
+      this.#alpacaAPI.getAccount(),
+      this.#alpacaAPI.getOrders({status: 'open'}),
+    ]);
+    const cash = new Big(account.cash);
+    const committed = AlpacaBroker.#cashCommitted(openOrders);
 
     balances.push({
-      available: new Big(account.cash).toFixed(),
+      available: (committed.gt(cash) ? new Big(0) : cash.minus(committed)).toFixed(),
       currency: account.currency,
-      hold: '0',
+      hold: (committed.gt(cash) ? cash : committed).toFixed(),
       position: OrderPosition.LONG,
     });
 
     return balances;
+  }
+
+  /**
+   * Cash that open buy orders have spoken for. Alpaca leaves `cash` untouched while a buy rests,
+   * and the buying-power fields that do move are scaled by the account's margin multiplier, so the
+   * part still free to spend is worked out from the orders themselves: what remains unfilled, at the
+   * price each one names. A market order for a quantity names no price until it fills, so it is not
+   * counted; one for an amount of cash is.
+   */
+  static #cashCommitted(orders: readonly Order[]): Big {
+    return orders
+      .filter(order => order.side === AlpacaOrderSide.BUY)
+      .reduce((sum, order) => {
+        if (order.notional !== null) {
+          return sum.plus(order.notional);
+        }
+        const price = order.limit_price ?? order.stop_price;
+        if (price === null || order.qty === null) {
+          return sum;
+        }
+        return sum.plus(new Big(order.qty).minus(order.filled_qty).mul(price));
+      }, new Big(0));
   }
 
   async cancelOpenOrders(pair: TradingPair): Promise<string[]> {
