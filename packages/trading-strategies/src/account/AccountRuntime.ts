@@ -135,6 +135,11 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
         return [];
       }
       const decision = await strategy.decide({market: this.#market, now: this.#now(), owned, snapshot});
+      // Routed twice from one reading, the second route could not tell a fill it saw from one it did not.
+      const instruments = decision.map(({pair}) => pair.asString('/'));
+      if (new Set(instruments).size !== instruments.length) {
+        throw new Error(`A decision names each instrument once, but ${instruments.join(', ')} repeats one.`);
+      }
 
       const outcome: {outcomes: RouteOutcome[]; pair: TradingPair}[] = [];
       for (const {orders, pair} of decision) {
@@ -150,7 +155,7 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
           continue;
         }
         try {
-          outcome.push({outcomes: await this.#route(strategy.id, pair, orders, stopped), pair});
+          outcome.push({outcomes: await this.#route(strategy.id, pair, orders, stopped, snapshot), pair});
         } catch (error) {
           this.#fail(strategy.id, error);
         }
@@ -172,11 +177,12 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
     strategyId: string,
     pair: TradingPair,
     orders: readonly DesiredOrder[],
-    stopped: () => boolean
+    stopped: () => boolean,
+    decidedOn: AccountSnapshot
   ): Promise<RouteOutcome[]> {
     let outcomes: RouteOutcome[];
     try {
-      outcomes = await this.#router.route(strategyId, pair, orders, () => !stopped());
+      outcomes = await this.#router.route(strategyId, pair, orders, {decidedOn, stillWanted: () => !stopped()});
     } finally {
       // Followed once owned, so its orders are in every reading from now on.
       if (this.#ledger.ownerOf(pair) !== undefined) {

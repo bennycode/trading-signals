@@ -268,6 +268,42 @@ describe('OrderRouter', () => {
     ).toEqual(['waiting']);
   });
 
+  it('does not take over an instrument with orders no strategy placed', async () => {
+    const {broker, ledger, router} = createAccount();
+    await broker.placeLimitOrder(aapl, {price: '95', side: OrderSide.BUY, size: '1'});
+
+    const outcomes = await router.route('scalp', aapl, [{advice: limitBuy('100'), slot: 'entry'}]);
+
+    expect(outcomes.map(outcome => outcome.status)).toEqual(['waiting']);
+    expect(ledger.ownerOf(aapl), 'the manual order keeps it out of every strategy').toBeUndefined();
+  });
+
+  it('does not take over an instrument someone holds by hand', async () => {
+    const {broker, ledger, router} = createAccount();
+    await broker.placeMarketOrder(aapl, {side: OrderSide.BUY, size: '1', sizeInCounter: false});
+    broker.processCandle(candle(aapl, '100', 1));
+
+    const outcomes = await router.route('scalp', aapl, [{advice: limitBuy('90'), slot: 'entry'}]);
+
+    expect(outcomes.map(outcome => outcome.status)).toEqual(['waiting']);
+    expect(ledger.ownerOf(aapl), 'its floor would sell their shares too').toBeUndefined();
+  });
+
+  it('acts on a decision made from a reading that already showed the fill', async () => {
+    const {broker, ledger, router} = createAccount();
+    await router.route('scalp', aapl, [{advice: limitBuy('100'), slot: 'entry'}]);
+    broker.processCandle(candle(aapl, '100', 1));
+    ledger.follow(aapl);
+    const decidedOn = await ledger.read();
+
+    const outcomes = await router.route('scalp', aapl, [{advice: limitBuy('100'), slot: 'entry'}], {decidedOn});
+
+    expect(
+      outcomes.map(outcome => outcome.status),
+      'the strategy saw the fill and still wants this'
+    ).toEqual(['placed']);
+  });
+
   it('sends no buy that needs more cash than is free', async () => {
     const {broker, router} = createAccount('1000');
 
