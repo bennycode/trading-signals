@@ -67,9 +67,11 @@ export function applyTradingRules(size: Big, options: OrderOptions, rules: Tradi
     return null;
   }
 
-  // Check minimum notional
-  if (options.type === OrderType.LIMIT) {
-    const price = roundDownToIncrement(new Big(options.price), new Big(rules.counter_increment));
+  // Minimum notional, for the orders that name the price they will trade at.
+  const named =
+    options.type === OrderType.LIMIT ? options.price : options.type === OrderType.STOP ? options.stopPrice : undefined;
+  if (named !== undefined) {
+    const price = roundDownToIncrement(new Big(named), new Big(rules.counter_increment));
     if (rounded.mul(price).lt(rules.counter_min_size)) {
       return null;
     }

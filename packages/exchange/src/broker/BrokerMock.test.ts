@@ -465,6 +465,16 @@ describe('BrokerMock', () => {
       ).rejects.toThrow('not simulated');
     });
 
+    it('refuses a stop worth less than the minimum order value', async () => {
+      const exchange = createExchange('5', '0');
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+
+      await expect(
+        exchange.placeStopOrder(pair, {side: OrderSide.SELL, size: '0.001', stopPrice: '95'}),
+        '0.001 at 95 is 0.095, below the minimum of 1 a limit order at the same price is refused for'
+      ).rejects.toThrow('violates the trading rules');
+    });
+
     it('judges a stop against the last price of its own instrument', async () => {
       const exchange = createExchange('5', '0');
       exchange.processCandle(createCandle({close: '100', open: '100'}));
