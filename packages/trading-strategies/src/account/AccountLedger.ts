@@ -1,5 +1,6 @@
 import Big from 'big.js';
-import type {Balance, Broker, ExchangeAvailableBalance, Fill, PendingOrder, TradingPair} from '@typedtrader/exchange';
+import {TradingPair} from '@typedtrader/exchange';
+import type {Balance, Broker, ExchangeAvailableBalance, Fill, PendingOrder} from '@typedtrader/exchange';
 import type {OwnershipStore} from './OwnershipStore.js';
 
 export type LedgerBroker = Pick<
@@ -12,7 +13,23 @@ export type AccountSnapshot = {
   readonly balances: readonly Balance[];
   /** The open orders of every instrument the ledger follows, by `pair.asString('/')`. */
   readonly openOrders: ReadonlyMap<string, readonly PendingOrder[]>;
+  /**
+   * Followed instruments whose orders could not be read in time, by `pair.asString('/')`. They are
+   * missing from `openOrders`, which says nothing about whether orders are working in them.
+   */
+  readonly unread: ReadonlySet<string>;
 };
+
+/** How long a reading waits for one instrument's orders before leaving it out. */
+const ORDER_READ_TIMEOUT_MS = 20_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} did not answer within ${ms} ms.`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
 
 /** Advice on an instrument another strategy owns, which no amount of waiting makes placeable. */
 export class InstrumentOwnedError extends Error {
@@ -126,6 +143,42 @@ export class AccountLedger {
     this.#followed.set(pair.asString('/'), pair);
   }
 
+  /** When each order read still under way began, by instrument, so a stalled one is not joined by more. */
+  readonly #orderReads = new Map<string, Set<number>>();
+
+  /**
+   * An instrument's open orders, from a read started now, so it lists everything placed before it was
+   * asked for. While an earlier read of the instrument has stalled past {@link ORDER_READ_TIMEOUT_MS},
+   * it fails at once rather than starting another: a broker that retries forever would otherwise
+   * collect one request per attempt.
+   */
+  #openOrders(pair: TradingPair): Promise<PendingOrder[]> {
+    const instrument = pair.asString('/');
+    const now = Date.now();
+    const underWay = this.#orderReads.get(instrument) ?? new Set<number>();
+    if ([...underWay].some(startedAt => now - startedAt >= ORDER_READ_TIMEOUT_MS)) {
+      return Promise.reject(new Error(`${instrument} orders are still not answering.`));
+    }
+    // Its own token, so two reads begun in the same millisecond are still told apart.
+    const token = now + underWay.size / 1000;
+    underWay.add(token);
+    this.#orderReads.set(instrument, underWay);
+    const read = this.#broker.getOpenOrders(pair);
+    const forget = () => {
+      underWay.delete(token);
+      if (underWay.size === 0 && this.#orderReads.get(instrument) === underWay) {
+        this.#orderReads.delete(instrument);
+      }
+    };
+    void read.then(forget, forget);
+    return withTimeout(read, ORDER_READ_TIMEOUT_MS, `${instrument} orders`);
+  }
+
+  /** Leaves the instrument's orders out of readings, once nothing depends on them any more. */
+  unfollow(pair: TradingPair): void {
+    this.#followed.delete(pair.asString('/'));
+  }
+
   read(): Promise<AccountSnapshot> {
     // Asked for while a reading is already waiting to start: that one began after this ask too.
     if (this.#queued) {
@@ -149,18 +202,37 @@ export class AccountLedger {
     return queued;
   }
 
-  async #readNow(pairs: readonly TradingPair[]): Promise<AccountSnapshot> {
+  /**
+   * A reading of the instruments' orders and the balances. `strict` fails when an instrument's orders
+   * cannot be read, for the one instrument a turn is about; otherwise such an instrument is left out of
+   * the reading, so one that cannot be read never blocks every other reading on the account.
+   */
+  async #readNow(pairs: readonly TradingPair[], strict = false): Promise<AccountSnapshot> {
     /*
      * Orders first, balances after. An order that fills between the two reads is then either still
      * listed or already in the balances, never in neither, which would make a live position look
      * like an instrument with nothing in it.
      */
-    const orders = await Promise.all(pairs.map(pair => this.#broker.getOpenOrders(pair)));
-    const balances = await this.#broker.listBalances();
-    return {
-      balances,
-      openOrders: new Map(pairs.map((pair, index) => [pair.asString('/'), orders[index] ?? []])),
-    };
+    const orders = await Promise.allSettled(pairs.map(pair => this.#openOrders(pair)));
+    // A turn that cannot read its instrument fails here, without waiting for the balances too.
+    const failed = orders.find(read => read.status === 'rejected');
+    if (strict && failed?.status === 'rejected') {
+      throw failed.reason;
+    }
+    const balances = await withTimeout(this.#broker.listBalances(), ORDER_READ_TIMEOUT_MS, 'Balances');
+    const openOrders = new Map<string, readonly PendingOrder[]>();
+    const unread = new Set<string>();
+    for (const [index, pair] of pairs.entries()) {
+      const read = orders[index];
+      if (read?.status === 'fulfilled') {
+        openOrders.set(pair.asString('/'), read.value);
+      } else if (strict) {
+        throw read?.reason;
+      } else {
+        unread.add(pair.asString('/'));
+      }
+    }
+    return {balances, openOrders, unread};
   }
 
   /**
@@ -181,7 +253,8 @@ export class AccountLedger {
       try {
         return await change({
           claim: during(id => this.#claim(pair, id)),
-          read: () => (open ? this.#readNow([pair]) : Promise.reject(new Error(`The turn on ${instrument} is over.`))),
+          read: () =>
+            open ? this.#readNow([pair], true) : Promise.reject(new Error(`The turn on ${instrument} is over.`)),
           releaseIfIdle: during(id => this.#releaseIfIdle(pair, id)),
         });
       } finally {
@@ -206,6 +279,13 @@ export class AccountLedger {
   /** Who owns the instrument, as of the owners loaded by {@link start}. */
   ownerOf(pair: TradingPair): string | undefined {
     return this.#owners.get(pair.asString('/'));
+  }
+
+  /** Every instrument the strategy owns, as of the owners loaded by {@link start}. */
+  ownedBy(strategyId: string): TradingPair[] {
+    return [...this.#owners]
+      .filter(([, owner]) => owner === strategyId)
+      .map(([instrument]) => TradingPair.fromString(instrument, '/'));
   }
 
   /** {@link InstrumentTurn.claim}, in a turn of its own. */
@@ -240,7 +320,7 @@ export class AccountLedger {
     if (this.#owners.get(instrument) !== strategyId) {
       return;
     }
-    const {balances, openOrders} = await this.#readNow([pair]);
+    const {balances, openOrders} = await this.#readNow([pair], true);
     const held = balances.find(balance => balance.currency === pair.base);
     const quantity = new Big(held?.available ?? 0).plus(held?.hold ?? 0);
     if (quantity.eq(0) && (openOrders.get(instrument) ?? []).length === 0) {

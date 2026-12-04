@@ -123,13 +123,25 @@ export class OrderRouter {
   }
 
   /** Makes the strategy's orders on the instrument the ones it asks for, slot by slot. */
-  async route(strategyId: string, pair: TradingPair, desired: readonly DesiredOrder[]): Promise<RouteOutcome[]> {
+  /**
+   * `stillWanted` is asked when the instrument's turn begins, which can be a while after the route was
+   * asked for; a route no longer wanted then changes nothing.
+   */
+  async route(
+    strategyId: string,
+    pair: TradingPair,
+    desired: readonly DesiredOrder[],
+    stillWanted: () => boolean = () => true
+  ): Promise<RouteOutcome[]> {
     const slotNames = desired.map(order => order.slot);
     if (new Set(slotNames).size !== slotNames.length) {
       throw new Error(`Each slot can hold one order, but ${slotNames.join(', ')} repeats one.`);
     }
     await this.start();
     return this.#ledger.withInstrument(pair, async turn => {
+      if (!stillWanted()) {
+        return [];
+      }
       await turn.claim(strategyId);
       const snapshot = await turn.read();
       const state = await this.#reconciler.reconcile(strategyId, pair, snapshot);
