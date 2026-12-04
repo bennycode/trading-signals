@@ -91,6 +91,7 @@ vi.mock(import('../database/models/Strategy.js'), () => ({
 }));
 
 const {formatStrategyMessage, STRATEGY_ERROR_LOG_MESSAGE, StrategyMonitor} = await import('./StrategyMonitor.js');
+const {createStrategy: createStrategyMock} = await import('trading-strategies');
 const {PlatformDispatcher} = await import('./PlatformDispatcher.js');
 
 /** Wraps `toBeDefined` in an assertion function so the check also narrows the type. */
@@ -279,7 +280,7 @@ describe('StrategyMonitor interval-driven strategies', () => {
   it('runs the strategy on a clock instead of subscribing to a pair', async () => {
     const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
 
-    await monitor.subscribeToStrategy(createStrategyRow({strategyName: '@typedtrader/strategy-momentum-portfolio'}));
+    await monitor.subscribeToStrategy(createStrategyRow({strategyName: '@typedtrader/strategy-interval-test'}));
 
     await vi.waitFor(() => expect(mockStrategy.onTrigger).toHaveBeenCalledTimes(1));
     expect(
@@ -329,5 +330,30 @@ describe('StrategyMonitor interval-driven strategies', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('StrategyMonitor account strategies', () => {
+  it('runs a strategy that trades many instruments on its account, not as a pair strategy', async () => {
+    mockAccountModel.findByPk.mockReturnValue({
+      apiKey: 'key',
+      apiSecret: 'secret',
+      exchange: 'Alpaca',
+      id: 7,
+      isPaper: true,
+      userId: 'telegram:42',
+    });
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+
+    await monitor.subscribeToStrategy(
+      createStrategyRow({config: '{}', id: 99, pair: '*', strategyName: '@typedtrader/strategy-momentum-portfolio'})
+    );
+
+    expect(
+      vi.mocked(createStrategyMock),
+      'an account strategy is not built as a single-pair strategy'
+    ).not.toHaveBeenCalledWith('@typedtrader/strategy-momentum-portfolio', expect.anything());
+    await expect(monitor.unsubscribeFromStrategy(99)).resolves.toBeUndefined();
+    await monitor.stop();
   });
 });

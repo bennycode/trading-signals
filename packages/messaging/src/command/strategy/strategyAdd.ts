@@ -1,5 +1,11 @@
 import {TradingPair} from '@typedtrader/exchange';
-import {getStrategyNames, createStrategy} from 'trading-strategies';
+import {
+  createAccountStrategy,
+  createStrategy,
+  getAccountStrategyNames,
+  getStrategyNames,
+  isAccountStrategy,
+} from 'trading-strategies';
 import {Strategy, type StrategyAttributes} from '../../database/models/Strategy.js';
 import {assertId} from '../../validation/assertId.js';
 import {getAccountOrError} from '../../validation/getAccountOrError.js';
@@ -9,17 +15,24 @@ export interface StrategyAddResult {
   strategy?: StrategyAttributes;
 }
 
+/** Stored in place of a pair by strategies that trade many instruments on their account. */
+export const ACCOUNT_WIDE = '*';
+
 /*
+ * Request Example: "/strategyAdd @typedtrader/strategy-momentum-portfolio 1 {"dryRun":true}"
  * Request Example: "/strategyAdd @typedtrader/strategy-buy-once 1 SHOP,USD"
  * Request Example: "/strategyAdd @typedtrader/strategy-buy-once 1 SHOP,USD {"buyAt":"150"}"
  * Format: "<strategyName> <accountId> <pair> [configJSON]"
  */
 export const strategyAdd = async (request: string, userId: string): Promise<StrategyAddResult> => {
   const parts = request.trim().split(' ');
+  if (isAccountStrategy(parts[0] ?? '')) {
+    return addAccountStrategy(parts, userId);
+  }
 
   if (parts.length < 3) {
     return {
-      message: `Invalid format. Usage: /strategyAdd <strategyName> <accountId> <pair> [configJSON]\nExample: /strategyAdd @typedtrader/strategy-buy-once 1 SHOP,USD\nAvailable strategies: ${getStrategyNames().join(', ')}`,
+      message: `Invalid format. Usage: /strategyAdd <strategyName> <accountId> <pair> [configJSON]\nExample: /strategyAdd @typedtrader/strategy-buy-once 1 SHOP,USD\nAvailable strategies: ${[...getStrategyNames(), ...getAccountStrategyNames()].join(', ')}`,
     };
   }
 
@@ -67,3 +80,22 @@ export const strategyAdd = async (request: string, userId: string): Promise<Stra
     return {message: 'Error creating strategy'};
   }
 };
+
+/** "<strategyName> <accountId> [configJSON]": the strategy picks its own instruments. */
+function addAccountStrategy(parts: string[], userId: string): StrategyAddResult {
+  const [strategyName = '', accountIdStr = '', ...configParts] = parts;
+  const configJson = configParts.length > 0 ? configParts.join(' ') : '{}';
+  try {
+    const config: unknown = JSON.parse(configJson);
+    const account = getAccountOrError(userId, assertId(accountIdStr));
+    // Validates the config the same way it will be read when the strategy starts.
+    createAccountStrategy(strategyName, {config, id: 'new'});
+    const row = Strategy.create({accountId: account.id, config: configJson, pair: ACCOUNT_WIDE, strategyName});
+    return {
+      message: `Strategy created (ID: ${row.id})\nStrategy: ${strategyName}\nAccount: ${account.name}`,
+      strategy: row,
+    };
+  } catch (error) {
+    return {message: `Error creating strategy: ${error instanceof Error ? error.message : String(error)}`};
+  }
+}
