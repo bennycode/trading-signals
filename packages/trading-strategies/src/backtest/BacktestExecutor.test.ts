@@ -334,8 +334,10 @@ describe('BacktestExecutor', () => {
       expect(result.finalBaseBalance.toFixed(2)).toBe('0.00');
       expect(result.finalCounterBalance.toFixed(2)).toBe('1000.00');
 
-      // Dropped advice is reported, not silently swallowed — one skip per advising candle
-      expect(result.skippedAdvices).toHaveLength(2);
+      expect(
+        result.skippedAdvices,
+        'dropped advice is reported, and ends the run there the way it ends a live session'
+      ).toHaveLength(1);
       expect(result.skippedAdvices[0]?.reason).toContain('below minimum');
       expect(result.skippedAdvices[0]?.advice.side).toBe(OrderSide.SELL);
     });
@@ -789,7 +791,7 @@ describe('BacktestExecutor', () => {
       const result = await new BacktestExecutor(config).execute();
 
       expect(result.trades).toHaveLength(0);
-      expect(result.skippedAdvices).toHaveLength(2);
+      expect(result.skippedAdvices).toHaveLength(1);
       expect(result.skippedAdvices[0]?.reason).toContain('below the minimum');
     });
 

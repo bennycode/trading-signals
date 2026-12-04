@@ -105,13 +105,20 @@ export class BacktestExecutor {
 
       if (outcome.status === 'PLACED') {
         this.#orderAdviceMap.set(outcome.order.id, advice);
-      } else {
-        skippedAdvices.push({
-          advice,
-          openTimeInISO: candle.openTimeInISO,
-          reason: outcome.error.message,
-        });
+        continue;
       }
+
+      /*
+       * A live session reports advice it could not place as an error, and the monitor running it
+       * stops the strategy and cancels its orders. Trading on past that point would measure a run
+       * that never happens.
+       */
+      skippedAdvices.push({
+        advice,
+        openTimeInISO: candle.openTimeInISO,
+        reason: outcome.error.message,
+      });
+      break;
     }
 
     /*
