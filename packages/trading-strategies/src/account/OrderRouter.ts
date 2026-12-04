@@ -122,8 +122,11 @@ export class OrderRouter {
     });
   }
 
-  /** Makes the strategy's orders on the instrument the ones it asks for, slot by slot. */
   /**
+   * Makes the strategy's orders on the instrument the ones it asks for, slot by slot.
+   *
+   * `decidedOn` is the reading the strategy decided from. An order that ended since the last route makes
+   * the decision stale, unless that reading already showed it gone: then the strategy decided knowing.
    * `stillWanted` is asked when the instrument's turn begins, which can be a while after the route was
    * asked for; a route no longer wanted then changes nothing.
    */
@@ -131,8 +134,9 @@ export class OrderRouter {
     strategyId: string,
     pair: TradingPair,
     desired: readonly DesiredOrder[],
-    stillWanted: () => boolean = () => true
+    options: {decidedOn?: AccountSnapshot; stillWanted?: () => boolean} = {}
   ): Promise<RouteOutcome[]> {
+    const {decidedOn, stillWanted = () => true} = options;
     const slotNames = desired.map(order => order.slot);
     if (new Set(slotNames).size !== slotNames.length) {
       throw new Error(`Each slot can hold one order, but ${slotNames.join(', ')} repeats one.`);
@@ -145,6 +149,12 @@ export class OrderRouter {
       await turn.claim(strategyId);
       const snapshot = await turn.read();
       const state = await this.#reconciler.reconcile(strategyId, pair, snapshot);
+      const seen = decidedOn?.openOrders.get(pair.asString('/'));
+      for (const [slot, orderId] of state.ended) {
+        if (seen !== undefined && orderId !== undefined && !seen.some(order => order.id === orderId)) {
+          state.ended.delete(slot);
+        }
+      }
       if (state.unresolved.size > 0) {
         const affected = new Set([...state.slots.keys(), ...state.unresolved, ...slotNames]);
         return [...affected].map(slot => waiting(slot, `An order on ${pair.asString('/')} is still unresolved.`));
@@ -267,7 +277,7 @@ export class OrderRouter {
       await this.#reconciler.forget(entry);
       if (filled) {
         // Whatever the slot, a fill the strategy did not know of makes its whole decision stale.
-        stale.ended.add(entry.slot);
+        stale.ended.set(entry.slot, entry.orderId);
       }
       if (!wanted.has(entry.slot)) {
         outcomes.set(entry.slot, {slot: entry.slot, status: 'cancelled'});

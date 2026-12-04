@@ -9,8 +9,8 @@ export type Slot = {entry: JournalEntry; order?: PendingOrder};
 
 /** The strategy's slots as the broker has them, after every journal entry was squared with it. */
 export type Reconciled = {
-  /** Slots whose order ended since the strategy decided, so acting on its decision would be stale. */
-  ended: Set<string>;
+  /** Slots whose order ended since the last route, with that order's id where the broker gave one. */
+  ended: Map<string, string | undefined>;
   slots: Map<string, Slot>;
   /** Slots with a placement or cancel that nothing has settled yet, which block the instrument. */
   unresolved: Set<string>;
@@ -47,7 +47,7 @@ export class Reconciler {
     const linked = new Set(entries.map(entry => entry.orderId));
     const unaccounted = open.filter(order => !linked.has(order.id));
     const lost = entries.filter(entry => entry.status === 'placing' && !workingOrder(entry, open)).length;
-    const state: Reconciled = {ended: new Set(), slots: new Map(), unresolved: new Set()};
+    const state: Reconciled = {ended: new Map(), slots: new Map(), unresolved: new Set()};
 
     for (const entry of entries) {
       const working = workingOrder(entry, open);
@@ -81,7 +81,7 @@ export class Reconciler {
       return;
     }
     if (await this.filledMeanwhile(pair, entry)) {
-      state.ended.add(entry.slot);
+      state.ended.set(entry.slot, entry.orderId);
     }
     await this.forget(entry);
   }
@@ -149,9 +149,9 @@ export class Reconciler {
     return this.#journal.write({...entry, writtenAt: this.#now()});
   }
 
-  /** The slot's order ended since the strategy decided. */
+  /** The slot's order ended since the last route. */
   async #end(entry: JournalEntry, state: Reconciled): Promise<void> {
-    state.ended.add(entry.slot);
+    state.ended.set(entry.slot, entry.orderId);
     await this.forget(entry);
   }
 

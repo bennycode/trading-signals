@@ -150,7 +150,7 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
           continue;
         }
         try {
-          outcome.push({outcomes: await this.#route(strategy.id, pair, orders, stopped), pair});
+          outcome.push({outcomes: await this.#route(strategy.id, pair, orders, stopped, snapshot), pair});
         } catch (error) {
           this.#fail(strategy.id, error);
         }
@@ -172,11 +172,12 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
     strategyId: string,
     pair: TradingPair,
     orders: readonly DesiredOrder[],
-    stopped: () => boolean
+    stopped: () => boolean,
+    decidedOn: AccountSnapshot
   ): Promise<RouteOutcome[]> {
     let outcomes: RouteOutcome[];
     try {
-      outcomes = await this.#router.route(strategyId, pair, orders, () => !stopped());
+      outcomes = await this.#router.route(strategyId, pair, orders, {decidedOn, stillWanted: () => !stopped()});
     } finally {
       // Followed once owned, so its orders are in every reading from now on.
       if (this.#ledger.ownerOf(pair) !== undefined) {
