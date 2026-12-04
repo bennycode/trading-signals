@@ -23,6 +23,25 @@ export function marketFillPrice(side: OrderSide, candle: CandleRange, slippageRa
 }
 
 /**
+ * A stop sell triggers once the candle trades at or below its trigger, a stop buy once it trades at
+ * or above, and either then fills like a market order. A candle that opens beyond the trigger has
+ * gapped through it, so the fill is the open, not the trigger: the stop could not have sold at a
+ * price the market never traded. Returns `null` when the candle never reached the trigger.
+ */
+export function stopTriggerPrice(side: OrderSide, stopPrice: Big, candle: CandleRange) {
+  if (side === OrderSide.SELL) {
+    if (candle.low.gt(stopPrice)) {
+      return null;
+    }
+    return candle.open.lt(stopPrice) ? candle.open : stopPrice;
+  }
+  if (candle.high.lt(stopPrice)) {
+    return null;
+  }
+  return candle.open.gt(stopPrice) ? candle.open : stopPrice;
+}
+
+/**
  * A limit buy fills once the candle trades at or below its price, a limit sell once it
  * trades at or above. Either way the fill gets price improvement from the candle open.
  * Returns `null` when the candle never reached the limit.

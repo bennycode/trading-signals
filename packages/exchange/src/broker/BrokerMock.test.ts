@@ -352,6 +352,77 @@ describe('BrokerMock', () => {
     });
   });
 
+  describe('stop orders', () => {
+    const next = (bar: {high: string; low: string; open: string; close: string}) =>
+      createCandle({...bar, openTimeInISO: '2025-01-01T00:01:00.000Z', openTimeInMillis: 1735689660000});
+
+    it('rests while the market stays above a stop sell', async () => {
+      const exchange = createExchange('5', '0');
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+      await exchange.placeStopOrder(pair, {side: OrderSide.SELL, size: '2', stopPrice: '95'});
+
+      const fills = exchange.processCandle(next({close: '98', high: '101', low: '96', open: '99'}));
+
+      expect(fills, 'the low of 96 never reached the trigger at 95').toHaveLength(0);
+      expect(await exchange.getOpenOrders(pair)).toHaveLength(1);
+    });
+
+    it('sells at the trigger once the market trades through it', async () => {
+      const exchange = createExchange('5', '0');
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+      await exchange.placeStopOrder(pair, {side: OrderSide.SELL, size: '2', stopPrice: '95'});
+
+      const fills = exchange.processCandle(next({close: '93', high: '99', low: '92', open: '98'}));
+
+      expect(fills).toHaveLength(1);
+      expect(fills[0]?.price).toBe('95');
+      expect(fills[0]?.size).toBe('2');
+    });
+
+    it('sells at the open when the market gaps through the trigger', async () => {
+      const exchange = createExchange('5', '0');
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+      await exchange.placeStopOrder(pair, {side: OrderSide.SELL, size: '2', stopPrice: '95'});
+
+      const fills = exchange.processCandle(next({close: '88', high: '91', low: '87', open: '90'}));
+
+      expect(fills[0]?.price, 'nothing traded at 95 on a bar that opened at 90').toBe('90');
+    });
+
+    it('slips from where it was triggered, like the market order it becomes', async () => {
+      const exchange = createExchange('5', '0', {rate: new Big('0.01')});
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+      await exchange.placeStopOrder(pair, {side: OrderSide.SELL, size: '2', stopPrice: '95'});
+
+      const fills = exchange.processCandle(next({close: '93', high: '99', low: '92', open: '98'}));
+
+      expect(fills[0]?.price).toBe('94.05');
+    });
+
+    it('holds the base it would sell, and releases it on cancel', async () => {
+      const exchange = createExchange('5', '0');
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+      await exchange.placeStopOrder(pair, {side: OrderSide.SELL, size: '2', stopPrice: '95'});
+
+      const held = await exchange.getAvailableBalances(pair);
+      expect(held.base.toFixed(), 'a resting stop has taken what it protects off the table').toBe('3');
+
+      await exchange.cancelOpenOrders(pair);
+
+      const released = await exchange.getAvailableBalances(pair);
+      expect(released.base.toFixed()).toBe('5');
+    });
+
+    it('still refuses a stop-limit, whose fill it cannot check', async () => {
+      const exchange = createExchange('5', '0');
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+
+      await expect(
+        exchange.placeStopLimitOrder(pair, {price: '94', side: OrderSide.SELL, size: '2', stopPrice: '95'})
+      ).rejects.toThrow('not simulated');
+    });
+  });
+
   describe('balance tracking', () => {
     it('puts counter on hold when placing a buy order', async () => {
       const exchange = createExchange('0', '10000');
