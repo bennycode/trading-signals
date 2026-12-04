@@ -148,6 +148,20 @@ describe('OrderRouter', () => {
     expect(open.map(order => ('price' in order ? order.price : undefined))).toEqual(['95']);
   });
 
+  it('places nothing on a decision made before a dropped slot filled, whatever the new slot is called', async () => {
+    const {broker, router} = createAccount();
+    await router.route('scalp', aapl, [{advice: limitBuy('100'), slot: 'entry'}]);
+    // Filled at the broker after the strategy decided to rename the slot, before the cancel landed.
+    broker.slowCancels = true;
+    broker.processCandle(candle(aapl, '100', 1));
+    broker.slowCancels = false;
+
+    const renamed = await router.route('scalp', aapl, [{advice: limitBuy('100'), slot: 'new-entry'}]);
+
+    expect(renamed.find(outcome => outcome.slot === 'new-entry')?.status, 'it would buy a second time').toBe('waiting');
+    expect(await broker.getOpenOrders(aapl)).toEqual([]);
+  });
+
   it('refuses an instrument another strategy owns', async () => {
     const {router} = createAccount();
     await router.route('momentum', aapl, [{advice: limitBuy('90'), slot: 'entry'}]);

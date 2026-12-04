@@ -182,7 +182,7 @@ export class OrderRouter {
         outcomes.set(slot, waiting(slot, `The order in slot "${slot}" cannot be cancelled until it is found.`));
       }
     }
-    const blocked = await this.#cancelAndConfirm(turn, pair, toCancel, wanted, outcomes);
+    const blocked = await this.#cancelAndConfirm(turn, pair, toCancel, wanted, outcomes, state);
     // An order that ended since the strategy decided makes the whole decision stale, renamed slots too.
     for (const order of toPlace) {
       if (state.ended.size > 0 && !blocked.has(order.slot)) {
@@ -222,7 +222,8 @@ export class OrderRouter {
     pair: TradingPair,
     toCancel: readonly Slot[],
     wanted: ReadonlySet<string>,
-    outcomes: Map<string, RouteOutcome>
+    outcomes: Map<string, RouteOutcome>,
+    stale: Reconciled
   ): Promise<Set<string>> {
     const blocked = new Set<string>();
     const cancelling: JournalEntry[] = [];
@@ -252,6 +253,10 @@ export class OrderRouter {
       }
       const filled = await this.#reconciler.filledMeanwhile(pair, entry);
       await this.#reconciler.forget(entry);
+      if (filled) {
+        // Whatever the slot, a fill the strategy did not know of makes its whole decision stale.
+        stale.ended.add(entry.slot);
+      }
       if (!wanted.has(entry.slot)) {
         outcomes.set(entry.slot, {slot: entry.slot, status: 'cancelled'});
       } else if (filled) {
