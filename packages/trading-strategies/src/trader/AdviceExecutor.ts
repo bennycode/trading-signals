@@ -51,11 +51,16 @@ export class AdviceExecutor {
    * so callers always learn about dropped advice — a backtest that silently eats a rejected order
    * reports results a live session would never achieve.
    */
-  async execute(advice: OrderAdvice, balances: ExchangeAvailableBalance): Promise<AdviceExecution> {
+  async execute(
+    advice: OrderAdvice,
+    balances: ExchangeAvailableBalance,
+    naming: {clientOrderId?: string} = {}
+  ): Promise<AdviceExecution> {
     if (advice.type === OrderType.MARKET) {
       const resolved = this.#resolveMarketOrderSize(advice, balances);
       return this.#place(advice, resolved, () =>
         this.#broker.placeMarketOrder(this.#pair, {
+          ...naming,
           side: advice.side,
           size: resolved.size.toFixed(),
           sizeInCounter: resolved.sizeInCounter,
@@ -79,16 +84,36 @@ export class AdviceExecutor {
     return this.#place(advice, resolved, () =>
       advice.type === OrderType.LIMIT
         ? this.#broker.placeLimitOrder(this.#pair, {
+            ...naming,
             price: price.toFixed(),
             side: advice.side,
             size: resolved.size.toFixed(),
           })
         : this.#broker.placeStopOrder(this.#pair, {
+            ...naming,
             side: advice.side,
             size: resolved.size.toFixed(),
             stopPrice: price.toFixed(),
           })
     );
+  }
+
+  /**
+   * How much of the counter currency the advice would spend if placed against these balances: a buy's
+   * size at its price, fee included, or everything spendable for a market buy sized in the base asset,
+   * whose price is not known until it fills. A sell spends none.
+   */
+  counterNeeded(advice: OrderAdvice, balances: ExchangeAvailableBalance): Big {
+    if (advice.side === OrderSide.SELL) {
+      return new Big(0);
+    }
+    if (advice.type === OrderType.MARKET) {
+      const resolved = this.#resolveMarketOrderSize(advice, balances);
+      return resolved.sizeInCounter ? resolved.size : balances.counter;
+    }
+    const price = applyPrecision(new Big(advice.price), this.#tradingRules.counter_increment);
+    const cost = this.#resolveBaseOrderSize(advice, balances, price).size.mul(price);
+    return cost.plus(cost.mul(this.#feeRates[OrderType.LIMIT]));
   }
 
   async #place(

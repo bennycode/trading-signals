@@ -28,6 +28,8 @@ type Reservation = {readonly amount: Big; releasedAt?: number};
 export type InstrumentTurn = {
   /** Makes the strategy the instrument's owner, or confirms it already is. */
   claim(strategyId: string): Promise<void>;
+  /** A fresh reading of the instrument's orders and the account's balances, taken in this turn. */
+  read(): Promise<AccountSnapshot>;
   /** Gives the instrument up once the strategy holds none of it and has no order left in it. */
   releaseIfIdle(strategyId: string): Promise<void>;
 };
@@ -179,6 +181,7 @@ export class AccountLedger {
       try {
         return await change({
           claim: during(id => this.#claim(pair, id)),
+          read: () => (open ? this.#readNow([pair]) : Promise.reject(new Error(`The turn on ${instrument} is over.`))),
           releaseIfIdle: during(id => this.#releaseIfIdle(pair, id)),
         });
       } finally {

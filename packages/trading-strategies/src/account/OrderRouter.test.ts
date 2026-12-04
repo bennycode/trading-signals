@@ -1,0 +1,240 @@
+import Big from 'big.js';
+import {describe, expect, it} from 'vitest';
+import {AlpacaBrokerMock, OrderSide, OrderType, TradingPair} from '@typedtrader/exchange';
+import type {Candle, LimitOrderOptions, PendingLimitOrder} from '@typedtrader/exchange';
+import {AllAvailableAmount} from '../trader/TradingSessionTypes.js';
+import type {OrderAdvice} from '../trader/TradingSessionTypes.js';
+import {AccountLedger, InstrumentOwnedError} from './AccountLedger.js';
+import {InMemoryOrderJournal} from './OrderJournal.js';
+import {InMemoryOwnershipStore} from './OwnershipStore.js';
+import {OrderRouter} from './OrderRouter.js';
+
+const aapl = new TradingPair('AAPL', 'USD');
+const msft = new TradingPair('MSFT', 'USD');
+
+function candle(pair: TradingPair, price: string, minute = 0): Candle {
+  const openTimeInMillis = Date.UTC(2026, 0, 5, 15, minute);
+  return {
+    base: pair.base,
+    close: price,
+    counter: pair.counter,
+    high: price,
+    low: price,
+    open: price,
+    openTimeInISO: new Date(openTimeInMillis).toISOString(),
+    openTimeInMillis,
+    sizeInMillis: 60_000,
+    volume: '1000',
+  };
+}
+
+/** A lost answer: the order reaches the broker (or not), and the call reports a timeout either way. */
+const timeout = Object.assign(new Error('socket hang up'), {status: 0});
+
+class TestBroker extends AlpacaBrokerMock {
+  clientIds = true;
+  /** `landed`: the order is placed and the answer lost. `lost`: the request never arrives. */
+  failNextLimit: 'landed' | 'lost' | undefined;
+
+  override get supportsClientOrderIds(): boolean {
+    return this.clientIds;
+  }
+
+  override async placeLimitOrder(
+    pair: TradingPair,
+    options: Omit<LimitOrderOptions, 'type' | 'sizeInCounter'>
+  ): Promise<PendingLimitOrder> {
+    const failure = this.failNextLimit;
+    this.failNextLimit = undefined;
+    if (failure === 'lost') {
+      throw timeout;
+    }
+    const placed = await super.placeLimitOrder(pair, options);
+    if (failure === 'landed') {
+      throw timeout;
+    }
+    return placed;
+  }
+}
+
+function createAccount(cash = '10000') {
+  const broker = new TestBroker({
+    balances: new Map([
+      ['AAPL', {available: new Big(0), hold: new Big(0)}],
+      ['USD', {available: new Big(cash), hold: new Big(0)}],
+    ]),
+    feeRates: {[OrderType.LIMIT]: new Big(0), [OrderType.MARKET]: new Big(0)},
+    tradingRules: {
+      base_increment: '1',
+      base_max_size: '1000000',
+      base_min_size: '1',
+      counter_increment: '0.01',
+      counter_min_size: '1',
+    },
+  });
+  broker.processCandle(candle(aapl, '100'));
+  broker.processCandle(candle(msft, '100'));
+  const ledger = new AccountLedger({broker, store: new InMemoryOwnershipStore()});
+  const journal = new InMemoryOrderJournal();
+  return {broker, journal, ledger, router: new OrderRouter({broker, journal, ledger})};
+}
+
+const limitBuy = (price: string, amount = '10'): OrderAdvice => ({
+  amount,
+  amountIn: 'base',
+  price,
+  side: OrderSide.BUY,
+  type: OrderType.LIMIT,
+});
+
+describe('OrderRouter', () => {
+  it('places what a slot asks for, and nothing more when asked again', async () => {
+    const {broker, router} = createAccount();
+
+    const first = await router.route('scalp', aapl, [{advice: limitBuy('90'), slot: 'entry'}]);
+    const again = await router.route('scalp', aapl, [{advice: limitBuy('90'), slot: 'entry'}]);
+
+    expect(first.map(outcome => outcome.status)).toEqual(['placed']);
+    expect(
+      again.map(outcome => outcome.status),
+      'saying the same thing twice places nothing twice'
+    ).toEqual(['kept']);
+    expect(await broker.getOpenOrders(aapl)).toHaveLength(1);
+  });
+
+  it('replaces a slot whose order changed, and cancels a slot no longer wanted', async () => {
+    const {broker, router} = createAccount();
+    await router.route('scalp', aapl, [
+      {advice: limitBuy('90'), slot: 'entry'},
+      {advice: limitBuy('80'), slot: 'dip'},
+    ]);
+
+    const outcomes = await router.route('scalp', aapl, [{advice: limitBuy('95'), slot: 'entry'}]);
+
+    expect(outcomes.map(outcome => `${outcome.slot} ${outcome.status}`)).toEqual(['dip cancelled', 'entry placed']);
+    const open = await broker.getOpenOrders(aapl);
+    expect(open.map(order => ('price' in order ? order.price : undefined))).toEqual(['95']);
+  });
+
+  it('refuses an instrument another strategy owns', async () => {
+    const {router} = createAccount();
+    await router.route('momentum', aapl, [{advice: limitBuy('90'), slot: 'entry'}]);
+
+    await expect(router.route('scalp', aapl, [{advice: limitBuy('91'), slot: 'entry'}])).rejects.toThrow(
+      InstrumentOwnedError
+    );
+  });
+
+  it('finds an order whose answer was lost, rather than placing it again', async () => {
+    const {broker, router} = createAccount();
+    broker.failNextLimit = 'landed';
+
+    const lost = await router.route('scalp', aapl, [{advice: limitBuy('90'), slot: 'entry'}]);
+    const found = await router.route('scalp', aapl, [{advice: limitBuy('90'), slot: 'entry'}]);
+
+    expect(
+      lost.map(outcome => outcome.status),
+      'it may or may not have arrived'
+    ).toEqual(['waiting']);
+    expect(
+      found.map(outcome => outcome.status),
+      'found by the id it was sent under'
+    ).toEqual(['kept']);
+    expect(await broker.getOpenOrders(aapl), 'one order, not two').toHaveLength(1);
+  });
+
+  it('does not send again an order whose answer was lost and which has since filled', async () => {
+    const {broker, router} = createAccount();
+    broker.failNextLimit = 'landed';
+    await router.route('scalp', aapl, [{advice: limitBuy('90'), slot: 'entry'}]);
+    broker.processCandle(candle(aapl, '90', 1));
+
+    const outcomes = await router.route('scalp', aapl, [{advice: limitBuy('90'), slot: 'entry'}]);
+
+    expect(
+      outcomes.map(outcome => outcome.status),
+      'the broker says it filled, so the decision is stale'
+    ).toEqual(['waiting']);
+    expect(await broker.getOpenOrders(aapl), 'no second buy').toEqual([]);
+  });
+
+  it('sends an order that never arrived again, under the id it was first sent with', async () => {
+    const {broker, journal, router} = createAccount();
+    broker.failNextLimit = 'lost';
+    await router.route('scalp', aapl, [{advice: limitBuy('90'), slot: 'entry'}]);
+    const [sent] = await journal.entries('AAPL/USD');
+
+    const resent = await router.route('scalp', aapl, [{advice: limitBuy('90'), slot: 'entry'}]);
+
+    expect(resent.map(outcome => outcome.status)).toEqual(['placed']);
+    expect((await broker.getOpenOrders(aapl))[0]?.clientOrderId).toBe(sent?.clientOrderId);
+  });
+
+  describe('on a broker without client order ids', () => {
+    it('takes the order no slot accounts for as the one whose answer was lost', async () => {
+      const {broker, router} = createAccount();
+      broker.clientIds = false;
+      broker.failNextLimit = 'landed';
+
+      await router.route('scalp', aapl, [{advice: limitBuy('90'), slot: 'entry'}]);
+      const found = await router.route('scalp', aapl, [{advice: limitBuy('90'), slot: 'entry'}]);
+
+      expect(
+        found.map(outcome => outcome.status),
+        'the instrument has one owner, so it can only be this one'
+      ).toEqual(['kept']);
+      expect(await broker.getOpenOrders(aapl)).toHaveLength(1);
+    });
+
+    it('sends nothing again until the strategy has decided afresh when the order cannot be found', async () => {
+      const {broker, router} = createAccount();
+      broker.clientIds = false;
+      broker.failNextLimit = 'lost';
+      await router.route('scalp', aapl, [{advice: limitBuy('90'), slot: 'entry'}]);
+
+      const unsure = await router.route('scalp', aapl, [{advice: limitBuy('90'), slot: 'entry'}]);
+      const decided = await router.route('scalp', aapl, [{advice: limitBuy('90'), slot: 'entry'}]);
+
+      expect(
+        unsure.map(outcome => outcome.status),
+        'never arrived and already filled look the same, and resending a filled buy buys twice'
+      ).toEqual(['waiting']);
+      expect(decided.map(outcome => outcome.status)).toEqual(['placed']);
+    });
+  });
+
+  it('waits rather than act on a decision made before its slot filled', async () => {
+    const {broker, router} = createAccount();
+    await router.route('scalp', aapl, [{advice: limitBuy('100'), slot: 'entry'}]);
+    broker.processCandle(candle(aapl, '100', 1));
+
+    const outcomes = await router.route('scalp', aapl, [{advice: limitBuy('100'), slot: 'entry'}]);
+
+    expect(
+      outcomes.map(outcome => outcome.status),
+      'buying again on the old decision would buy twice'
+    ).toEqual(['waiting']);
+  });
+
+  it('sizes two strategies buying at once against the cash the other has not taken', async () => {
+    const {router} = createAccount('1000');
+    const all: OrderAdvice = {
+      amount: AllAvailableAmount,
+      amountIn: 'base',
+      price: '100',
+      side: OrderSide.BUY,
+      type: OrderType.LIMIT,
+    };
+
+    const [first, second] = await Promise.all([
+      router.route('momentum', aapl, [{advice: all, slot: 'entry'}]),
+      router.route('scalp', msft, [{advice: all, slot: 'entry'}]),
+    ]);
+
+    expect(first.map(outcome => outcome.status)).toEqual(['placed']);
+    expect(
+      second.map(outcome => outcome.status),
+      'nothing left once the first took it all'
+    ).toEqual(['waiting']);
+  });
+});
