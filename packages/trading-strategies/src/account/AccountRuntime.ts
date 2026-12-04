@@ -109,10 +109,13 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
     const previous = this.#turns.get(strategy.id) ?? Promise.resolve();
     const next = previous.then(step, step);
     // The queue goes on after a turn that failed, so one failure never silences the strategy.
-    this.#turns.set(
-      strategy.id,
-      next.catch(() => undefined)
-    );
+    const tail = next.catch(() => undefined);
+    this.#turns.set(strategy.id, tail);
+    void tail.then(() => {
+      if (this.#turns.get(strategy.id) === tail) {
+        this.#turns.delete(strategy.id);
+      }
+    });
     return next;
   }
 
@@ -139,9 +142,15 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
         if (stopped()) {
           break;
         }
-        // One instrument that cannot be routed does not keep the rest of the decision from happening.
+        /*
+         * One instrument that cannot be routed does not keep the rest of the decision from happening.
+         * Wanting nothing on an instrument it does not own leaves it alone, rather than claiming it.
+         */
+        if (orders.length === 0 && this.#ledger.ownerOf(pair) !== strategy.id) {
+          continue;
+        }
         try {
-          outcome.push({outcomes: await this.#route(strategy.id, pair, orders), pair});
+          outcome.push({outcomes: await this.#route(strategy.id, pair, orders, stopped), pair});
         } catch (error) {
           this.#fail(strategy.id, error);
         }
@@ -159,10 +168,15 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
     }
   }
 
-  async #route(strategyId: string, pair: TradingPair, orders: readonly DesiredOrder[]): Promise<RouteOutcome[]> {
+  async #route(
+    strategyId: string,
+    pair: TradingPair,
+    orders: readonly DesiredOrder[],
+    stopped: () => boolean
+  ): Promise<RouteOutcome[]> {
     let outcomes: RouteOutcome[];
     try {
-      outcomes = await this.#router.route(strategyId, pair, orders);
+      outcomes = await this.#router.route(strategyId, pair, orders, () => !stopped());
     } finally {
       // Followed only while someone owns it, so a refused instrument is not asked about on every reading.
       if (this.#ledger.ownerOf(pair) === undefined) {

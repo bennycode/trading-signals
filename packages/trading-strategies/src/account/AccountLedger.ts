@@ -147,27 +147,26 @@ export class AccountLedger {
   readonly #orderReads = new Map<string, {read: Promise<PendingOrder[]>; startedAt: number}>();
 
   /**
-   * An instrument's open orders, within {@link ORDER_READ_TIMEOUT_MS} of the read starting. An account
-   * reading shares a read already under way, and one past its deadline fails at once rather than waiting
-   * again. A turn (`fresh`) always starts its own, since a read begun before an order was placed would
-   * not list it.
+   * An instrument's open orders, from a read started now, so it lists everything placed before it was
+   * asked for. While an earlier read of the instrument has stalled past {@link ORDER_READ_TIMEOUT_MS},
+   * it fails at once rather than starting another: a broker that retries forever would otherwise
+   * collect one request per attempt.
    */
-  #openOrders(pair: TradingPair, fresh: boolean): Promise<PendingOrder[]> {
+  #openOrders(pair: TradingPair): Promise<PendingOrder[]> {
     const instrument = pair.asString('/');
     const now = Date.now();
-    let current = fresh ? undefined : this.#orderReads.get(instrument);
-    if (!current) {
-      const read = this.#broker.getOpenOrders(pair);
-      current = {read, startedAt: now};
-      const started = current;
-      void read.then(
-        () => this.#forgetRead(instrument, started),
-        () => this.#forgetRead(instrument, started)
-      );
-      this.#orderReads.set(instrument, current);
+    const stalled = this.#orderReads.get(instrument);
+    if (stalled && now - stalled.startedAt >= ORDER_READ_TIMEOUT_MS) {
+      return Promise.reject(new Error(`${instrument} orders are still not answering.`));
     }
-    const left = ORDER_READ_TIMEOUT_MS - (now - current.startedAt);
-    return withTimeout(current.read, Math.max(left, 0), `${instrument} orders`);
+    const read = this.#broker.getOpenOrders(pair);
+    const started = {read, startedAt: now};
+    void read.then(
+      () => this.#forgetRead(instrument, started),
+      () => this.#forgetRead(instrument, started)
+    );
+    this.#orderReads.set(instrument, started);
+    return withTimeout(read, ORDER_READ_TIMEOUT_MS, `${instrument} orders`);
   }
 
   #forgetRead(instrument: string, read: {read: Promise<PendingOrder[]>; startedAt: number}): void {
@@ -215,7 +214,7 @@ export class AccountLedger {
      * listed or already in the balances, never in neither, which would make a live position look
      * like an instrument with nothing in it.
      */
-    const orders = await Promise.allSettled(pairs.map(pair => this.#openOrders(pair, strict)));
+    const orders = await Promise.allSettled(pairs.map(pair => this.#openOrders(pair)));
     // A turn that cannot read its instrument fails here, without waiting for the balances too.
     const failed = orders.find(read => read.status === 'rejected');
     if (strict && failed?.status === 'rejected') {
