@@ -270,6 +270,15 @@ export class TradingSession extends EventEmitter<TradingSessionEventMap> {
      * a figure of its own.
      */
     const balances = await this.#broker.getAvailableBalances(this.#pair);
+    /*
+     * Asked again after the reads above: the session may have been stopped while the broker was
+     * answering, and by then its orders are cancelled and its fills unwatched, so an order placed
+     * now would trade with nothing following it. A restart builds a new executor, so comparing
+     * against the one captured at the start also catches advice from the previous run.
+     */
+    if (this.#adviceExecutor !== executor) {
+      return;
+    }
     const outcome = await executor.execute(advice, balances);
 
     if (outcome.status === 'PLACED') {
