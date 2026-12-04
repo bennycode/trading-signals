@@ -184,7 +184,8 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
         return {json: {fill, order, stop: {...placement, orderId: stop.id, stopPrice: stop.stopPrice}}};
       }
       case 'trail': {
-        if (!broker.supportsStopOrders) {
+        // A move always re-places the stop as a stop-limit.
+        if (!broker.supportsStopLimitOrders) {
           throw new Error(`${BROKERS[key].id} cannot place a protective stop yet, so it cannot move one either.`);
         }
 

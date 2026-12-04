@@ -63,7 +63,12 @@ export class BacktestExecutor {
 
     for (const candle of candles) {
       // Step 1: Match pending orders from previous iteration against this candle
-      const fills = exchange.processCandle(candle);
+      /*
+       * Labelled with the pair being traded: a market-data feed can name the instrument differently
+       * from the broker (Trading212's AAPL_US_EQ is AAPL to the feed), and the broker only matches
+       * orders against candles of their own pair.
+       */
+      const fills = exchange.processCandle({...candle, base: tradingPair.base, counter: tradingPair.counter});
 
       if (fills.length > 0) {
         for (const fill of fills) {
