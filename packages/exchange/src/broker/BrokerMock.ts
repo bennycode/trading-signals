@@ -265,7 +265,7 @@ export abstract class BrokerMock extends Broker {
     this.#orderHolds.set(orderId, hold);
     // Taken only once the order exists: an order the venue refused never held the id.
     if (options.clientOrderId !== undefined) {
-      this.#clientOrderIds.set(options.clientOrderId, orderId);
+      this.#clientOrderIds.set(options.clientOrderId, {id: orderId, pair});
     }
 
     const base = {
@@ -300,13 +300,18 @@ export abstract class BrokerMock extends Broker {
   }
 
   /** The order placed under every client order id, which a venue never accepts twice. */
-  readonly #clientOrderIds = new Map<string, string>();
+  readonly #clientOrderIds = new Map<string, {id: string; pair: TradingPair}>();
 
-  override async findOrderByClientId(_pair: TradingPair, clientOrderId: string): Promise<ClientOrderState | undefined> {
-    const orderId = this.#clientOrderIds.get(clientOrderId);
-    if (orderId === undefined) {
+  override async findOrderByClientId(pair: TradingPair, clientOrderId: string): Promise<ClientOrderState | undefined> {
+    const placed = this.#clientOrderIds.get(clientOrderId);
+    if (placed === undefined) {
       return undefined;
     }
+    assert.ok(
+      placed.pair.asString('/') === pair.asString('/'),
+      `Client order id "${clientOrderId}" belongs to an order for ${placed.pair.asString('/')}, not ${pair.asString('/')}.`
+    );
+    const orderId = placed.id;
     const open = this.#pendingOrders.find(order => order.id === orderId);
     if (open) {
       return {kind: 'open', order: open};

@@ -493,9 +493,13 @@ export abstract class Broker extends EventEmitter {
   }
 
   /**
-   * The order placed under a client order id, open or finished, or `undefined` when the venue never
-   * received it, which is the one answer that makes placing it again safe. Reconciles a placement
-   * whose answer was lost: a timeout says nothing about whether the order landed.
+   * The order placed under a client order id, open or finished, or `undefined` when the venue has no
+   * order under it. Reconciles a placement whose answer was lost: a timeout says nothing about
+   * whether the order landed.
+   *
+   * `undefined` is not proof the order never arrived, since a venue can still be processing it. What
+   * makes the retry safe is sending it under the same id, which the venue refuses to accept twice;
+   * a new id after `undefined` can place the order twice. An id found on another instrument throws.
    */
   async findOrderByClientId(_pair: TradingPair, clientOrderId: string): Promise<ClientOrderState | undefined> {
     throw new Error(`${this.getName()} does not keep client order ids, so "${clientOrderId}" cannot be looked up.`);

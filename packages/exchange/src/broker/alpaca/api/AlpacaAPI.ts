@@ -170,8 +170,8 @@ export class AlpacaAPI {
   }
 
   /**
-   * The order placed under a client order id, open or finished, or `undefined` when Alpaca has
-   * none: the request that would have created it never arrived.
+   * The order placed under a client order id, open or finished, or `undefined` when Alpaca has none
+   * under it yet.
    *
    * @see https://docs.alpaca.markets/us/reference/getorderbyclientorderid
    */

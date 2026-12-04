@@ -180,6 +180,13 @@ export class AlpacaBroker extends Broker implements CandleFeed {
     if (!order) {
       return undefined;
     }
+    // Alpaca looks client ids up account-wide, so the order found can be another instrument's.
+    const traded = AlpacaBrokerMapper.symbolToPair(order.symbol, order.asset_class);
+    if (traded.asString('/') !== pair.asString('/')) {
+      throw new Error(
+        `Client order id "${clientOrderId}" belongs to an order for ${traded.asString('/')}, not ${pair.asString('/')}.`
+      );
+    }
     return AlpacaBroker.#FINISHED.has(order.status)
       ? {filledSize: order.filled_qty, kind: 'closed'}
       : {kind: 'open', order: AlpacaBrokerMapper.toOpenOrder(order, pair)};

@@ -381,13 +381,20 @@ describe('AlpacaBroker', {concurrent: false}, () => {
         updated_at: '2026-12-01T15:00:01Z',
       } satisfies Order;
       const aapl = new TradingPair('AAPL', 'USD');
-      mockMethods.getOrderByClientOrderId.mockResolvedValueOnce(filled).mockResolvedValueOnce(undefined);
+      mockMethods.getOrderByClientOrderId
+        .mockResolvedValueOnce(filled)
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce(filled);
 
       expect(
         await exchange.findOrderByClientId(aapl, 'momentum:AAPL:buy:2026-12'),
         'a placement whose answer was lost turns out to have filled'
       ).toEqual({filledSize: '5', kind: 'closed'});
       expect(await exchange.findOrderByClientId(aapl, 'never-sent')).toBeUndefined();
+      await expect(
+        exchange.findOrderByClientId(new TradingPair('MSFT', 'USD'), 'momentum:AAPL:buy:2026-12'),
+        'Alpaca looks ids up account-wide, so an AAPL fill must not be reported as MSFT'
+      ).rejects.toThrow('belongs to an order for AAPL/USD');
     });
 
     it('places a stock LIMIT SELL order with gtc for whole shares', async () => {

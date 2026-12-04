@@ -853,6 +853,17 @@ describe('BrokerMock', () => {
       ).toBeUndefined();
     });
 
+    it('refuses to answer for an id that belongs to another instrument', async () => {
+      const exchange = createExchange('0', '1000');
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+      await exchange.placeLimitOrder(pair, {clientOrderId: 'a-1', price: '90', side: OrderSide.BUY, size: '1'});
+
+      await expect(
+        exchange.findOrderByClientId(new TradingPair('SOL', 'USD'), 'a-1'),
+        'a BTC order reported as SOL would reconcile the wrong position'
+      ).rejects.toThrow('belongs to an order for BTC/USD');
+    });
+
     it('refuses an empty id, which a venue would replace with one of its own', async () => {
       const exchange = createExchange('0', '1000');
       exchange.processCandle(createCandle({close: '100', open: '100'}));
