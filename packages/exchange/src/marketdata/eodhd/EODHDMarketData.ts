@@ -10,7 +10,7 @@ export interface EODHDMarketDataOptions extends EODHDAPIOptions {
    * Earliest calendar day to request, `YYYY-MM-DD`. Left out, the instrument's whole history is
    * fetched, which is one request however long that history is.
    */
-  historyFrom?: string;
+  historyFrom?: string | undefined;
 }
 
 /**
@@ -50,15 +50,15 @@ export class EODHDMarketData extends MarketDataSource {
     );
   }
 
-  async getLatestCandle(pair: TradingPair, intervalInMillis: number): Promise<Candle> {
+  /** The whole cached series, so the inherited accessors never spend another request. */
+  protected override async getNewestCandles(pair: TradingPair, intervalInMillis: number): Promise<Candle[]> {
     const candles = await this.#getSeries(pair, intervalInMillis);
-    const latest = candles.at(-1);
-    if (latest === undefined) {
+    if (candles.length === 0) {
       throw new Error(
         `EODHD returned no candles for "${pair.base}". A renamed ticker answers with an empty series rather than an error, so check the symbol still exists.`
       );
     }
-    return latest;
+    return candles;
   }
 
   /**

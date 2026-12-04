@@ -1,28 +1,10 @@
 import {ms} from 'ms';
-import {beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi, type MockInstance} from 'vitest';
 import {TradingPair} from '../../broker/TradingPair.js';
-import type {EODHDAPI} from './api/EODHDAPI.js';
+import {EODHDAPI} from './api/EODHDAPI.js';
+import {EODHDMarketData} from './EODHDMarketData.js';
 
-const mockMethods = {
-  getEod: vi.fn<EODHDAPI['getEod']>(),
-};
-
-/*
- * The real module loads alongside the stub, because `EODHDMarketData.toPeriod` returns the
- * `EODHDPeriod` values from it and replacing the whole module would leave them undefined.
- */
-vi.mock(import('./api/EODHDAPI.js'), async importActual => {
-  const actual = await importActual();
-  return {
-    ...actual,
-    EODHDAPI: class {
-      getEod = mockMethods.getEod;
-    } as unknown as typeof EODHDAPI,
-  };
-});
-
-// Import after mocking
-const {EODHDMarketData} = await import('./EODHDMarketData.js');
+let getEod: MockInstance<EODHDAPI['getEod']>;
 
 /** Oldest first, the order EODHD answers in. */
 const EOD_BARS = [
@@ -42,11 +24,14 @@ function createMarketData(historyFrom?: string) {
   return new EODHDMarketData({apiKey: 'test-key', historyFrom});
 }
 
-// Sequential: every test drives the one shared `getEod` stub, which concurrent runs would interleave.
+// Sequential: every test drives the one shared `getEod` spy, which concurrent runs would interleave.
 describe('EODHDMarketData', {concurrent: false}, () => {
   beforeEach(() => {
-    mockMethods.getEod.mockReset();
-    mockMethods.getEod.mockResolvedValue([...EOD_BARS]);
+    getEod = vi.spyOn(EODHDAPI.prototype, 'getEod').mockResolvedValue([...EOD_BARS]);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   describe('getCandles', () => {
@@ -68,7 +53,7 @@ describe('EODHDMarketData', {concurrent: false}, () => {
     });
 
     it('keeps the as-traded close rather than the adjusted one', async () => {
-      mockMethods.getEod.mockResolvedValue([
+      getEod.mockResolvedValue([
         {adjusted_close: 99.9, close: 130.2, date: '2026-10-23', high: 130.6, low: 129.1, open: 129.5, volume: 700},
       ]);
 
@@ -95,12 +80,12 @@ describe('EODHDMarketData', {concurrent: false}, () => {
       await marketData.getCandles(PAIR, WINDOW);
       await marketData.getCandles(PAIR, {...WINDOW, startTimeFirstCandle: '2026-01-01T00:00:00.000Z'});
 
-      expect(mockMethods.getEod).toHaveBeenCalledTimes(1);
+      expect(getEod).toHaveBeenCalledTimes(1);
     });
 
     it('does not cache a failed fetch, so a rate limit is recoverable', async () => {
       const marketData = createMarketData();
-      mockMethods.getEod.mockRejectedValueOnce(new Error('rate limit'));
+      getEod.mockRejectedValueOnce(new Error('rate limit'));
 
       await expect(marketData.getCandles(PAIR, WINDOW)).rejects.toThrow('rate limit');
       const candles = await marketData.getCandles(PAIR, WINDOW);
@@ -111,28 +96,46 @@ describe('EODHDMarketData', {concurrent: false}, () => {
     it('passes the history floor through so the payload can be trimmed', async () => {
       await createMarketData('2026-01-01').getCandles(PAIR, WINDOW);
 
-      expect(mockMethods.getEod).toHaveBeenCalledWith({from: '2026-01-01', period: 'd', symbol: 'EUNL.XETRA'});
+      expect(getEod).toHaveBeenCalledWith({from: '2026-01-01', period: 'd', symbol: 'EUNL.XETRA'});
     });
 
     it('asks for weekly bars when the interval is a week', async () => {
       await createMarketData().getCandles(PAIR, {...WINDOW, intervalInMillis: ms('7d')});
 
-      expect(mockMethods.getEod).toHaveBeenCalledWith(expect.objectContaining({period: 'w'}));
+      expect(getEod).toHaveBeenCalledWith(expect.objectContaining({period: 'w'}));
     });
   });
 
   describe('getLatestCandle', () => {
-    it('returns the newest candle', async () => {
+    it('returns the newest closed candle', async () => {
       const candle = await createMarketData().getLatestCandle(PAIR, ms('1d'));
 
       expect(candle.openTimeInISO).toBe('2026-10-27T00:00:00.000Z');
       expect(candle.close).toBe('131.605');
     });
 
+    it('withholds the bar dated today, which is still forming', async () => {
+      vi.useFakeTimers({toFake: ['Date']});
+      vi.setSystemTime(new Date('2026-10-27T12:00:00.000Z'));
+
+      const candle = await createMarketData().getLatestCandle(PAIR, ms('1d'));
+
+      expect(candle.openTimeInISO, 'the session of 27 October is still trading').toBe('2026-10-26T00:00:00.000Z');
+    });
+
     it('names the renamed-ticker case when the series is empty', async () => {
-      mockMethods.getEod.mockResolvedValue([]);
+      getEod.mockResolvedValue([]);
 
       await expect(createMarketData().getLatestCandle(PAIR, ms('1d'))).rejects.toThrow(/renamed ticker/);
+    });
+  });
+
+  describe('getRecentCandles', () => {
+    it('answers from one request, because the free plan allows 20 a day', async () => {
+      const candles = await createMarketData().getRecentCandles(PAIR, 5, ms('1d'));
+
+      expect(candles, 'a history shorter than asked for comes back whole').toHaveLength(3);
+      expect(getEod).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -164,7 +167,7 @@ describe('EODHDMarketData', {concurrent: false}, () => {
       marketData.disconnect();
       await marketData.getCandles(PAIR, WINDOW);
 
-      expect(mockMethods.getEod).toHaveBeenCalledTimes(2);
+      expect(getEod).toHaveBeenCalledTimes(2);
     });
   });
 });

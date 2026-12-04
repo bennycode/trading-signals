@@ -15,7 +15,6 @@ export const EODHDPeriod = {
 } as const;
 export type EODHDPeriod = (typeof EODHDPeriod)[keyof typeof EODHDPeriod];
 
-const PERIODS: ReadonlySet<string> = new Set(Object.values(EODHDPeriod));
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 export interface EODHDAPIOptions {
@@ -24,12 +23,12 @@ export interface EODHDAPIOptions {
 
 export interface GetEodRequest {
   /** `YYYY-MM-DD`. Left out together with `to`, the instrument's entire history comes back. */
-  from?: string;
+  from?: string | undefined;
   period: EODHDPeriod;
   /** Exchange-suffixed, e.g. `ALV.XETRA` or `AAPL.US`. */
   symbol: string;
   /** `YYYY-MM-DD`. */
-  to?: string;
+  to?: string | undefined;
 }
 
 export class EODHDAPI {
@@ -47,22 +46,17 @@ export class EODHDAPI {
   /**
    * Fetches end-of-day bars, oldest first.
    *
-   * Every argument is checked before the call goes out, because EODHD does not reject a bad one: an
-   * unknown `period` or a misspelled date is quietly replaced by a default or reinterpreted, so the
-   * response is plausible data for a window nobody asked for. A rejected request, by contrast, does
-   * come back as a real status code, so transient failures need no special handling here. Note that
-   * an unknown symbol answers 404 and still counts against the quota.
+   * Dates are checked before the call goes out, because EODHD does not reject a bad one: a misspelled
+   * date is quietly reinterpreted, and an unknown `period` falls back to daily (`EODHDPeriod` keeps
+   * that out at compile time), so the response is plausible data for a window nobody asked for. A
+   * rejected request, by contrast, does come back as a real status code, so transient failures need
+   * no special handling here. Note that an unknown symbol answers 404 and still counts against the
+   * quota.
    *
    * @see https://eodhd.com/financial-apis/api-for-historical-data-and-volumes
    */
   @retry({delayMs: ms('2s'), retries: 3})
   async getEod(request: GetEodRequest): Promise<EodBar[]> {
-    if (!PERIODS.has(request.period)) {
-      throw new Error(
-        `EODHD silently falls back to daily bars for an unknown period, so "${request.period}" is refused here.`
-      );
-    }
-
     for (const [name, value] of [
       ['from', request.from],
       ['to', request.to],

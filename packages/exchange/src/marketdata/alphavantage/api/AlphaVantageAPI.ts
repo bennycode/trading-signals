@@ -85,7 +85,7 @@ export class AlphaVantageAPI {
   @retry({delayMs: ms('15s'), isRetryable: isThrottled, retries: 3})
   async getTimeSeries(params: {
     function: AlphaVantageFunction;
-    outputsize?: AlphaVantageOutputSize;
+    outputsize?: AlphaVantageOutputSize | undefined;
     symbol: string;
   }): Promise<TimeSeriesMap> {
     const response = await this.#httpClient.get('/query', {

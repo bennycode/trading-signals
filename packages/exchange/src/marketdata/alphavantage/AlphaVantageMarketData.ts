@@ -53,13 +53,13 @@ export class AlphaVantageMarketData extends MarketDataSource {
     );
   }
 
-  async getLatestCandle(pair: TradingPair, intervalInMillis: number): Promise<Candle> {
+  /** The whole cached series, so the inherited accessors never spend another request. */
+  protected override async getNewestCandles(pair: TradingPair, intervalInMillis: number): Promise<Candle[]> {
     const candles = await this.#getSeries(pair, intervalInMillis);
-    const latest = candles.at(-1);
-    if (latest === undefined) {
+    if (candles.length === 0) {
       throw new Error(`Alpha Vantage returned no candles for "${pair.base}".`);
     }
-    return latest;
+    return candles;
   }
 
   /**

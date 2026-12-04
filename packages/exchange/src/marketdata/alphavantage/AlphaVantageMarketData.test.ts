@@ -1,28 +1,10 @@
 import {ms} from 'ms';
-import {beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi, type MockInstance} from 'vitest';
 import {TradingPair} from '../../broker/TradingPair.js';
-import {AlphaVantageMessageError, type AlphaVantageAPI} from './api/AlphaVantageAPI.js';
+import {AlphaVantageAPI, AlphaVantageMessageError} from './api/AlphaVantageAPI.js';
+import {AlphaVantageMarketData} from './AlphaVantageMarketData.js';
 
-const mockMethods = {
-  getTimeSeries: vi.fn<AlphaVantageAPI['getTimeSeries']>(),
-};
-
-/*
- * The real module has to load alongside the stub: `AlphaVantageMarketData.toFunction` returns the
- * `AlphaVantageFunction` values from it, so replacing the whole module would leave them undefined.
- */
-vi.mock(import('./api/AlphaVantageAPI.js'), async importActual => {
-  const actual = await importActual();
-  return {
-    ...actual,
-    AlphaVantageAPI: class {
-      getTimeSeries = mockMethods.getTimeSeries;
-    } as unknown as typeof AlphaVantageAPI,
-  };
-});
-
-// Import after mocking
-const {AlphaVantageMarketData} = await import('./AlphaVantageMarketData.js');
+let getTimeSeries: MockInstance<AlphaVantageAPI['getTimeSeries']>;
 
 /*
  * Newest first, the order Alpha Vantage answers in, which is what the ordering test below proves
@@ -60,11 +42,14 @@ function createMarketData() {
   return new AlphaVantageMarketData({apiKey: 'test-key'});
 }
 
-// Sequential: every test drives the one shared `getTimeSeries` stub, which concurrent runs would interleave.
+// Sequential: every test drives the one shared `getTimeSeries` spy, which concurrent runs would interleave.
 describe('AlphaVantageMarketData', {concurrent: false}, () => {
   beforeEach(() => {
-    mockMethods.getTimeSeries.mockReset();
-    mockMethods.getTimeSeries.mockResolvedValue({...DAILY_SERIES});
+    getTimeSeries = vi.spyOn(AlphaVantageAPI.prototype, 'getTimeSeries').mockResolvedValue({...DAILY_SERIES});
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   describe('getCandles', () => {
@@ -117,7 +102,7 @@ describe('AlphaVantageMarketData', {concurrent: false}, () => {
       await marketData.getCandles(PAIR, request);
       await marketData.getCandles(PAIR, request);
 
-      expect(mockMethods.getTimeSeries).toHaveBeenCalledTimes(1);
+      expect(getTimeSeries).toHaveBeenCalledTimes(1);
     });
 
     it('does not cache a failed fetch, so a rate limit is recoverable', async () => {
@@ -127,13 +112,13 @@ describe('AlphaVantageMarketData', {concurrent: false}, () => {
         startTimeFirstCandle: '2026-10-23T00:00:00.000Z',
         startTimeLastCandle: '2026-10-27T00:00:00.000Z',
       };
-      mockMethods.getTimeSeries.mockRejectedValueOnce(new Error('rate limit'));
+      getTimeSeries.mockRejectedValueOnce(new Error('rate limit'));
 
       await expect(marketData.getCandles(PAIR, request)).rejects.toThrow('rate limit');
       const candles = await marketData.getCandles(PAIR, request);
 
       expect(candles.length, 'the retry reaches the API instead of a cached rejection').toBe(3);
-      expect(mockMethods.getTimeSeries).toHaveBeenCalledTimes(2);
+      expect(getTimeSeries).toHaveBeenCalledTimes(2);
     });
 
     it('asks for the weekly series when the interval is a week', async () => {
@@ -143,24 +128,58 @@ describe('AlphaVantageMarketData', {concurrent: false}, () => {
         startTimeLastCandle: '2026-10-27T00:00:00.000Z',
       });
 
-      expect(mockMethods.getTimeSeries).toHaveBeenCalledWith(expect.objectContaining({function: 'TIME_SERIES_WEEKLY'}));
+      expect(getTimeSeries).toHaveBeenCalledWith(expect.objectContaining({function: 'TIME_SERIES_WEEKLY'}));
     });
   });
 
   describe('getLatestCandle', () => {
-    it('returns the newest candle of the series', async () => {
+    it('returns the newest closed candle of the series', async () => {
       const candle = await createMarketData().getLatestCandle(PAIR, ms('1d'));
 
       expect(candle.openTimeInISO).toBe('2026-10-27T00:00:00.000Z');
       expect(candle.close).toBe('131.605');
     });
 
+    it('withholds the bar dated today, which is still forming', async () => {
+      vi.useFakeTimers({toFake: ['Date']});
+      vi.setSystemTime(new Date('2026-10-27T12:00:00.000Z'));
+
+      const candle = await createMarketData().getLatestCandle(PAIR, ms('1d'));
+
+      expect(candle.openTimeInISO, 'the session of 27 October is still trading').toBe('2026-10-26T00:00:00.000Z');
+    });
+
     it('throws when the symbol has no candles at all', async () => {
-      mockMethods.getTimeSeries.mockResolvedValue({});
+      getTimeSeries.mockResolvedValue({});
 
       await expect(createMarketData().getLatestCandle(PAIR, ms('1d'))).rejects.toThrow(
         'Alpha Vantage returned no candles'
       );
+    });
+  });
+
+  describe('getRecentCandles', () => {
+    it('answers from one request, because the free plan allows 25 a day', async () => {
+      const candles = await createMarketData().getRecentCandles(PAIR, 5, ms('1d'));
+
+      expect(candles, 'a history shorter than asked for comes back whole').toHaveLength(3);
+      expect(getTimeSeries).toHaveBeenCalledTimes(1);
+    });
+
+    it('opens a weekly bar on the Monday of its week', async () => {
+      vi.useFakeTimers({toFake: ['Date']});
+      vi.setSystemTime(new Date('2026-10-27T12:00:00.000Z'));
+      getTimeSeries.mockResolvedValue({
+        '2026-10-23': DAILY_SERIES['2026-10-23'],
+        '2026-10-27': DAILY_SERIES['2026-10-27'],
+      });
+
+      const candles = await createMarketData().getRecentCandles(PAIR, 1, ms('7d'));
+
+      expect(
+        candles.map(candle => candle.openTimeInISO),
+        'Alpha Vantage dates a week by its last trading day, which would hold the finished week back until Friday'
+      ).toEqual(['2026-10-19T00:00:00.000Z']);
     });
   });
 
@@ -199,7 +218,7 @@ describe('AlphaVantageMarketData', {concurrent: false}, () => {
       marketData.disconnect();
       await marketData.getCandles(PAIR, request);
 
-      expect(mockMethods.getTimeSeries).toHaveBeenCalledTimes(2);
+      expect(getTimeSeries).toHaveBeenCalledTimes(2);
     });
   });
 });
