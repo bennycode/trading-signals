@@ -133,6 +133,30 @@ describe('MomentumPortfolio', () => {
     expect(new Big(usd?.available ?? 0).lt(1), 'the whole account is invested').toBe(true);
   });
 
+  it('trades with limits just past the latest price when asked to trade outside regular hours', async () => {
+    const {broker, now, runtime, trade, universe} = createAccount(growth);
+    const portfolio = new MomentumPortfolio({
+      config: {dryRun: false, extendedHours: true, topN: 3},
+      id: 'momentum',
+      universe,
+    });
+
+    await runtime.decideOnce(portfolio);
+    const [order] = await broker.getOpenOrders(new TradingPair('AAA', 'USD'));
+    const latest = new Big(history('AAA', growth.AAA).at(-1)?.close ?? 0);
+
+    expect(order, 'a limit one percent above the latest price').toMatchObject({
+      price: latest.times(1.01).round(2, Big.roundDown).toFixed(),
+      type: OrderType.LIMIT,
+    });
+    expect(portfolio.state.tradedWindow).toBe(windowKey(now));
+
+    trade();
+    await runtime.decideOnce(portfolio);
+    const held = (await broker.listBalances()).filter(balance => ['AAA', 'BBB', 'CCC'].includes(balance.currency));
+    expect(held, 'every limit filled').toHaveLength(3);
+  });
+
   it('keeps each floor in place rather than replacing it on every look', async () => {
     const {broker, runtime, trade, universe} = createAccount(growth);
     const portfolio = new MomentumPortfolio({config: {dryRun: false, topN: 3}, id: 'momentum', universe});
