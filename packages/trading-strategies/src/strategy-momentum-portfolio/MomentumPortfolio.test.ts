@@ -146,19 +146,25 @@ describe('MomentumPortfolio', () => {
     await runtime.decideOnce(portfolio);
     const [order] = await broker.getOpenOrders(new TradingPair('AAA', 'USD'));
     const latest = new Big(history('AAA', growth.AAA).at(-1)?.close ?? 0);
+    await runtime.decideOnce(portfolio);
+    const resting = await broker.getOpenOrders(new TradingPair('AAA', 'USD'));
 
     expect(order, 'a limit one percent above the latest price').toMatchObject({
       price: latest.times(1.01).round(2, Big.roundDown).toFixed(),
       type: OrderType.LIMIT,
     });
+    expect(
+      resting.map(({id}) => id),
+      'a limit still working is left alone'
+    ).toEqual([order?.id]);
     trade();
     await runtime.decideOnce(portfolio);
     const held = (await broker.listBalances()).filter(balance => ['AAA', 'BBB', 'CCC'].includes(balance.currency));
     expect(held, 'every limit filled').toHaveLength(3);
-    expect(portfolio.state.entries, 'filled entries are let go, so a later stop-out is not bought back').toEqual([]);
+    expect(portfolio.state.entries, 'filled entries are let go, so a later stop-out is not bought back').toEqual({});
   });
 
-  it('opens the month again when an entry limit expires unfilled, and buys the name once more', async () => {
+  it('places an entry again whose limit expired unfilled, and nothing else', async () => {
     const {at, broker, ledger, market, router, trade, universe} = createAccount(growth);
     const runtime = new AccountRuntime({ledger, market, now: () => at() - ONE_DAY, router});
     const portfolio = new MomentumPortfolio({
@@ -176,11 +182,14 @@ describe('MomentumPortfolio', () => {
     const again = await runtime.decideOnce(portfolio);
 
     expect(
-      again.find(({pair}) => pair.base === 'AAA')?.outcomes.map(outcome => `${outcome.slot} ${outcome.status}`),
-      'the month is planned again, and AAA bought once more'
-    ).toEqual(['rebalance placed']);
+      again.map(({pair, outcomes}) => `${pair.base} ${outcomes.map(outcome => `${outcome.slot} ${outcome.status}`)}`),
+      'AAA is bought once more, and the others only keep their floors'
+    ).toEqual(['BBB floor placed', 'CCC floor placed', 'AAA rebalance placed']);
+    expect(portfolio.state.tradedWindow, 'the month is not planned again').toBe(windowKey(at() - ONE_DAY));
     expect((await broker.getOpenOrders(aaa)).map(order => order.type)).toEqual([OrderType.LIMIT]);
-    expect(portfolio.state.entries, 'BBB and CCC filled, so only AAA is still waited for').toEqual(['AAA']);
+    expect(Object.keys(portfolio.state.entries), 'BBB and CCC filled, so only AAA is still waited for').toEqual([
+      'AAA',
+    ]);
   });
 
   it('tops up a holding with a market order, so its floor is not pulled for a limit that may rest', async () => {
@@ -251,6 +260,7 @@ describe('MomentumPortfolio', () => {
     const [order] = await broker.getOpenOrders(new TradingPair('AAA', 'USD'));
 
     expect(order?.type, 'a day-old minute is no price to set a limit from').toBe(OrderType.MARKET);
+    expect(portfolio.state.entries, 'a market buy does not expire, so it is not waited for').toEqual({});
   });
 
   it('keeps each floor in place rather than replacing it on every look', async () => {
