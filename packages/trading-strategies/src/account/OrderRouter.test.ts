@@ -216,6 +216,57 @@ describe('OrderRouter', () => {
     ).toEqual(['waiting']);
   });
 
+  it('sends no buy that needs more cash than is free', async () => {
+    const {broker, router} = createAccount('1000');
+
+    const outcomes = await router.route('scalp', aapl, [{advice: limitBuy('100', '20'), slot: 'entry'}]);
+
+    expect(
+      outcomes.map(outcome => outcome.status),
+      '2000 at a price of 100 is more than the 1000 there is'
+    ).toEqual(['waiting']);
+    expect(await broker.getOpenOrders(aapl), 'a margin account would have accepted it').toEqual([]);
+  });
+
+  it('keeps the cash of a market buy for a quantity until it fills, whatever else is routed', async () => {
+    const {broker, router} = createAccount('1000');
+    const marketBuy: OrderAdvice = {amount: '5', amountIn: 'base', side: OrderSide.BUY, type: OrderType.MARKET};
+    await router.route('momentum', aapl, [{advice: marketBuy, slot: 'entry'}]);
+
+    const meanwhile = await router.route('scalp', msft, [{advice: limitBuy('100', '1'), slot: 'entry'}]);
+    broker.processCandle(candle(aapl, '100', 1));
+    const afterFill = await router.route('scalp', msft, [{advice: limitBuy('100', '1'), slot: 'entry'}]);
+
+    expect(
+      meanwhile.map(outcome => outcome.status),
+      'the broker cannot hold cash for an order with no price, so the router holds it'
+    ).toEqual(['waiting']);
+    expect(afterFill.map(outcome => outcome.status)).toEqual(['placed']);
+  });
+
+  it('keeps a withdrawn placement it cannot find yet, so it can be cancelled once it turns up', async () => {
+    const {broker, journal, router} = createAccount();
+    broker.failNextLimit = 'lost';
+    await router.route('scalp', aapl, [{advice: limitBuy('90'), slot: 'entry'}]);
+
+    const outcomes = await router.route('scalp', aapl, []);
+
+    expect(outcomes.map(outcome => outcome.status)).toEqual(['waiting']);
+    expect(await journal.entries('AAPL/USD'), 'still followed, not forgotten').toHaveLength(1);
+  });
+
+  it('refuses two orders for one slot before changing anything', async () => {
+    const {broker, router} = createAccount();
+
+    await expect(
+      router.route('scalp', aapl, [
+        {advice: limitBuy('90'), slot: 'entry'},
+        {advice: limitBuy('91'), slot: 'entry'},
+      ])
+    ).rejects.toThrow('repeats');
+    expect(await broker.getOpenOrders(aapl)).toEqual([]);
+  });
+
   it('sizes two strategies buying at once against the cash the other has not taken', async () => {
     const {router} = createAccount('1000');
     const all: OrderAdvice = {

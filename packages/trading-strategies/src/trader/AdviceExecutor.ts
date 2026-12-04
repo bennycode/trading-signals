@@ -112,6 +112,10 @@ export class AdviceExecutor {
       return resolved.sizeInCounter ? resolved.size : balances.counter;
     }
     const price = applyPrecision(new Big(advice.price), this.#tradingRules.counter_increment);
+    // A price that rounds to nothing is refused when placed; sizing against it would divide by zero.
+    if (price.lte(0)) {
+      return new Big(0);
+    }
     const cost = this.#resolveBaseOrderSize(advice, balances, price).size.mul(price);
     return cost.plus(cost.mul(this.#feeRates[OrderType.LIMIT]));
   }
