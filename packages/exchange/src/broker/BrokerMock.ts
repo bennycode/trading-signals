@@ -183,20 +183,8 @@ export abstract class BrokerMock extends Broker {
       }
       case OrderType.MARKET:
         return marketFillPrice(order.side, range, this.#slippageRate, this.#clampSlippage);
-      case OrderType.STOP_LIMIT: {
-        /*
-         * Once triggered it is a limit order. Whether the rest of the bar reached the limit is
-         * judged from where it was triggered; one that did not keeps resting as a plain limit order.
-         */
-        const triggeredAt = this.#triggered.has(order.id)
-          ? range.open
-          : stopTriggerPrice(order.side, new Big(order.stopPrice), range);
-        if (!triggeredAt) {
-          return null;
-        }
-        this.#triggered.add(order.id);
-        return limitFillPrice(order.side, new Big(order.price), {...range, open: triggeredAt});
-      }
+      case OrderType.STOP_LIMIT:
+        throw new Error('STOP_LIMIT orders are not simulated.');
       default: {
         const unhandled: never = order;
         throw new Error(`Unhandled order: ${JSON.stringify(unhandled)}`);
@@ -204,11 +192,7 @@ export abstract class BrokerMock extends Broker {
     }
   }
 
-  /** Stop-limit orders whose trigger has been reached, which from then on rest as limit orders. */
-  readonly #triggered = new Set<string>();
-
   #applyFill(fill: Fill, order: PendingOrder) {
-    this.#triggered.delete(order.id);
     const hold = this.#orderHolds.get(order.id);
     assert.ok(hold, `No hold recorded for order "${order.id}"`);
     this.#balances.settle(fill, hold.amount);
@@ -224,17 +208,22 @@ export abstract class BrokerMock extends Broker {
     options: StopLimitOrderOptions
   ): Promise<PendingStopLimitOrder>;
   protected override async placeOrder(pair: TradingPair, options: OrderOptions): Promise<PendingOrder> {
+    /*
+     * A stop-limit can trigger and then not fill, and a bar's high and low cannot say whether its
+     * limit was reached before or after the trigger. Accepting one would hand a backtest fills the
+     * simulation cannot check.
+     */
+    if (options.type === OrderType.STOP_LIMIT) {
+      throw new Error(`${options.type} orders are not simulated yet.`);
+    }
+
     const rules = await this.getTradingRules(pair);
     const size = this.#validatedSize(options, rules);
     const increment = new Big(rules.counter_increment);
     const limitPrice =
-      options.type === OrderType.LIMIT || options.type === OrderType.STOP_LIMIT
-        ? roundDownToIncrement(new Big(options.price), increment)
-        : undefined;
+      options.type === OrderType.LIMIT ? roundDownToIncrement(new Big(options.price), increment) : undefined;
     const stopPrice =
-      options.type === OrderType.STOP || options.type === OrderType.STOP_LIMIT
-        ? roundDownToIncrement(new Big(options.stopPrice), increment)
-        : undefined;
+      options.type === OrderType.STOP ? roundDownToIncrement(new Big(options.stopPrice), increment) : undefined;
     // Checked before anything is held: a negative price would reserve a negative amount.
     for (const price of [limitPrice, stopPrice]) {
       assert.ok(price === undefined || price.gt(0), `Price "${price?.toFixed()}" rounds to zero or below`);
@@ -260,16 +249,6 @@ export abstract class BrokerMock extends Broker {
       this.#pendingOrders.push(pending);
       return pending;
     }
-    if (options.type === OrderType.STOP_LIMIT && stopPrice && limitPrice) {
-      const pending: PendingStopLimitOrder = {
-        ...base,
-        price: limitPrice.toFixed(),
-        stopPrice: stopPrice.toFixed(),
-        type: OrderType.STOP_LIMIT,
-      };
-      this.#pendingOrders.push(pending);
-      return pending;
-    }
 
     const pending: PendingMarketOrder = {
       ...base,
@@ -278,6 +257,11 @@ export abstract class BrokerMock extends Broker {
     };
     this.#pendingOrders.push(pending);
     return pending;
+  }
+
+  /** Stop orders are simulated; stop-limit orders are not, see {@link placeOrder}. */
+  override get supportsStopLimitOrders(): boolean {
+    return false;
   }
 
   #validatedSize(options: OrderOptions, rules: TradingRules) {
@@ -347,7 +331,6 @@ export abstract class BrokerMock extends Broker {
 
     this.#balances.refund(hold.currency, hold.amount);
     this.#orderHolds.delete(orderId);
-    this.#triggered.delete(orderId);
   }
 
   async cancelOpenOrders(pair: TradingPair) {

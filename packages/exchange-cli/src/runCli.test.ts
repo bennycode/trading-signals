@@ -144,6 +144,7 @@ function setup() {
       stopPrice,
       type: 'STOP',
     })),
+    supportsStopLimitOrders: true,
     supportsStopOrders: true,
     unwatchCandles: vi.fn(),
     unwatchOrders: vi.fn(),
@@ -418,7 +419,7 @@ describe('runCli', {concurrent: false}, () => {
 
   it('refuses to buy what it cannot protect', async () => {
     const {broker, deps} = setup();
-    broker.supportsStopOrders = false;
+    broker.supportsStopLimitOrders = false;
 
     await expect(runCli(['buy', 'RRl_EQ', '1', '--stop-atr', '3', '--broker', 'trading212'], deps)).rejects.toThrow(
       'cannot place a protective stop'
