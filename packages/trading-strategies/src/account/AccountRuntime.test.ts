@@ -148,6 +148,31 @@ describe('AccountRuntime', () => {
     await expect(runtime.decideOnce(failing), 'an unheard failure must not stop the clock').resolves.toEqual([]);
   });
 
+  it('does not ask a stopped strategy for a decision that was still queued', async () => {
+    const {runtime} = createAccount();
+    let release: () => void = () => {};
+    const held = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const slow = strategy('momentum', () => []);
+    const busy = runtime.decideOnce({
+      ...slow,
+      decide: async context => {
+        await held;
+        return slow.decide(context);
+      },
+    });
+
+    const stop = runtime.add(slow);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    stop();
+    release();
+    await busy;
+    await new Promise(resolve => setTimeout(resolve, 20));
+
+    expect(slow.seen, 'the queued scheduled decision found the run stopped').toHaveLength(1);
+  });
+
   it("asks again on the strategy's clock, until stopped", async () => {
     const {runtime} = createAccount();
     const portfolio = strategy('momentum', () => []);

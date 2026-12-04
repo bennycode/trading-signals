@@ -78,7 +78,8 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
-      await this.decideOnce(strategy);
+      // A decision still queued when the run is stopped is not asked for.
+      await this.#inTurn(strategy, () => (stopped ? Promise.resolve([]) : this.#decide(strategy)));
       if (!stopped) {
         timer = setTimeout(() => void tick(), strategy.everyMs);
       }
@@ -101,8 +102,12 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
    * decision never stops the clock.
    */
   decideOnce(strategy: AccountStrategy): Promise<DecisionOutcome> {
+    return this.#inTurn(strategy, () => this.#decide(strategy));
+  }
+
+  #inTurn(strategy: AccountStrategy, step: () => Promise<DecisionOutcome>): Promise<DecisionOutcome> {
     const previous = this.#turns.get(strategy.id) ?? Promise.resolve();
-    const next = previous.then(() => this.#decide(strategy));
+    const next = previous.then(step);
     this.#turns.set(strategy.id, next);
     return next;
   }
@@ -135,18 +140,31 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
   }
 
   async #route(strategyId: string, pair: TradingPair, orders: readonly DesiredOrder[]): Promise<RouteOutcome[]> {
-    this.#ledger.follow(pair);
-    const outcomes = await this.#router.route(strategyId, pair, orders);
+    let outcomes: RouteOutcome[];
+    try {
+      outcomes = await this.#router.route(strategyId, pair, orders);
+    } finally {
+      // Followed only while someone owns it, so a refused instrument is not asked about on every reading.
+      if (this.#ledger.ownerOf(pair) === undefined) {
+        this.#ledger.unfollow(pair);
+      } else {
+        this.#ledger.follow(pair);
+      }
+    }
     for (const result of outcomes) {
       if (result.status === 'refused') {
         this.#fail(strategyId, result.reason);
       }
     }
     if (orders.length === 0) {
-      await this.#router.releaseIfIdle(strategyId, pair);
-      // Readings stop asking about an instrument nobody owns any more.
-      if (this.#ledger.ownerOf(pair) === undefined) {
-        this.#ledger.unfollow(pair);
+      // A failed release is reported on its own, so the cancels the route did are still heard about.
+      try {
+        await this.#router.releaseIfIdle(strategyId, pair);
+        if (this.#ledger.ownerOf(pair) === undefined) {
+          this.#ledger.unfollow(pair);
+        }
+      } catch (error) {
+        this.#fail(strategyId, error);
       }
     }
     return outcomes;

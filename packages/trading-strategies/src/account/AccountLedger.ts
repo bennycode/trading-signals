@@ -13,7 +13,23 @@ export type AccountSnapshot = {
   readonly balances: readonly Balance[];
   /** The open orders of every instrument the ledger follows, by `pair.asString('/')`. */
   readonly openOrders: ReadonlyMap<string, readonly PendingOrder[]>;
+  /**
+   * Followed instruments whose orders could not be read in time, by `pair.asString('/')`. They are
+   * missing from `openOrders`, which says nothing about whether orders are working in them.
+   */
+  readonly unread: ReadonlySet<string>;
 };
+
+/** How long a reading waits for one instrument's orders before leaving it out. */
+const ORDER_READ_TIMEOUT_MS = 20_000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} did not answer within ${ms} ms.`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
 
 /** Advice on an instrument another strategy owns, which no amount of waiting makes placeable. */
 export class InstrumentOwnedError extends Error {
@@ -166,18 +182,25 @@ export class AccountLedger {
      * listed or already in the balances, never in neither, which would make a live position look
      * like an instrument with nothing in it.
      */
-    const orders = await Promise.allSettled(pairs.map(pair => this.#broker.getOpenOrders(pair)));
+    const orders = await Promise.allSettled(
+      pairs.map(pair =>
+        withTimeout(this.#broker.getOpenOrders(pair), ORDER_READ_TIMEOUT_MS, `${pair.asString('/')} orders`)
+      )
+    );
     const balances = await this.#broker.listBalances();
     const openOrders = new Map<string, readonly PendingOrder[]>();
+    const unread = new Set<string>();
     for (const [index, pair] of pairs.entries()) {
       const read = orders[index];
       if (read?.status === 'fulfilled') {
         openOrders.set(pair.asString('/'), read.value);
       } else if (strict) {
         throw read?.reason;
+      } else {
+        unread.add(pair.asString('/'));
       }
     }
-    return {balances, openOrders};
+    return {balances, openOrders, unread};
   }
 
   /**
