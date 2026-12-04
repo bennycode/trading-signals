@@ -100,7 +100,8 @@ export abstract class BrokerMock extends Broker {
    * Matches pending orders against the given candle's price range and returns new fills.
    * Orders placed on candle N are not matched until candle N+1 (realistic 1-candle delay).
    * Only orders on the candle's own instrument are matched: another instrument's price says nothing
-   * about whether they traded.
+   * about whether they traded. A caller replaying a feed that names instruments differently from the
+   * broker labels each candle with the traded pair first, as `BacktestExecutor` does.
    */
   processCandle(candle: Candle) {
     this.#currentCandle = candle;
