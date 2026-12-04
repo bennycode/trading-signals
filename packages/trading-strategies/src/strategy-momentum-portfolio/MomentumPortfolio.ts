@@ -11,6 +11,7 @@ import {ATR_WARM_UP_DAYS, planRebalance, rankLatest} from './momentumRanking.js'
 import type {Holding, MomentumBar, MomentumConfig, RebalanceOrder} from './momentumRanking.js';
 
 const ONE_DAY_IN_MS = 86_400_000;
+const ONE_MINUTE_IN_MS = 60_000;
 /**
  * A holding worth less than this is dust: what is left after selling everything is rounded down to the
  * size increment. It cannot be sold, so counting it as a holding would leave the sale it needs pending
@@ -125,7 +126,7 @@ export class MomentumPortfolio implements AccountStrategy {
       return [];
     }
     if (this.#state.tradedWindow === window) {
-      return this.#keepFloors(context, await this.#latestPrices(context, context.owned, 1));
+      return this.#keepFloors(context, await this.#latestPrices(context));
     }
 
     const ranking = this.#rankingConfig();
@@ -146,15 +147,16 @@ export class MomentumPortfolio implements AccountStrategy {
     );
     const ranked = new Map([...bySymbol].filter(([symbol]) => universe.has(symbol)));
     // A buy still working has taken its cash but not yet given its shares, so weights read now are wrong.
+    const latest = await this.#latestPrices(context);
     if (context.owned.some(pair => this.#busy(context.snapshot, pair))) {
-      return this.#keepFloors(context, prices);
+      return this.#holdFloors(context, latest);
     }
 
     const unpriced = context.owned.filter(pair => this.#heldOf(context.snapshot, pair).gt(0) && !prices.has(pair.base));
     if (unpriced.length > 0) {
       // Planned without it, the holding would count for nothing and could lose its floor; nothing moves instead.
       this.onMessage?.(`Momentum rebalance waits: no price for ${unpriced.map(pair => pair.base).join(', ')}.`);
-      return this.#holdFloors(context, prices);
+      return this.#holdFloors(context, latest);
     }
     const holdings = this.#holdings(context, prices);
     const plan = planRebalance({
@@ -166,13 +168,13 @@ export class MomentumPortfolio implements AccountStrategy {
     });
     if ('refusal' in plan) {
       this.onMessage?.(`Momentum rebalance refused: ${plan.refusal}`);
-      return this.#holdFloors(context, prices);
+      return this.#holdFloors(context, latest);
     }
     if (plan.orders.length > this.#config.maxOrders) {
       this.onMessage?.(
         `Momentum rebalance refused: ${plan.orders.length} orders exceeds the cap of ${this.#config.maxOrders}.`
       );
-      return this.#holdFloors(context, prices);
+      return this.#holdFloors(context, latest);
     }
 
     const floors = Object.fromEntries([...plan.floors].map(([symbol, floor]) => [symbol, floor.toFixed(2)]));
@@ -206,7 +208,7 @@ export class MomentumPortfolio implements AccountStrategy {
         context,
         context.owned.filter(pair => !trading.has(pair.asString('/'))),
         symbol => plan.floors.get(symbol)?.toFixed(2),
-        prices
+        latest
       ),
     ];
   }
@@ -257,12 +259,12 @@ export class MomentumPortfolio implements AccountStrategy {
     return this.#config.dryRun ? [] : this.#keepFloors(context, prices);
   }
 
-  async #latestPrices(
-    context: StrategyContext,
-    pairs: readonly TradingPair[],
-    days: number
-  ): Promise<Map<string, Big>> {
-    const candles = await context.market.getRecentCandlesForPairs(pairs, days, ONE_DAY_IN_MS);
+  /**
+   * What each holding trades at now, from its latest minute. A daily close is a day old, and a holding
+   * that gapped through its floor since would get a stop the broker refuses instead of a sale.
+   */
+  async #latestPrices(context: StrategyContext): Promise<Map<string, Big>> {
+    const candles = await context.market.getRecentCandlesForPairs(context.owned, 1, ONE_MINUTE_IN_MS);
     return new Map(
       [...candles].flatMap(([key, series]) => {
         const close = series.at(-1)?.close;

@@ -147,13 +147,17 @@ export class OrderRouter {
         return [];
       }
       /*
-       * Orders nobody's journal knows of are someone's by hand; a strategy taking the instrument over
-       * would sell what they bought along with its own.
+       * Orders or a position on an instrument nobody owns are someone's by hand; a strategy taking it
+       * over would sell what they bought along with its own. Owners are loaded first, so a strategy's
+       * own instrument is never mistaken for one nobody owns.
        */
+      await this.#ledger.start();
       if (this.#ledger.ownerOf(pair) === undefined && desired.length > 0) {
-        const outside = (await turn.read()).openOrders.get(pair.asString('/')) ?? [];
-        if (outside.length > 0) {
-          return slotNames.map(slot => waiting(slot, `${pair.asString('/')} has orders no strategy placed.`));
+        const reading = await turn.read();
+        const held = reading.balances.find(balance => balance.currency === pair.base);
+        const outside = (reading.openOrders.get(pair.asString('/')) ?? []).length > 0;
+        if (outside || new Big(held?.available ?? 0).plus(held?.hold ?? 0).gt(0)) {
+          return slotNames.map(slot => waiting(slot, `${pair.asString('/')} is traded by hand.`));
         }
       }
       await turn.claim(strategyId);
