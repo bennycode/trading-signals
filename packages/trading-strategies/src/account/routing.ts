@@ -8,14 +8,29 @@ import type {JournalEntry} from './OrderJournal.js';
 
 /** How long a placement nobody can find holds its instrument before it is taken never to have arrived. */
 export const UNANSWERED_FOR_MS = 5 * 60_000;
-const WAITING = /insufficient|buying power|market is closed|market closed|not open|halted|outside .*hours/i;
-/** A venue refusing an id it has already seen: the order sent under it exists. */
-const DUPLICATE_ID = /client.?order.?id.*(unique|taken|exists|duplicate)|duplicate.*client/i;
 
 /**
  * Whether the request may have reached the broker even though it failed: a timeout, a server error,
  * a venue that says so itself (IBKR), or a refusal of a client order id that is already in use.
  */
+/** Messages of refusals that more cash or an open market can turn into a fill, lower-cased. */
+const WAITING_FOR = [
+  'insufficient',
+  'buying power',
+  'market is closed',
+  'market closed',
+  'not open',
+  'halted',
+  'outside',
+];
+
+/** A venue refusing an id it has already seen, which means the order sent under it exists. */
+function refusesUsedId(message: string): boolean {
+  const text = message.toLowerCase();
+  const namesTheId = text.includes('client_order_id') || text.includes('client order id');
+  return namesTheId && ['unique', 'taken', 'exists', 'duplicate'].some(word => text.includes(word));
+}
+
 export function mayHaveLanded(error: Error): boolean {
   const status = 'status' in error && typeof error.status === 'number' ? error.status : undefined;
   return (
@@ -24,12 +39,16 @@ export function mayHaveLanded(error: Error): boolean {
     error.name === 'IbkrAmbiguousOrderError' ||
     // The venue answered and the answer could not be read, so the order may well exist.
     error.name === 'ZodError' ||
-    DUPLICATE_ID.test(error.message)
+    refusesUsedId(error.message)
   );
 }
 
 export function canWaitFor(error: Error): boolean {
-  return error instanceof OrderSizeBelowMinimumError || mayHaveLanded(error) || WAITING.test(error.message);
+  return (
+    error instanceof OrderSizeBelowMinimumError ||
+    mayHaveLanded(error) ||
+    WAITING_FOR.some(words => error.message.toLowerCase().includes(words))
+  );
 }
 
 export function ownedBase(snapshot: AccountSnapshot, pair: TradingPair): Big {
