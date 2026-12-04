@@ -7,16 +7,7 @@ import type {AccountStrategy, Decision, DecisionOutcome, StrategyContext} from '
 import type {DesiredOrder} from '../account/OrderRouter.js';
 import {AllAvailableAmount} from '../trader/TradingSessionTypes.js';
 import {SP500_TICKERS} from '../util/sp500Tickers.js';
-import {
-  ATR_WARM_UP_DAYS,
-  besidesFloor,
-  entriesToRetry,
-  entryLimit,
-  inRegularSession,
-  planRebalance,
-  rankLatest,
-  withinCash,
-} from './momentumRanking.js';
+import {ATR_WARM_UP_DAYS, planRebalance, rankLatest} from './momentumRanking.js';
 import type {Holding, MomentumBar, MomentumConfig, RebalanceOrder} from './momentumRanking.js';
 
 const ONE_DAY_IN_MS = 86_400_000;
@@ -47,17 +38,6 @@ export const MomentumPortfolioSchema = z
     dryRun: z.boolean().default(true),
     /** How often the strategy looks at the account. A month missed while down is picked up next time. */
     everyMs: z.number().int().positive().default(ONE_HOUR_IN_MS),
-    /**
-     * Outside the regular session, buys names not held yet with limit orders, which brokers like
-     * Alpaca also fill before the open and after the close, where a market order waits for the
-     * regular session. Each limit sits one percent above a price at most 15 minutes old; without
-     * one, overnight for instance, when the price feed is quiet, the buy is a market order. Inside
-     * the regular session every buy is a market order, and an entry's limit still resting there is
-     * swapped for one, so a price that ran past the limit does not leave the name unbought. A limit
-     * that expires unfilled is placed again with the cash it was planned with. Sells and top-ups
-     * stay market orders, so a holding's floor is never pulled for an order that may rest for hours.
-     */
-    extendedHours: z.boolean().default(false),
     /** Largest number of orders one rebalance may place before it refuses and reports instead. */
     maxOrders: z.number().int().positive().default(60),
     /**
@@ -71,8 +51,6 @@ export const MomentumPortfolioSchema = z
 export type MomentumPortfolioConfig = z.input<typeof MomentumPortfolioSchema>;
 
 const MomentumStateSchema = z.looseObject({
-  /** The cash for each name this month's rebalance entered with a limit that has not filled yet. */
-  entries: z.record(z.string(), z.string()).default({}),
   /** The floor each holding rests under, from the last completed rebalance. */
   floors: z.record(z.string(), z.string()).default({}),
   /** The month whose rebalance was dry-run and reported, so it is reported once. */
@@ -115,7 +93,7 @@ export class MomentumPortfolio implements AccountStrategy {
   readonly #universe: readonly string[];
   #state: MomentumState;
   /** The month of the decision in flight, and how many instruments its rebalance was planned for. */
-  #pending: {entries?: Record<string, string>; planned: number; rebalancing: boolean; window: string} | undefined;
+  #pending: {planned: number; rebalancing: boolean; window: string} | undefined;
 
   /** Set by whoever runs the strategy, to tell its user what it did. */
   onMessage?: (text: string) => void;
@@ -148,9 +126,7 @@ export class MomentumPortfolio implements AccountStrategy {
       return [];
     }
     if (this.#state.tradedWindow === window) {
-      const retries = await this.#retryEntries(context);
-      const floors = this.#keepFloors(context, await this.#latestPrices(context));
-      return [...floors.filter(({pair}) => !retries.some(retry => retry.pair.base === pair.base)), ...retries];
+      return this.#keepFloors(context, await this.#latestPrices(context));
     }
 
     const ranking = this.#rankingConfig();
@@ -217,7 +193,7 @@ export class MomentumPortfolio implements AccountStrategy {
 
     this.#save({...this.#state, floors});
     const selling = plan.orders.some(order => order.kind === 'sell');
-    const ready = withinCash(
+    const ready = this.#withinCash(
       plan.orders
         // Buys wait until every sell has filled: sized now, they would be cut down to the cash there is.
         .filter(order => !selling || order.kind === 'sell')
@@ -230,17 +206,8 @@ export class MomentumPortfolio implements AccountStrategy {
     const whole = !selling && ready.length === plan.orders.length;
     this.#pending = {planned: whole ? ready.length : -1, rebalancing: true, window};
     const trading = new Set(ready.map(({pair}) => pair.asString('/')));
-    const limits = await this.#entryLimits(context, ready);
-    this.#pending.entries = Object.fromEntries(
-      ready.flatMap(({order}) =>
-        order.kind === 'buy' && limits.has(order.symbol) ? [[order.symbol, order.spend.toFixed(2)]] : []
-      )
-    );
     return [
-      ...ready.map(({order, pair}) => ({
-        orders: [{advice: this.#adviceFor(order, limits.get(order.symbol)), slot: 'rebalance'}],
-        pair,
-      })),
+      ...ready.map(({order, pair}) => ({orders: [{advice: this.#adviceFor(order), slot: 'rebalance'}], pair})),
       // Holdings this look does not trade keep a floor meanwhile, from this month's plan.
       ...this.#floorsFor(
         context,
@@ -251,25 +218,18 @@ export class MomentumPortfolio implements AccountStrategy {
     ];
   }
 
-  /** The limit of each entry, a buy of a name not held, that has a fresh price to set it from. */
-  async #entryLimits(
-    context: StrategyContext,
-    ready: readonly {order: RebalanceOrder; pair: TradingPair}[]
-  ): Promise<Map<string, Big>> {
-    if (!this.#config.extendedHours || inRegularSession(context.now)) {
-      return new Map();
+  /** Buys scaled down together to the cash there is, so none is cut short by the order of placing. */
+  #withinCash(
+    ready: readonly {order: RebalanceOrder; pair: TradingPair}[],
+    cash: Big
+  ): {order: RebalanceOrder; pair: TradingPair}[] {
+    const spend = ready.reduce((sum, {order}) => (order.kind === 'buy' ? sum.plus(order.spend) : sum), new Big(0));
+    if (spend.lte(cash) || spend.eq(0)) {
+      return [...ready];
     }
-    const entries = ready
-      .filter(({order, pair}) => order.kind === 'buy' && this.#heldOf(context.snapshot, pair).eq(0))
-      .map(({pair}) => pair);
-    const spend = new Map(ready.map(({order}) => [order.symbol, order.kind === 'buy' ? order.spend : new Big(0)]));
-    const candles = await context.market.getRecentCandlesForPairs(entries, 1, ONE_MINUTE_IN_MS);
-    return new Map(
-      [...candles].flatMap(([key, series]) => {
-        const symbol = key.split('/')[0] ?? key;
-        const limit = entryLimit(series.at(-1), spend.get(symbol) ?? new Big(0), context.now);
-        return limit ? [[symbol, limit] as const] : [];
-      })
+    const share = cash.div(spend);
+    return ready.map(entry =>
+      entry.order.kind === 'buy' ? {...entry, order: {...entry.order, spend: entry.order.spend.times(share)}} : entry
     );
   }
 
@@ -289,31 +249,9 @@ export class MomentumPortfolio implements AccountStrategy {
     // Done only if every planned instrument was routed and its order went out.
     const everyOrderOut = pending.planned >= 0 && placed.length === pending.planned;
     if (everyOrderOut) {
-      this.#save({...this.#state, entries: pending.entries ?? {}, tradedWindow: pending.window});
+      this.#save({...this.#state, tradedWindow: pending.window});
       this.onMessage?.(`Momentum rebalance ${pending.window} is out: ${placed.length} order(s) placed.`);
     }
-  }
-
-  /**
-   * A buy for each entry whose limit ended without a share bought, with the cash it was planned with.
-   * In the regular session one whose limit still rests is bought too: the router replaces the limit
-   * in its slot with a market order, and the cash the limit held comes free with it.
-   * Entries seen filled are let go, so one whose floor sold it later is not bought back.
-   */
-  async #retryEntries(context: StrategyContext): Promise<Decision> {
-    const {snapshot} = context;
-    const entries = Object.entries(this.#state.entries);
-    const unfilled = entries.filter(([symbol]) => this.#heldOf(snapshot, new TradingPair(symbol, 'USD')).eq(0));
-    if (unfilled.length < entries.length) {
-      this.#save({...this.#state, entries: Object.fromEntries(unfilled)});
-    }
-    const {freed, retried} = entriesToRetry(unfilled, snapshot, inRegularSession(context.now));
-    const ready = withinCash(retried, this.#freeCash(snapshot).plus(freed));
-    const limits = await this.#entryLimits(context, ready);
-    return ready.map(({order, pair}) => ({
-      orders: [{advice: this.#adviceFor(order, limits.get(order.symbol)), slot: 'rebalance'}],
-      pair,
-    }));
   }
 
   /** Once the month is traded: every holding's floor in place, and nothing kept that is no longer held. */
@@ -399,14 +337,12 @@ export class MomentumPortfolio implements AccountStrategy {
     if (snapshot.unread.has(instrument)) {
       return true;
     }
-    return besidesFloor(snapshot.openOrders.get(instrument)).length > 0;
+    return (snapshot.openOrders.get(instrument) ?? []).some(order => order.type !== OrderType.STOP);
   }
 
-  #adviceFor(order: RebalanceOrder, limit?: Big): DesiredOrder['advice'] {
+  #adviceFor(order: RebalanceOrder): DesiredOrder['advice'] {
     if (order.kind === 'buy') {
-      return limit === undefined
-        ? {amount: order.spend, amountIn: 'counter', side: OrderSide.BUY, type: OrderType.MARKET}
-        : {amount: order.spend.div(limit), amountIn: 'base', price: limit, side: OrderSide.BUY, type: OrderType.LIMIT};
+      return {amount: order.spend, amountIn: 'counter', side: OrderSide.BUY, type: OrderType.MARKET};
     }
     const amount = order.reason === 'left the ranking' ? AllAvailableAmount : order.size;
     return {amount, amountIn: 'base', side: OrderSide.SELL, type: OrderType.MARKET};
