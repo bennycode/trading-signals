@@ -1,6 +1,7 @@
 import Big from 'big.js';
 import {ATR} from 'trading-signals';
-import type {Candle} from '@typedtrader/exchange';
+import {OrderType} from '@typedtrader/exchange';
+import type {Candle, PendingOrder} from '@typedtrader/exchange';
 
 /**
  * Cross-sectional momentum over a whole universe: every name is ranked against every other by its
@@ -204,6 +205,47 @@ const LIMIT_SLACK = new Big(0.01);
 const FRESH_PRICE_IN_MS = 15 * 60_000;
 /** A share count this close above a whole number may be rounded down to it when placed. */
 const WHOLE_SHARE_MARGIN = new Big(0.001);
+
+/** Buys scaled down together to the cash there is, so none is cut short by the order of placing. */
+export function withinCash<T extends {readonly order: RebalanceOrder}>(ready: readonly T[], cash: Big): T[] {
+  const spend = ready.reduce((sum, {order}) => (order.kind === 'buy' ? sum.plus(order.spend) : sum), new Big(0));
+  if (spend.lte(cash) || spend.eq(0)) {
+    return [...ready];
+  }
+  const share = cash.div(spend);
+  return ready.map(entry =>
+    entry.order.kind === 'buy' ? {...entry, order: {...entry.order, spend: entry.order.spend.times(share)}} : entry
+  );
+}
+
+/** The cash an instrument's resting limits hold back from what the account reports free. */
+export function cashHeldByLimits(orders: readonly PendingOrder[]): Big {
+  return orders.reduce(
+    (sum, order) => (order.type === OrderType.LIMIT ? sum.plus(new Big(order.size).times(order.price)) : sum),
+    new Big(0)
+  );
+}
+
+const NEW_YORK_CLOCK = new Intl.DateTimeFormat('en-US', {
+  hour: 'numeric',
+  hourCycle: 'h23',
+  minute: 'numeric',
+  timeZone: 'America/New_York',
+  weekday: 'short',
+});
+
+/**
+ * Whether US stocks are in their regular session, 09:30 to 16:00 New York time on a weekday, where a
+ * market order fills at once and a limit only risks being left behind.
+ *
+ * ponytail: no holiday or half-day calendar. On those a market order rests until the next open,
+ * which is what it did before limits existed; the broker's clock is the upgrade if that matters.
+ */
+export function inRegularSession(now: number): boolean {
+  const parts = Object.fromEntries(NEW_YORK_CLOCK.formatToParts(now).map(({type, value}) => [type, value]));
+  const minutes = Number(parts.hour) * 60 + Number(parts.minute);
+  return parts.weekday !== 'Sat' && parts.weekday !== 'Sun' && minutes >= 9 * 60 + 30 && minutes < 16 * 60;
+}
 
 /**
  * The limit to enter a name at from its latest minute, or none to enter at market. Alpaca sends whole
