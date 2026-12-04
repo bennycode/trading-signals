@@ -1,5 +1,6 @@
 import Big from 'big.js';
-import type {Balance, Broker, ExchangeAvailableBalance, Fill, PendingOrder, TradingPair} from '@typedtrader/exchange';
+import {TradingPair} from '@typedtrader/exchange';
+import type {Balance, Broker, ExchangeAvailableBalance, Fill, PendingOrder} from '@typedtrader/exchange';
 import type {OwnershipStore} from './OwnershipStore.js';
 
 export type LedgerBroker = Pick<
@@ -206,6 +207,13 @@ export class AccountLedger {
   /** Who owns the instrument, as of the owners loaded by {@link start}. */
   ownerOf(pair: TradingPair): string | undefined {
     return this.#owners.get(pair.asString('/'));
+  }
+
+  /** Every instrument the strategy owns, as of the owners loaded by {@link start}. */
+  ownedBy(strategyId: string): TradingPair[] {
+    return [...this.#owners]
+      .filter(([, owner]) => owner === strategyId)
+      .map(([instrument]) => TradingPair.fromString(instrument, '/'));
   }
 
   /** {@link InstrumentTurn.claim}, in a turn of its own. */
