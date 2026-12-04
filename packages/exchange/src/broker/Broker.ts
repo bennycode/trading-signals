@@ -486,6 +486,11 @@ export abstract class Broker extends EventEmitter {
     return false;
   }
 
+  /** The longest client order id the venue accepts. */
+  protected get clientOrderIdMaxLength(): number {
+    return Number.POSITIVE_INFINITY;
+  }
+
   /**
    * Refuses a client id this broker would drop: an order its caller believes is protected against a
    * second placement must not be sent without that protection.
@@ -497,6 +502,11 @@ export abstract class Broker extends EventEmitter {
     if (!this.supportsClientOrderIds) {
       throw new Error(
         `${this.getName()} does not keep client order ids, so "${options.clientOrderId}" cannot be sent.`
+      );
+    }
+    if (options.clientOrderId.length > this.clientOrderIdMaxLength) {
+      throw new Error(
+        `Client order id "${options.clientOrderId}" is longer than the ${this.clientOrderIdMaxLength} characters ${this.getName()} accepts.`
       );
     }
     return {clientOrderId: options.clientOrderId};

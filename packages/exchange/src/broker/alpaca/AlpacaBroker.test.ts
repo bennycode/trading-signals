@@ -336,6 +336,18 @@ describe('AlpacaBroker', {concurrent: false}, () => {
       );
     });
 
+    it('refuses a client order id longer than Alpaca accepts, before sending it', async () => {
+      await expect(
+        exchange.placeLimitOrder(new TradingPair('AAPL', 'USD'), {
+          clientOrderId: 'x'.repeat(129),
+          price: '100',
+          side: OrderSide.BUY,
+          size: '5',
+        })
+      ).rejects.toThrow('longer than the 128 characters');
+      expect(mockMethods.postOrder).not.toHaveBeenCalled();
+    });
+
     it('places a stock LIMIT SELL order with gtc for whole shares', async () => {
       mockMethods.postOrder.mockResolvedValue({
         id: 'order-456',

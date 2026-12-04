@@ -37,6 +37,11 @@ export class AlpacaBrokerMock extends BrokerMock {
     return `${AlpacaBroker.NAME}Mock`;
   }
 
+  /** Held to Alpaca's limit, so a backtest cannot accept an id the live venue would refuse. */
+  protected override get clientOrderIdMaxLength(): number {
+    return AlpacaBroker.CLIENT_ORDER_ID_MAX_LENGTH;
+  }
+
   getSmallestInterval() {
     return ms('1m');
   }

@@ -165,6 +165,13 @@ export class AlpacaBroker extends Broker implements CandleFeed {
     return true;
   }
 
+  /** @see https://docs.alpaca.markets/us/reference/postorder */
+  static readonly CLIENT_ORDER_ID_MAX_LENGTH = 128;
+
+  protected override get clientOrderIdMaxLength(): number {
+    return AlpacaBroker.CLIENT_ORDER_ID_MAX_LENGTH;
+  }
+
   getSmallestInterval() {
     return ms('1m');
   }

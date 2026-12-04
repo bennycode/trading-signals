@@ -43,6 +43,20 @@ describe('AlpacaBrokerMock', () => {
     });
   });
 
+  it('refuses a client order id the live venue would refuse', async () => {
+    const mock = new AlpacaBrokerMock({balances: new Map()});
+
+    await expect(
+      mock.placeMarketOrder(new TradingPair('BTC', 'USD'), {
+        clientOrderId: 'x'.repeat(129),
+        side: OrderSide.BUY,
+        size: '1',
+        sizeInCounter: false,
+      }),
+      'a backtest that accepts it would place an order live never could'
+    ).rejects.toThrow('longer than the 128 characters');
+  });
+
   it('threads the slippage config through to fills', async () => {
     const exchange = new AlpacaBrokerMock({
       balances: new Map([
