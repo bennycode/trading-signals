@@ -137,6 +137,13 @@ describe('AccountLedger', () => {
       expect(ledger.ownerOf(aapl)).toBe('momentum');
     });
 
+    it('refuses a change made through a turn that is over', async () => {
+      const {ledger} = createAccount();
+      const kept = await ledger.withInstrument(aapl, async turn => turn);
+
+      await expect(kept.claim('momentum'), 'nothing would serialise it any more').rejects.toThrow('is over');
+    });
+
     it('tries a failed start again rather than repeating its failure', async () => {
       const {broker, store} = createAccount();
       vi.spyOn(store, 'owners').mockRejectedValueOnce(new Error('database locked'));
@@ -226,7 +233,8 @@ describe('AccountLedger', () => {
 
   it('hears every fill on the account through its one subscription', async () => {
     const {broker, ledger} = createAccount();
-    await Promise.all([ledger.start(), ledger.start()]);
+    // Started, stopped and started again before any of it finished: one subscription is left.
+    await Promise.all([ledger.start(), ledger.stop(), ledger.start()]);
     const fills: Fill[] = [];
     ledger.onFill(fill => fills.push(fill));
     broker.processCandle(candle(aapl, '100'));

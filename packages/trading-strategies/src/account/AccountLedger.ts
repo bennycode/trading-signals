@@ -70,14 +70,23 @@ export class AccountLedger {
     this.#store = options.store;
   }
 
+  /** Starting and stopping, one after the other, so an overlap can never leave two subscriptions. */
+  #lifecycle: Promise<unknown> = Promise.resolve();
+
   /** Loads the owners and subscribes to the account's fills, once however often it is called. */
   start(): Promise<void> {
     // A start that failed is forgotten, so the next call tries again rather than repeating the failure.
-    this.#starting ??= this.#subscribe().catch((error: unknown) => {
+    this.#starting ??= this.#inLifecycle(() => this.#subscribe()).catch((error: unknown) => {
       this.#starting = undefined;
       throw error;
     });
     return this.#starting;
+  }
+
+  #inLifecycle<T>(step: () => Promise<T>): Promise<T> {
+    const next = this.#lifecycle.then(step, step);
+    this.#lifecycle = next.catch(() => undefined);
+    return next;
   }
 
   async #subscribe(): Promise<void> {
@@ -86,15 +95,16 @@ export class AccountLedger {
     this.#broker.on(this.#fillTopic, this.#onFill);
   }
 
-  /** Waits for a start under way, so its subscription is the one ended. */
-  async stop(): Promise<void> {
-    await this.#starting?.catch(() => undefined);
-    if (this.#fillTopic) {
-      this.#broker.off(this.#fillTopic, this.#onFill);
-      this.#broker.unwatchOrders(this.#fillTopic);
-      this.#fillTopic = undefined;
-    }
+  /** Runs after a start under way, so its subscription is the one ended. */
+  stop(): Promise<void> {
     this.#starting = undefined;
+    return this.#inLifecycle(async () => {
+      if (this.#fillTopic) {
+        this.#broker.off(this.#fillTopic, this.#onFill);
+        this.#broker.unwatchOrders(this.#fillTopic);
+        this.#fillTopic = undefined;
+      }
+    });
   }
 
   readonly #onFill = (fill: Fill): void => {
@@ -159,7 +169,22 @@ export class AccountLedger {
    */
   withInstrument<T>(pair: TradingPair, change: (turn: InstrumentTurn) => Promise<T>): Promise<T> {
     const instrument = pair.asString('/');
-    const run = () => change({claim: id => this.#claim(pair, id), releaseIfIdle: id => this.#releaseIfIdle(pair, id)});
+    const run = async () => {
+      let open = true;
+      // Kept by the change past its turn, it would change the instrument with nothing serialising it.
+      const during =
+        <A extends unknown[]>(act: (...args: A) => Promise<void>) =>
+        (...args: A) =>
+          open ? act(...args) : Promise.reject(new Error(`The turn on ${instrument} is over.`));
+      try {
+        return await change({
+          claim: during(id => this.#claim(pair, id)),
+          releaseIfIdle: during(id => this.#releaseIfIdle(pair, id)),
+        });
+      } finally {
+        open = false;
+      }
+    };
     const previous = this.#instrumentTurns.get(instrument) ?? Promise.resolve();
     const turn = previous.then(run, run);
     const settled = turn.then(
