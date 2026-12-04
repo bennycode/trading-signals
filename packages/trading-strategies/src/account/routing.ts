@@ -22,6 +22,8 @@ export function mayHaveLanded(error: Error): boolean {
     status === 0 ||
     (status !== undefined && status >= 500) ||
     error.name === 'IbkrAmbiguousOrderError' ||
+    // The venue answered and the answer could not be read, so the order may well exist.
+    error.name === 'ZodError' ||
     DUPLICATE_ID.test(error.message)
   );
 }

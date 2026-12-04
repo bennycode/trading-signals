@@ -317,6 +317,34 @@ describe('OrderRouter', () => {
     expect(await broker.getOpenOrders(aapl)).toEqual([]);
   });
 
+  it('promises the cash of a lost buy again after a restart, before sizing any other buy', async () => {
+    const {broker, journal, router} = createAccount('1000');
+    broker.failNextLimit = 'lost';
+    await router.route('momentum', aapl, [{advice: limitBuy('100', '8'), slot: 'entry'}]);
+    // Everything held in memory is gone; only the broker and the journal remain.
+    const ledger = new AccountLedger({broker, store: new InMemoryOwnershipStore()});
+    const restarted = new OrderRouter({broker, journal, ledger});
+
+    const meanwhile = await restarted.route('scalp', msft, [{advice: limitBuy('100', '5'), slot: 'entry'}]);
+
+    expect(
+      meanwhile.map(outcome => outcome.status),
+      'the 800 may still be on its way'
+    ).toEqual(['waiting']);
+  });
+
+  it('gives an instrument up only once nothing of the strategy is unsettled in it', async () => {
+    const {broker, ledger, router} = createAccount();
+    broker.failNextLimit = 'lost';
+    await router.route('momentum', aapl, [{advice: limitBuy('90'), slot: 'entry'}]);
+
+    await router.releaseIfIdle('momentum', aapl);
+
+    expect(ledger.ownerOf(aapl), "a lost order may still land, and the instrument has to be its owner's then").toBe(
+      'momentum'
+    );
+  });
+
   it('refuses two orders for one slot before changing anything', async () => {
     const {broker, router} = createAccount();
 

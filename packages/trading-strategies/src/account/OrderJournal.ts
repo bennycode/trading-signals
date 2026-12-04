@@ -9,6 +9,8 @@ export type JournalEntry = {
   readonly clientOrderId: string;
   readonly instrument: string;
   readonly orderId?: string;
+  /** Cash promised to a buy while it may be on its way, in the instrument's counter currency. */
+  readonly reserved?: string;
   readonly slot: string;
   readonly status: 'cancelling' | 'placed' | 'placing';
   readonly strategyId: string;
@@ -24,6 +26,8 @@ export type JournalEntry = {
 export type OrderJournal = {
   /** The current entry of every slot on the instrument. */
   entries(instrument: string): Promise<readonly JournalEntry[]>;
+  /** Every entry on the account. */
+  all(): Promise<readonly JournalEntry[]>;
   /** Replaces the entry of the slot the entry is for. */
   write(entry: JournalEntry): Promise<void>;
   remove(entry: Pick<JournalEntry, 'instrument' | 'slot' | 'strategyId'>): Promise<void>;
@@ -38,6 +42,10 @@ export class InMemoryOrderJournal implements OrderJournal {
 
   async entries(instrument: string): Promise<readonly JournalEntry[]> {
     return [...this.#entries.values()].filter(entry => entry.instrument === instrument);
+  }
+
+  async all(): Promise<readonly JournalEntry[]> {
+    return [...this.#entries.values()];
   }
 
   async write(entry: JournalEntry): Promise<void> {

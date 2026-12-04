@@ -17,10 +17,21 @@ export class CashPromises {
     return this.#byClientId.get(clientOrderId)?.amount ?? new Big(0);
   }
 
-  /** Keeps cash promised under the id, in place of whatever was promised under it before. */
-  keep(clientOrderId: string, amount: Big, release: () => void): void {
-    this.settle(clientOrderId);
-    this.#byClientId.set(clientOrderId, {amount, release});
+  /** Promises more cash under the id, on top of whatever is promised under it already. */
+  add(clientOrderId: string, amount: Big, release: () => void): void {
+    const prior = this.#byClientId.get(clientOrderId);
+    this.#byClientId.set(
+      clientOrderId,
+      prior
+        ? {
+            amount: prior.amount.plus(amount),
+            release: () => {
+              prior.release();
+              release();
+            },
+          }
+        : {amount, release}
+    );
   }
 
   settle(clientOrderId: string): void {
