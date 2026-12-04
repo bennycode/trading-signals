@@ -371,7 +371,51 @@ describe('CandleBatcher', () => {
       const [first] = candles;
       assert.exists(first);
       const candle = CandleBatcher.createBatchedCandle(candles, first.sizeInMillis);
-      expect(candle.change.toFixed(2)).toBe('0.47');
+      expect(candle.change.toFixed(4)).toBe('0.4699');
+    });
+
+    it('measures a rise against the open', () => {
+      const candles: Candle[] = [
+        {
+          base: 'BTC',
+          close: '110',
+          counter: 'USDT',
+          high: '110',
+          low: '100',
+          open: '100',
+          openTimeInISO: '2021-06-21T00:02:00.000Z',
+          openTimeInMillis: 1624233720000,
+          sizeInMillis: 60000,
+          volume: '1',
+        },
+      ];
+
+      const [first] = candles;
+      assert.exists(first);
+      const candle = CandleBatcher.createBatchedCandle(candles, first.sizeInMillis);
+      expect(candle.change.toFixed(2), 'a move from 100 to 110 is +10%').toBe('10.00');
+    });
+
+    it('measures a fall against the open', () => {
+      const candles: Candle[] = [
+        {
+          base: 'BTC',
+          close: '50',
+          counter: 'USDT',
+          high: '100',
+          low: '50',
+          open: '100',
+          openTimeInISO: '2021-06-21T00:02:00.000Z',
+          openTimeInMillis: 1624233720000,
+          sizeInMillis: 60000,
+          volume: '1',
+        },
+      ];
+
+      const [first] = candles;
+      assert.exists(first);
+      const candle = CandleBatcher.createBatchedCandle(candles, first.sizeInMillis);
+      expect(candle.change.toFixed(2), 'a move from 100 to 50 is -50%').toBe('-50.00');
     });
   });
 
