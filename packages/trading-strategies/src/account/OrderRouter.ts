@@ -113,6 +113,23 @@ export class OrderRouter {
    * Gives the instrument up for another strategy once the strategy holds none of it, has no order in
    * it, and has nothing in it the journal has not settled: an order whose answer was lost may still land.
    */
+  /**
+   * Forgets a strategy removed for good: its journal entries and its instruments. Orders it left
+   * working stay with the broker and are nobody's from then on, like orders placed by hand.
+   */
+  async forget(strategyId: string): Promise<void> {
+    for (const entry of await this.#journal.all()) {
+      if (entry.strategyId !== strategyId) {
+        continue;
+      }
+      await this.#ledger.withInstrument(TradingPair.fromString(entry.instrument, '/'), async () => {
+        this.#promises.settle(entry.clientOrderId);
+        await this.#journal.remove(entry);
+      });
+    }
+    await this.#ledger.disown(strategyId);
+  }
+
   releaseIfIdle(strategyId: string, pair: TradingPair): Promise<void> {
     return this.#ledger.withInstrument(pair, async turn => {
       const entries = await this.#journal.entries(pair.asString('/'));

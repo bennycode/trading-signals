@@ -96,6 +96,12 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
     };
   }
 
+  /** Forgets a strategy removed for good, after any decision of it still under way. */
+  async remove(strategyId: string): Promise<void> {
+    await this.#turns.get(strategyId);
+    await this.#router.forget(strategyId);
+  }
+
   /**
    * Asks the strategy for one decision and carries it out, after any decision of the same strategy
    * still under way. Failures are reported as `failure` events rather than thrown, so one bad

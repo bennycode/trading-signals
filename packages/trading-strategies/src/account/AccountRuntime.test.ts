@@ -155,6 +155,16 @@ describe('AccountRuntime', () => {
     expect(await broker.getOpenOrders(aapl), 'nothing of an ambiguous decision is carried out').toEqual([]);
   });
 
+  it('forgets a removed strategy, leaving what it placed to nobody', async () => {
+    const {broker, ledger, runtime} = createAccount();
+    await runtime.decideOnce(strategy('momentum', () => [{orders: [{advice: buy('90'), slot: 'entry'}], pair: aapl}]));
+
+    await runtime.remove('momentum');
+
+    expect(ledger.ownerOf(aapl), 'no strategy holds on to an instrument for one that is gone').toBeUndefined();
+    expect(await broker.getOpenOrders(aapl), 'its orders stay with the broker').toHaveLength(1);
+  });
+
   it('keeps going when nobody listens for failures', async () => {
     const {runtime} = createAccount();
     const failing = strategy('broken', () => {

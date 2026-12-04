@@ -1,4 +1,4 @@
-import {TradingPair} from '@typedtrader/exchange';
+import {AlpacaBroker, TradingPair} from '@typedtrader/exchange';
 import {
   createAccountStrategy,
   createStrategy,
@@ -88,6 +88,10 @@ function addAccountStrategy(parts: string[], userId: string): StrategyAddResult 
   try {
     const config: unknown = JSON.parse(configJson);
     const account = getAccountOrError(userId, assertId(accountIdStr));
+    // Other brokers name instruments their own way (Trading212's AAPL_US_EQ), which the strategy cannot map yet.
+    if (account.exchange !== AlpacaBroker.NAME) {
+      return {message: `${strategyName} runs on Alpaca accounts only, and "${account.name}" is ${account.exchange}.`};
+    }
     // Validates the config the same way it will be read when the strategy starts.
     createAccountStrategy(strategyName, {config, id: 'new'});
     const row = Strategy.create({accountId: account.id, config: configJson, pair: ACCOUNT_WIDE, strategyName});

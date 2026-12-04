@@ -20,6 +20,8 @@ import {logger} from '../logger.js';
 import type {PlatformDispatcher} from './PlatformDispatcher.js';
 
 interface ActiveSession {
+  /** The account whose runtime runs it, for an account strategy. */
+  accountId?: number;
   /** Writes the strategy's state and config to its row. */
   persist: () => void;
   strategyId: number;
@@ -56,7 +58,10 @@ export class StrategyMonitor {
    * Start all persisted strategies. Call once on application startup.
    */
   async start(): Promise<void> {
-    const rows = Strategy.findAllOrderedById();
+    // Account strategies first, so their instruments are known before a pair strategy asks for one.
+    const rows = Strategy.findAllOrderedById().sort(
+      (a, b) => Number(isAccountStrategy(b.strategyName)) - Number(isAccountStrategy(a.strategyName))
+    );
     for (const row of rows) {
       try {
         await this.subscribeToStrategy(row);
@@ -95,9 +100,19 @@ export class StrategyMonitor {
     }
 
     if (isAccountStrategy(row.strategyName)) {
-      this.#sessions.set(row.id, {...this.#driveOnAccount(row, account), strategyId: row.id});
+      this.#sessions.set(row.id, {...this.#driveOnAccount(row, account), accountId: account.id, strategyId: row.id});
       logger.info({strategyId: row.id, strategyName: row.strategyName, trigger: 'account'}, 'Started strategy');
       return;
+    }
+
+    // A pair strategy cancels every order on its pair when it stops, a floor an account strategy owns included.
+    const services = this.#accounts.get(account.id);
+    if (services) {
+      await services.ledger.start();
+      const owner = services.ledger.ownerOf(TradingPair.fromString(row.pair, ','));
+      if (owner !== undefined) {
+        throw new Error(`${row.pair} is traded by strategy "${owner}" on this account.`);
+      }
     }
 
     const config: unknown = JSON.parse(row.config);
@@ -298,7 +313,24 @@ export class StrategyMonitor {
     if (active) {
       await active.stop({cancelOpenOrders: true});
       this.#sessions.delete(strategyId);
+      if (active.accountId !== undefined) {
+        // An unreachable broker must not keep the strategy from being removed; its instruments stay owned then.
+        try {
+          await this.#accounts.get(active.accountId)?.runtime.remove(String(strategyId));
+        } catch (error) {
+          logger.error({err: error, strategyId}, 'Failed to release the instruments of a removed strategy');
+        }
+        await this.#closeAccountIfIdle(active.accountId);
+      }
       logger.info({strategyId}, 'Stopped strategy');
+    }
+  }
+
+  /** Lets go of the account's broker once no account strategy runs on it any more. */
+  async #closeAccountIfIdle(accountId: number): Promise<void> {
+    const inUse = [...this.#sessions.values()].some(session => session.accountId === accountId);
+    if (!inUse) {
+      await this.#closeAccount(accountId);
     }
   }
 
@@ -314,6 +346,10 @@ export class StrategyMonitor {
       const active = this.#sessions.get(row.id);
       try {
         active?.persist();
+      } catch (error) {
+        logger.error({accountId, err: error, strategyId: row.id}, 'Failed to save strategy before account update');
+      }
+      try {
         await active?.stop({cancelOpenOrders: false});
       } catch (error) {
         logger.error({accountId, err: error, strategyId: row.id}, 'Failed to stop strategy after account update');

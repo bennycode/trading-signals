@@ -82,6 +82,18 @@ vi.mock(import('../logger.js'), () => ({
   logger: {debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn()} as unknown as typeof logger,
 }));
 
+/** A real database in memory, so account strategies keep their owners and journal as in production. */
+vi.mock(import('../database/initializeDatabase.js'), async () => {
+  const {default: Database} = await import('better-sqlite3-multiple-ciphers');
+  const {drizzle} = await import('drizzle-orm/better-sqlite3');
+  const {migrate} = await import('drizzle-orm/better-sqlite3/migrator');
+  const {join} = await import('node:path');
+  const schema = await import('../database/schema.js');
+  const db = drizzle(new Database(':memory:'), {schema});
+  migrate(db, {migrationsFolder: join(import.meta.dirname, '../../migrations')});
+  return {db, initializeDatabase: vi.fn()};
+});
+
 vi.mock(import('../database/models/Account.js'), () => ({
   Account: mockAccountModel as unknown as typeof Account,
 }));
@@ -353,6 +365,10 @@ describe('StrategyMonitor account strategies', () => {
       vi.mocked(createStrategyMock),
       'an account strategy is not built as a single-pair strategy'
     ).not.toHaveBeenCalledWith('@typedtrader/strategy-momentum-portfolio', expect.anything());
+    // The stand-in broker can read nothing, so the first decision fails, and is reported rather than thrown.
+    await vi.waitFor(() =>
+      expect(logger.error).toHaveBeenCalledWith(expect.objectContaining({strategyId: '99'}), STRATEGY_ERROR_LOG_MESSAGE)
+    );
     await expect(monitor.unsubscribeFromStrategy(99)).resolves.toBeUndefined();
     await monitor.stop();
   });

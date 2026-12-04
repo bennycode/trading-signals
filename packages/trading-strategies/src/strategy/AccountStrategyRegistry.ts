@@ -21,7 +21,7 @@ export function isAccountStrategy(name: string): boolean {
 }
 
 export function createAccountStrategy(name: string, options: AccountStrategyOptions): HostedAccountStrategy {
-  const create = registry[name];
+  const create = Object.hasOwn(registry, name) ? registry[name] : undefined;
   if (!create) {
     throw new Error(`Unknown account strategy "${name}". Available: ${getAccountStrategyNames().join(', ')}`);
   }
