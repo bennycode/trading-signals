@@ -1,9 +1,9 @@
 import {describe, expect, it} from 'vitest';
 import {OrderSide, OrderType} from '@typedtrader/exchange';
 import type {CandleStrategy} from '../account/AccountRuntime.js';
-import {flatCandles, flatWithCash, liveReplay} from './testing.js';
+import {backtest, flatCandles, flatWithCash} from './testing.js';
 
-describe('liveReplay', () => {
+describe('a backtest, run as a live session', () => {
   it('stops at an order refused for good, as the live monitor stops the strategy', async () => {
     let decided = 0;
     // A market buy of shares that names no price, which the router refuses.
@@ -21,7 +21,7 @@ describe('liveReplay', () => {
       },
     };
 
-    await liveReplay(refused, flatCandles(5, '100'), flatWithCash);
+    await backtest(refused, flatCandles(5, '100'), flatWithCash);
 
     expect(decided, 'nothing after the refusal').toBe(1);
   });
@@ -38,8 +38,22 @@ describe('liveReplay', () => {
       },
     };
 
-    await liveReplay(flaky, flatCandles(5, '100'), flatWithCash);
+    await backtest(flaky, flatCandles(5, '100'), flatWithCash);
 
     expect(decided, 'every candle is decided on').toBe(5);
+  });
+
+  it('decides at the time of each candle, as a live strategy decides at the time it is', async () => {
+    const seen: number[] = [];
+    const clocked: CandleStrategy = {
+      decide: async ({candle, now}) => {
+        seen.push(now - candle.openTimeInMillis);
+        return [];
+      },
+    };
+
+    await backtest(clocked, flatCandles(3, '100'), flatWithCash);
+
+    expect(seen, 'the clock stands at each candle as it is decided on').toEqual([0, 0, 0]);
   });
 });

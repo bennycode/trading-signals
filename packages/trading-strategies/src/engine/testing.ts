@@ -7,12 +7,7 @@ import type {Candle, OneMinuteBatchedCandle, OrderSide} from '@typedtrader/excha
 import {BacktestExecutor} from '../backtest/BacktestExecutor.js';
 import type {BacktestConfig} from '../backtest/BacktestConfig.js';
 import type {BacktestResult} from '../backtest/BacktestResult.js';
-import {AccountLedger} from '../account/AccountLedger.js';
-import {AccountRuntime, type CandleStrategy} from '../account/AccountRuntime.js';
-import {InMemoryOrderJournal} from '../account/OrderJournal.js';
-import {OrderRouter} from '../account/OrderRouter.js';
-import {InMemoryOwnershipStore} from '../account/OwnershipStore.js';
-import type {TradingSessionStrategy} from '../trader/index.js';
+import type {CandleStrategy} from '../account/AccountRuntime.js';
 
 export {ONE_MINUTE_IN_MS};
 
@@ -102,7 +97,7 @@ export function createBroker(balances: Balances, history: Candle[] = []) {
 }
 
 export async function backtest(
-  strategy: TradingSessionStrategy,
+  strategy: CandleStrategy,
   candles: Candle[],
   balances: Balances,
   history: Candle[] = []
@@ -168,89 +163,4 @@ export function summary(run: RunOutcome): string {
     ...run.trades.map(trade => `${trade.side} ${shown(trade.size)} @ ${shown(trade.price)}`),
     `end: ${shown(run.finalCounterBalance)} ${tradingPair.counter}, ${shown(run.finalBaseBalance)} ${tradingPair.base}`,
   ].join('\n');
-}
-
-/** The mock broker with the one thing a live session needs that a backtest does not: a candle stream. */
-class ReplayBroker extends AlpacaBrokerMock {
-  static readonly CANDLE_TOPIC = 'replayed-candles';
-
-  async watchCandles(): Promise<string> {
-    return ReplayBroker.CANDLE_TOPIC;
-  }
-
-  unwatchCandles(topicId: string): void {
-    this.removeAllListeners(topicId);
-  }
-}
-
-function isCandleHandler(listener: unknown): listener is (candle: Candle) => Promise<void> {
-  return typeof listener === 'function';
-}
-
-/**
- * The same run as {@link backtest}, live on an {@link AccountRuntime} instead: candles arrive on a
- * stream, fills on another, and the strategy decides from the account's ledger and has its orders
- * carried out by the router. The broker fills orders exactly as it does for a backtest, so any
- * difference in the outcome is a difference between the two paths, not between two markets.
- *
- * Each candle is awaited until the runtime has finished with it, which is what a real minute between
- * candles gives a live strategy. A failure ends the run, because the monitor tells the user there.
- */
-export async function liveReplay(
-  strategy: CandleStrategy,
-  candles: readonly Candle[],
-  balances: Balances,
-  history: readonly Candle[] = []
-): Promise<RunOutcome & {ordersPlaced: number}> {
-  const broker = new ReplayBroker(brokerOptions(balances, history));
-  if (candles[0]) {
-    broker.setStartTime(candles[0].openTimeInISO);
-  }
-  const clock = {now: candles[0]?.openTimeInMillis ?? 0};
-  const now = () => clock.now;
-  const ledger = new AccountLedger({broker, store: new InMemoryOwnershipStore()});
-  const router = new OrderRouter({broker, journal: new InMemoryOrderJournal(), ledger, now});
-  // A candle strategy reads only its own instrument's history.
-  const market = {
-    getRecentCandles: broker.getRecentCandles.bind(broker),
-    getRecentCandlesForPairs: async () => new Map(),
-  };
-  const runtime = new AccountRuntime({candles: broker, ledger, market, now, router});
-  const trades: {price: Big; side: OrderSide; size: Big}[] = [];
-  let failed = false;
-  let ordersPlaced = 0;
-  runtime.on('fill', (_id, fill) =>
-    trades.push({price: new Big(fill.price), side: fill.side, size: new Big(fill.size)})
-  );
-  // As live: a failed decision is retried on the next candle, while a refused order stops the strategy.
-  runtime.on('refused', () => {
-    failed = true;
-  });
-  const placed = strategy.onOutcome?.bind(strategy);
-  strategy.onOutcome = outcome => {
-    ordersPlaced += outcome.flatMap(({outcomes}) => outcomes).filter(result => result.status === 'placed').length;
-    return placed?.(outcome);
-  };
-
-  const stop = await runtime.addOnCandles(strategy, {id: 'replay', pair: tradingPair});
-  for (const candle of candles) {
-    clock.now = candle.openTimeInMillis;
-    broker.processCandle(candle);
-    await Promise.all(
-      broker
-        .listeners(ReplayBroker.CANDLE_TOPIC)
-        .filter(isCandleHandler)
-        .map(handle => handle(candle))
-    );
-    // The runtime decides in turns; its turn settling means the candle and the fills before it are done.
-    await runtime.settled('replay');
-    if (failed) {
-      break;
-    }
-  }
-  await stop({cancelOpenOrders: true});
-  await ledger.stop();
-
-  const held = await broker.getAvailableBalances(tradingPair);
-  return {finalBaseBalance: held.base, finalCounterBalance: held.counter, ordersPlaced, trades};
 }

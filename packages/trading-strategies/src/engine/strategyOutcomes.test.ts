@@ -1,5 +1,4 @@
 import {describe, it, vi} from 'vitest';
-import type {ExpectStatic} from 'vitest';
 import type {Candle} from '@typedtrader/exchange';
 import type {Strategy} from '../strategy/Strategy.js';
 import {BuyBelowSellAbove} from '../strategy-buy-below-sell-above/buyBelowSellAbove.js';
@@ -18,7 +17,6 @@ import {
   flatCandles,
   flatWithCash,
   holdingFromTheStart,
-  liveReplay,
   loadCandles,
   summary,
   WEEK_LONG_TIMEOUT,
@@ -30,36 +28,33 @@ import type {Balances} from './testing.js';
  * end. These pin behaviour while the machinery underneath is replaced, so a snapshot that changes
  * has to be explained by the change that moved it.
  *
- * Each run goes through both paths a strategy can take, a backtest and a live session, and the two
- * have to agree before the outcome is compared at all.
+ * A backtest runs a strategy on the same account runtime a live session does, so these are also
+ * what it does live.
  */
 
 const week = loadCandles();
 
 /**
- * Runs a strategy through a backtest and through a live session, and returns what they agree on.
- * `beforeEachRun` resets anything the strategy draws on besides prices, so both runs see the same.
+ * Runs a strategy through a backtest, and counts the orders it placed: re-sending an order already
+ * working fills at the same simulated price, so only that count says whether one was left alone.
+ * `beforeEachRun` resets anything the strategy draws on besides prices.
  */
 async function outcome(
-  expect: ExpectStatic,
   make: () => Strategy,
   candles: Candle[],
   balances: Balances,
   options: {beforeEachRun?: () => void; history?: Candle[]} = {}
 ): Promise<string> {
-  const history = options.history ?? [];
   options.beforeEachRun?.();
-  const backtested = summary(await backtest(make(), candles, balances, history));
-  options.beforeEachRun?.();
-  const live = await liveReplay(make(), candles, balances, history);
-
-  expect(summary(live), 'a live session and a backtest of the same run end the same way').toBe(backtested);
-  /*
-   * A backtest replaces its order on every advising candle, so only the live count says whether an
-   * order already working was left alone. Re-sending it fills at the same simulated price, which
-   * leaves the trades unchanged and is visible nowhere else.
-   */
-  return `${backtested}\nlive orders placed: ${live.ordersPlaced}`;
+  const strategy = make();
+  let ordersPlaced = 0;
+  const heard = strategy.onOutcome.bind(strategy);
+  strategy.onOutcome = decided => {
+    ordersPlaced += decided.flatMap(({outcomes}) => outcomes).filter(result => result.status === 'placed').length;
+    return heard(decided);
+  };
+  const run = await backtest(strategy, candles, balances, options.history ?? []);
+  return `${summary(run)}\nlive orders placed: ${ordersPlaced}`;
 }
 
 /*
@@ -68,14 +63,14 @@ async function outcome(
  */
 describe('strategy outcomes', {timeout: WEEK_LONG_TIMEOUT}, () => {
   it('Noop', async ({expect}) => {
-    expect(await outcome(expect, () => new NoopStrategy(), week.slice(0, 60), flatWithCash)).toMatchInlineSnapshot(`
+    expect(await outcome(() => new NoopStrategy(), week.slice(0, 60), flatWithCash)).toMatchInlineSnapshot(`
       "end: 50000 USDT, 0 BTC
       live orders placed: 0"
     `);
   });
 
   it('BuyOnce, with a stop loss', async ({expect}) => {
-    expect(await outcome(expect, () => new BuyOnce({spend: '10000', stopLossPct: '5'}), week, flatWithCash))
+    expect(await outcome(() => new BuyOnce({spend: '10000', stopLossPct: '5'}), week, flatWithCash))
       .toMatchInlineSnapshot(`
       "BUY 0.19322907 @ 51622.99
       SELL 0.1932 @ 49041.84
@@ -85,9 +80,8 @@ describe('strategy outcomes', {timeout: WEEK_LONG_TIMEOUT}, () => {
   });
 
   it('BuyBelowSellAbove', async ({expect}) => {
-    expect(
-      await outcome(expect, () => new BuyBelowSellAbove({buyBelow: '47000', sellAbove: '52000'}), week, flatWithCash)
-    ).toMatchInlineSnapshot(`
+    expect(await outcome(() => new BuyBelowSellAbove({buyBelow: '47000', sellAbove: '52000'}), week, flatWithCash))
+      .toMatchInlineSnapshot(`
       "BUY 1.0636 @ 46935.84
       SELL 1.0636 @ 52034.8
       BUY 1.1762 @ 46914.64
@@ -111,7 +105,7 @@ describe('strategy outcomes', {timeout: WEEK_LONG_TIMEOUT}, () => {
       return array;
     });
 
-    expect(await outcome(expect, () => new CoinFlip(), flatCandles(10, '100'), flatWithCash, {beforeEachRun: reseed}))
+    expect(await outcome(() => new CoinFlip(), flatCandles(10, '100'), flatWithCash, {beforeEachRun: reseed}))
       .toMatchInlineSnapshot(`
       "BUY 498.75312 @ 100
       SELL 498.7531 @ 100
@@ -123,7 +117,7 @@ describe('strategy outcomes', {timeout: WEEK_LONG_TIMEOUT}, () => {
   });
 
   it('MeanReversion', async ({expect}) => {
-    expect(await outcome(expect, () => new MeanReversion(), week.slice(0, 2880), flatWithCash)).toMatchInlineSnapshot(`
+    expect(await outcome(() => new MeanReversion(), week.slice(0, 2880), flatWithCash)).toMatchInlineSnapshot(`
       "BUY 0.90268136 @ 55252.4
       SELL 0.9026 @ 57291.93
       BUY 0.92836633 @ 55424
@@ -147,7 +141,7 @@ describe('strategy outcomes', {timeout: WEEK_LONG_TIMEOUT}, () => {
         rsiPeriod: 14,
       });
 
-    expect(await outcome(expect, strategy, week.slice(0, 120), flatWithCash)).toMatchInlineSnapshot(`
+    expect(await outcome(strategy, week.slice(0, 120), flatWithCash)).toMatchInlineSnapshot(`
       "BUY 0.9626857 @ 51808.51
       SELL 0.9626 @ 51719.53
       BUY 0.95868064 @ 51671.96
@@ -158,8 +152,7 @@ describe('strategy outcomes', {timeout: WEEK_LONG_TIMEOUT}, () => {
   });
 
   it('Protected', async ({expect}) => {
-    expect(await outcome(expect, () => new Protected({stopLossPct: '5'}), week, holdingFromTheStart))
-      .toMatchInlineSnapshot(`
+    expect(await outcome(() => new Protected({stopLossPct: '5'}), week, holdingFromTheStart)).toMatchInlineSnapshot(`
       "SELL 1 @ 49032.71
       end: 48959.161 USDT, 0 BTC
       live orders placed: 1"
@@ -174,7 +167,7 @@ describe('strategy outcomes', {timeout: WEEK_LONG_TIMEOUT}, () => {
     );
 
     expect(
-      await outcome(expect, () => new Scalp({emaPeriod: 5, offset: '300'}), week.slice(0, 720), flatWithCash, {
+      await outcome(() => new Scalp({emaPeriod: 5, offset: '300'}), week.slice(0, 720), flatWithCash, {
         history: rangingMonth,
       })
     ).toMatchInlineSnapshot(`
@@ -186,8 +179,7 @@ describe('strategy outcomes', {timeout: WEEK_LONG_TIMEOUT}, () => {
   });
 
   it('SmaCrossover', async ({expect}) => {
-    expect(await outcome(expect, () => new SmaCrossover(), week.slice(0, 360), holdingFromTheStart))
-      .toMatchInlineSnapshot(`
+    expect(await outcome(() => new SmaCrossover(), week.slice(0, 360), holdingFromTheStart)).toMatchInlineSnapshot(`
       "SELL 1 @ 51212.15
       BUY 0.99405146 @ 51261.65
       SELL 0.994 @ 51144.4
@@ -198,9 +190,8 @@ describe('strategy outcomes', {timeout: WEEK_LONG_TIMEOUT}, () => {
   });
 
   it('TrailingStop', async ({expect}) => {
-    expect(
-      await outcome(expect, () => new TrailingStop({exitOrder: 'market', trailDownPct: '5'}), week, holdingFromTheStart)
-    ).toMatchInlineSnapshot(`
+    expect(await outcome(() => new TrailingStop({exitOrder: 'market', trailDownPct: '5'}), week, holdingFromTheStart))
+      .toMatchInlineSnapshot(`
       "SELL 1 @ 54093.82
       end: 53958.585 USDT, 0 BTC
       live orders placed: 1"

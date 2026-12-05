@@ -60,6 +60,8 @@ export abstract class BrokerMock extends Broker {
   readonly #marketData: Pick<MarketDataSource, 'getCandles'> | undefined;
   #nextOrderId = 1;
   readonly #orderTopics = new Set<string>();
+  /** The instrument each {@link watchCandles} subscription listens to, by its topic. */
+  readonly #candleTopics = new Map<string, string>();
   readonly #slippageRate: Big;
   readonly #clampSlippage: boolean;
 
@@ -103,6 +105,9 @@ export abstract class BrokerMock extends Broker {
    * Only orders on the candle's own instrument are matched: another instrument's price says nothing
    * about whether they traded. A caller replaying a feed that names instruments differently from the
    * broker labels each candle with the traded pair first, as `BacktestExecutor` does.
+   *
+   * After the fills, the candle itself goes to the {@link watchCandles} subscribers of its instrument,
+   * as a real broker's candle stream would deliver it.
    */
   processCandle(candle: Candle) {
     this.#currentCandle = candle;
@@ -128,6 +133,11 @@ export abstract class BrokerMock extends Broker {
     for (const fill of newFills) {
       for (const topicId of this.#orderTopics) {
         this.emit(topicId, fill);
+      }
+    }
+    for (const [topicId, instrument] of this.#candleTopics) {
+      if (instrument === `${candle.base}/${candle.counter}`) {
+        this.emit(topicId, candle);
       }
     }
 
@@ -438,16 +448,29 @@ export abstract class BrokerMock extends Broker {
     return topicId;
   }
 
+  /** Subscribes to the candles {@link processCandle} is given for the instrument, under the returned topic. */
+  async watchCandles(pair: TradingPair): Promise<string> {
+    const topicId = randomUUID();
+    this.#candleTopics.set(topicId, pair.asString('/'));
+    return topicId;
+  }
+
+  unwatchCandles(topicId: string) {
+    this.removeAllListeners(topicId);
+    this.#candleTopics.delete(topicId);
+  }
+
   unwatchOrders(topicId: string) {
     this.removeAllListeners(topicId);
     this.#orderTopics.delete(topicId);
   }
 
   disconnect() {
-    for (const topicId of this.#orderTopics) {
+    for (const topicId of [...this.#orderTopics, ...this.#candleTopics.keys()]) {
       this.removeAllListeners(topicId);
     }
     this.#orderTopics.clear();
+    this.#candleTopics.clear();
   }
 
   getPendingOrders() {

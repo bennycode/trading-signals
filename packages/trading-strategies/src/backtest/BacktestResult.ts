@@ -68,9 +68,9 @@ export interface BacktestResult {
   /** All trades executed during the backtest. */
   trades: BacktestTrade[];
   /**
-   * Advice the executor could not turn into an order (below minimum size, insufficient
-   * balance, rule violations). A live session surfaces these as `error` events; a backtest
-   * that hid them would report results a live run could never reproduce.
+   * Advice refused for good, e.g. an order the instrument's rules can never allow. It ends the run,
+   * as it stops a live strategy. Advice that only has to wait, e.g. for cash, is not listed: the
+   * strategy keeps deciding, as it does live.
    */
   skippedAdvices: BacktestSkippedAdvice[];
 }

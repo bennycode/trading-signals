@@ -30,21 +30,8 @@ function candle(minute: number, price: string): Candle {
   };
 }
 
-/** The mock broker with a candle stream a test drives. */
-class StreamingBroker extends AlpacaBrokerMock {
-  static readonly TOPIC = 'candles';
-
-  async watchCandles(): Promise<string> {
-    return StreamingBroker.TOPIC;
-  }
-
-  unwatchCandles(topicId: string): void {
-    this.removeAllListeners(topicId);
-  }
-}
-
 function createAccount() {
-  const broker = new StreamingBroker({
+  const broker = new AlpacaBrokerMock({
     balances: new Map([['USD', {available: new Big('10000'), hold: new Big(0)}]]),
     feeRates: {[OrderType.LIMIT]: new Big(0), [OrderType.MARKET]: new Big(0)},
     tradingRules: {
@@ -70,7 +57,6 @@ function createAccount() {
     clock.now = START + index * 60_000;
     const next = candle(index, price);
     broker.processCandle(next);
-    broker.emit(StreamingBroker.TOPIC, next);
     // The candle is queued in the strategy's turn as it is emitted, so settling means it was decided on.
     await runtime.settled('candles');
   };
@@ -148,7 +134,7 @@ describe('AccountRuntime on candles', {concurrent: false}, () => {
   });
 
   it('needs a candle source to run on', async () => {
-    const broker = new StreamingBroker({balances: new Map()});
+    const broker = new AlpacaBrokerMock({balances: new Map()});
     const ledger = new AccountLedger({broker, store: new InMemoryOwnershipStore()});
     const router = new OrderRouter({broker, journal: new InMemoryOrderJournal(), ledger});
     const market = {getRecentCandles: async () => [], getRecentCandlesForPairs: async () => new Map()};
@@ -353,7 +339,7 @@ describe('AccountRuntime on candles, when things go wrong', {concurrent: false},
       {id: 'candles', pair: aapl}
     );
 
-    broker.emit(StreamingBroker.TOPIC, {...candle(1, '100'), sizeInMillis: 300_000});
+    broker.processCandle({...candle(1, '100'), sizeInMillis: 300_000});
     await runtime.settled('candles');
 
     expect(failures).toEqual([expect.stringMatching(/1-minute candles/)]);

@@ -365,10 +365,8 @@ describe('BacktestExecutor', () => {
 
       expect(
         result.skippedAdvices,
-        'dropped advice is reported, and ends the run there the way it ends a live session'
-      ).toHaveLength(1);
-      expect(result.skippedAdvices[0]?.reason).toContain('below minimum');
-      expect(result.skippedAdvices[0]?.advice.side).toBe(OrderSide.SELL);
+        'a sell of nothing waits for something to sell, as live, rather than stopping the strategy'
+      ).toHaveLength(0);
     });
 
     it('cancels an outstanding order when newer advice arrives, mirroring a live session', async () => {
@@ -1008,7 +1006,10 @@ describe('BacktestExecutor', () => {
 
       expect(strategy.initCalls).toBe(1);
       expect(strategy.candlesBeforeInit).toBe(0);
-      expect(strategy.initArgs?.[0], 'the broker mock stands in for the live broker as market').toBe(broker);
+      expect(
+        await strategy.initArgs?.[0].getRecentCandles(tradingPair, 1, 60_000),
+        'warms up on the broker mock history, which has none here'
+      ).toEqual([]);
       expect(strategy.initArgs?.[1]).toBe(tradingPair);
     });
 

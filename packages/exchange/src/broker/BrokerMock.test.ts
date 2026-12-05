@@ -968,6 +968,38 @@ describe('BrokerMock', () => {
     });
   });
 
+  describe('watchCandles', () => {
+    it('streams each candle to the subscribers of its own instrument, after matching orders on it', async () => {
+      const exchange = createExchange('0', '10000');
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+      await exchange.placeMarketOrder(pair, {side: OrderSide.BUY, size: '1', sizeInCounter: false});
+
+      const btc = await exchange.watchCandles(pair);
+      const eth = await exchange.watchCandles(new TradingPair('ETH', 'USD'));
+      const heard: {pending: number; topic: string}[] = [];
+      for (const topic of [btc, eth]) {
+        exchange.on(topic, () => heard.push({pending: exchange.getPendingOrders().length, topic}));
+      }
+      exchange.processCandle(createCandle({close: '110', open: '105', openTimeInISO: '2025-01-01T00:01:00.000Z'}));
+
+      expect(heard, 'only the BTC subscriber hears the BTC candle, with the buy on it already filled').toEqual([
+        {pending: 0, topic: btc},
+      ]);
+    });
+
+    it('stops streaming after unwatchCandles()', async () => {
+      const exchange = createExchange('0', '0');
+      const topic = await exchange.watchCandles(pair);
+      const heard: Candle[] = [];
+      exchange.on(topic, (candle: Candle) => heard.push(candle));
+      exchange.unwatchCandles(topic);
+
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+
+      expect(heard).toHaveLength(0);
+    });
+  });
+
   describe('lifecycle', () => {
     it('disconnect() removes order subscriptions', async () => {
       const exchange = createExchange('0', '10000');
