@@ -246,6 +246,13 @@ export function BacktestApp() {
       ]);
 
       setResult(backtestResult);
+      // The run goes on past a failed decision, as live, so the results alone would not show it.
+      const [failure] = backtestResult.failures;
+      if (failure) {
+        setError(
+          `${backtestResult.failures.length} decision(s) failed, first at ${failure.openTimeInISO}: ${failure.reason}`
+        );
+      }
       setBaselineResult(baseline);
       showToast(
         `Backtest complete — ${backtestResult.trades.length} trade${backtestResult.trades.length === 1 ? '' : 's'} simulated`

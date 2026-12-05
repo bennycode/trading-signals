@@ -142,3 +142,9 @@ console.log(`Max Loss Streak: ${performance.maxLossStreak}`);
 console.log(
   `Portfolio:       ${performance.initialPortfolioValue.toFixed(2)} → ${performance.finalPortfolioValue.toFixed(2)} ${counter}`
 );
+for (const failure of result.failures) {
+  console.warn(`Failed decision at ${failure.openTimeInISO}: ${failure.reason}`);
+}
+for (const skipped of result.skippedAdvices) {
+  console.warn(`Run ended at ${skipped.openTimeInISO}, order refused: ${skipped.reason}`);
+}

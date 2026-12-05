@@ -1,7 +1,8 @@
 import {describe, expect, it} from 'vitest';
-import {OrderSide, OrderType} from '@typedtrader/exchange';
+import {AlpacaBrokerMock, OrderSide, OrderType, TradingPair} from '@typedtrader/exchange';
 import type {CandleStrategy} from '../account/AccountRuntime.js';
 import {backtest, createBroker, flatCandles, flatWithCash, tradingPair} from './testing.js';
+import Big from 'big.js';
 import {BacktestExecutor} from '../backtest/BacktestExecutor.js';
 
 describe('a backtest, run as a live session', () => {
@@ -91,5 +92,37 @@ describe('a backtest, run as a live session', () => {
     ).rejects.toThrow('no warm-up');
 
     expect(broker.eventNames(), 'no subscription is left on the broker').toEqual([]);
+  });
+
+  it('leaves out a pair whose history cannot be read and keeps the others, as live', async () => {
+    const eth = new TradingPair('ETH', 'USDT');
+    const history = flatCandles(5, '90');
+    const broker = new AlpacaBrokerMock({
+      balances: new Map([['USDT', {available: new Big(1000), hold: new Big(0)}]]),
+      marketData: {
+        getCandles: async pair => {
+          if (pair.base === eth.base) {
+            throw new Error('no such instrument');
+          }
+          return history;
+        },
+      },
+    });
+    const read: string[][] = [];
+    const reader: CandleStrategy = {
+      decide: async ({market, pair}) => {
+        read.push([...(await market.getRecentCandlesForPairs([eth, pair], 5, 60_000)).keys()]);
+        return [];
+      },
+    };
+
+    await new BacktestExecutor({
+      broker,
+      candles: flatCandles(1, '100', 5 * 60_000),
+      strategy: reader,
+      tradingPair,
+    }).execute();
+
+    expect(read).toEqual([['BTC/USDT']]);
   });
 });
