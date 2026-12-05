@@ -428,7 +428,7 @@ export class OrderRouter {
       await this.#journal.remove(entry);
     }
     return {
-      outcome: {reason: outcome.error, slot, status: canWaitFor(outcome.error) ? 'waiting' : 'refused'},
+      outcome: {reason: outcome.error, slot, status: canWaitFor(outcome.error, desired.advice) ? 'waiting' : 'refused'},
       uncertain: landed || resend !== undefined,
     };
   }

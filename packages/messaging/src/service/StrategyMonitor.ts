@@ -204,6 +204,8 @@ export class StrategyMonitor {
    * did not land leaves it in place to be removed again.
    */
   async #finish(row: StrategyAttributes, account: AccountAttributes, started: Promise<ActiveSession['stop']>) {
+    // Being removed, so a restart of its account meanwhile does not start it again.
+    this.#removing.add(row.id);
     try {
       const stop = await started;
       await stop({cancelOpenOrders: true});
@@ -216,6 +218,8 @@ export class StrategyMonitor {
       await this.#tell(row, finishMessage(row));
     } catch (error) {
       logger.error({err: error, strategyId: row.id}, 'Error auto-removing finished strategy');
+    } finally {
+      this.#removing.delete(row.id);
     }
   }
 

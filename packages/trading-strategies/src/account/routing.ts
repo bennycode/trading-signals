@@ -3,7 +3,7 @@ import {OrderPosition, OrderSide, OrderType} from '@typedtrader/exchange';
 import type {Broker, PendingOrder, TradingPair, TradingRules} from '@typedtrader/exchange';
 import {AdviceExecutor, type AdviceExecutorBroker} from '../trader/AdviceExecutor.js';
 import {OrderSizeBelowMinimumError} from '../trader/OrderSizeBelowMinimumError.js';
-import type {OrderAdvice} from '../trader/TradingSessionTypes.js';
+import {AllAvailableAmount, type OrderAdvice} from '../trader/TradingSessionTypes.js';
 import type {AccountSnapshot} from './AccountLedger.js';
 import type {JournalEntry} from './OrderJournal.js';
 
@@ -54,10 +54,10 @@ export function mayHaveLanded(error: Error): boolean {
   );
 }
 
-export function canWaitFor(error: Error): boolean {
-  // A fixed quantity to buy stays below the minimum however much cash there is.
+export function canWaitFor(error: Error, advice: OrderAdvice): boolean {
+  // A fixed quantity to buy stays below the minimum however much cash there is; one spending all of it does not.
   if (error instanceof OrderSizeBelowMinimumError) {
-    return !(error.side === OrderSide.BUY && error.amountIn === 'base');
+    return !(advice.side === OrderSide.BUY && advice.amountIn === 'base' && advice.amount !== AllAvailableAmount);
   }
   return mayHaveLanded(error) || WAITING_FOR.some(words => error.message.toLowerCase().includes(words));
 }

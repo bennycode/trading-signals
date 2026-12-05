@@ -620,6 +620,26 @@ describe('StrategyMonitor candle strategies', {concurrent: false}, () => {
     await monitor.stop();
   });
 
+  it('does not start again, in a restart of its account, a strategy that is finishing', async () => {
+    const {addOnCandles, stop} = stubCandleRuns();
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+    const row = createStrategyRow({id: 5});
+    await monitor.subscribeToStrategy(row);
+    const finishing = Promise.withResolvers<void>();
+    stop.mockImplementationOnce(() => finishing.promise);
+    mockStrategyModel.findByAccountIds.mockReturnValue([row]);
+    mockStrategyModel.findByPk.mockReturnValue(row);
+
+    await mockStrategy.onFinish?.();
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledWith({cancelOpenOrders: true}));
+    const restarting = monitor.restartForAccount(7);
+    finishing.resolve();
+    await restarting;
+
+    expect(addOnCandles, 'started once, not again by the restart').toHaveBeenCalledTimes(1);
+    await monitor.stop();
+  });
+
   it('stops a candle strategy whose order was refused for good, keeping its row', async () => {
     const {runtimes, stop} = stubCandleRuns();
     const dispatcher = new PlatformDispatcher(new Map());

@@ -25,4 +25,21 @@ describe('liveReplay', () => {
 
     expect(decided, 'nothing after the refusal').toBe(1);
   });
+
+  it('keeps going after a decision that failed, as the live monitor keeps the strategy running', async () => {
+    let decided = 0;
+    const flaky: CandleStrategy = {
+      decide: async () => {
+        decided++;
+        if (decided === 1) {
+          throw new Error('no data yet');
+        }
+        return [];
+      },
+    };
+
+    await liveReplay(flaky, flatCandles(5, '100'), flatWithCash);
+
+    expect(decided, 'every candle is decided on').toBe(5);
+  });
 });
