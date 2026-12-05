@@ -7,21 +7,19 @@ import type {Fill, getBrokerClient, TradingPair} from '@typedtrader/exchange';
 import type {Mock} from 'vitest';
 
 type ExchangeModule = typeof Exchange;
-import type {createStrategy, Strategy as TradingStrategy, StrategyTrigger} from 'trading-strategies';
+import type {createStrategy, Strategy as TradingStrategy} from 'trading-strategies';
 import type {MessagingPlatform} from '../platform/MessagingPlatform.js';
 import type {Account} from '../database/models/Account.js';
 import type {Strategy, StrategyAttributes} from '../database/models/Strategy.js';
 
-/** The parts of a real strategy the monitor touches, annotated so a test can swap the trigger. */
+/** The parts of a real strategy the monitor touches. */
 type StrategyMock = {
   config: Record<string, unknown>;
   onFinish: (() => void) | undefined;
   onMessage: ((text: string) => void) | undefined;
   onSave: (() => void) | undefined;
-  onTrigger: Mock<TradingStrategy['onTrigger']>;
   restoreState: Mock<TradingStrategy['restoreState']>;
   state: Record<string, unknown> | null;
-  trigger: StrategyTrigger;
 };
 
 const {mockAccountModel, mockStrategy, mockStrategyModel} = vi.hoisted(() => {
@@ -30,10 +28,8 @@ const {mockAccountModel, mockStrategy, mockStrategyModel} = vi.hoisted(() => {
     onFinish: undefined,
     onMessage: undefined,
     onSave: undefined,
-    onTrigger: vi.fn<TradingStrategy['onTrigger']>(),
     restoreState: vi.fn<TradingStrategy['restoreState']>(),
     state: {position: 'long'},
-    trigger: {kind: 'candle'},
   };
   return {
     mockAccountModel: {findByPk: vi.fn()},
@@ -180,7 +176,6 @@ describe('StrategyMonitor.restartForAccount', {concurrent: false}, () => {
     vi.clearAllMocks();
     mockStrategy.state = {position: 'long'};
     mockStrategy.config = {threshold: 10};
-    mockStrategy.trigger = {kind: 'candle'};
     mockAccountModel.findByPk.mockReturnValue({
       apiKey: 'key',
       apiSecret: 'secret',
@@ -227,7 +222,6 @@ describe('StrategyMonitor.restartForAccount', {concurrent: false}, () => {
 describe('StrategyMonitor candle strategies', {concurrent: false}, () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockStrategy.trigger = {kind: 'candle'};
     mockAccountModel.findByPk.mockReturnValue({
       apiKey: 'key',
       apiSecret: 'secret',
@@ -278,14 +272,13 @@ describe('StrategyMonitor candle strategies', {concurrent: false}, () => {
     onTestFinished(() => close.mockRestore());
     const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
     await monitor.subscribeToStrategy(createStrategyRow({id: 5}));
-    mockStrategy.trigger = {intervalMs: 60_000, kind: 'interval'};
-    await monitor.subscribeToStrategy(createStrategyRow({id: 6}));
+    await monitor.subscribeToStrategy(createStrategyRow({id: 6, pair: 'ETH,USD'}));
 
     await monitor.unsubscribeFromStrategy(5);
+    expect(close, 'another strategy still runs on the account').not.toHaveBeenCalled();
+    await monitor.unsubscribeFromStrategy(6);
 
-    expect(close, 'an interval strategy does not run on the runtime, so it keeps nothing open').toHaveBeenCalledTimes(
-      1
-    );
+    expect(close, 'the last strategy is gone, so the account is let go of').toHaveBeenCalledTimes(1);
     await monitor.stop();
   });
 
@@ -685,7 +678,6 @@ describe('StrategyMonitor candle strategies', {concurrent: false}, () => {
 describe('StrategyMonitor.start', {concurrent: false}, () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockStrategy.trigger = {kind: 'candle'};
     mockAccountModel.findByPk.mockReturnValue({
       apiKey: 'key',
       apiSecret: 'secret',
@@ -707,76 +699,6 @@ describe('StrategyMonitor.start', {concurrent: false}, () => {
     await monitor.start();
 
     expect(sendToAccount).toHaveBeenCalledWith(7, expect.stringMatching(/could not start[\s\S]*did not place/));
-  });
-});
-
-describe('StrategyMonitor interval-driven strategies', {concurrent: false}, () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockStrategy.trigger = {intervalMs: 60_000, kind: 'interval'};
-    mockAccountModel.findByPk.mockReturnValue({
-      apiKey: 'key',
-      apiSecret: 'secret',
-      exchange: 'Alpaca',
-      isPaper: true,
-      userId: 'telegram:42',
-    });
-  });
-
-  it('runs the strategy on a clock instead of subscribing to a pair', async () => {
-    const {addOnCandles} = stubCandleRuns();
-    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
-
-    await monitor.subscribeToStrategy(createStrategyRow({strategyName: '@typedtrader/strategy-interval-test'}));
-
-    await vi.waitFor(() => expect(mockStrategy.onTrigger).toHaveBeenCalledTimes(1));
-    expect(
-      addOnCandles,
-      'a portfolio strategy has no pair, so no candle run should be started for it'
-    ).not.toHaveBeenCalled();
-    const context = mockStrategy.onTrigger.mock.calls[0]?.[0];
-    expectDefined(context);
-    expect(context.api, 'an Alpaca account gets the raw client for the endpoints the broker lacks').toBeDefined();
-
-    await monitor.unsubscribeFromStrategy(1);
-  });
-
-  it('forwards the strategy messages to the user and stops forwarding once unsubscribed', async () => {
-    const dispatcher = new PlatformDispatcher(new Map());
-    const sendToAccount = vi.spyOn(dispatcher, 'sendToAccount').mockResolvedValue(true);
-    const monitor = new StrategyMonitor(dispatcher);
-
-    await monitor.subscribeToStrategy(createStrategyRow());
-    await vi.waitFor(() => expect(mockStrategy.onTrigger).toHaveBeenCalled());
-
-    mockStrategy.onMessage?.('rebalance planned');
-    await vi.waitFor(() => expect(sendToAccount).toHaveBeenCalledTimes(1));
-
-    await monitor.unsubscribeFromStrategy(1);
-    expect(
-      mockStrategy.onMessage,
-      'a stopped strategy must not keep reaching the user through the relay'
-    ).toBeUndefined();
-  });
-
-  it('stops ticking after an unsubscribe', async () => {
-    vi.useFakeTimers();
-    try {
-      const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
-      await monitor.subscribeToStrategy(createStrategyRow());
-
-      await vi.advanceTimersByTimeAsync(0);
-      expect(mockStrategy.onTrigger).toHaveBeenCalledTimes(1);
-
-      await vi.advanceTimersByTimeAsync(60_000);
-      expect(mockStrategy.onTrigger, 'the clock keeps running while the strategy is active').toHaveBeenCalledTimes(2);
-
-      await monitor.unsubscribeFromStrategy(1);
-      await vi.advanceTimersByTimeAsync(10 * 60_000);
-      expect(mockStrategy.onTrigger, 'no tick may fire after the strategy was stopped').toHaveBeenCalledTimes(2);
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });
 
@@ -818,7 +740,6 @@ describe('StrategyMonitor account strategies', {concurrent: false}, () => {
       isPaper: true,
       userId: 'telegram:42',
     });
-    mockStrategy.trigger = {kind: 'candle'};
     const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
     await monitor.subscribeToStrategy(createStrategyRow({id: 200}));
     const add = vi.spyOn(AccountRuntime.prototype, 'add');

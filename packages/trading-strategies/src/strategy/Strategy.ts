@@ -1,9 +1,8 @@
 import Big from 'big.js';
 import type {MarketDataSource, OneMinuteBatchedCandle, TradingPair} from '@typedtrader/exchange';
 import type {CandleContext, CandleStrategy, Decision, DecisionOutcome} from '../account/AccountRuntime.js';
-import type {OrderAdvice, TradingSessionState, TradingSessionStrategy} from '../trader/index.js';
+import type {OrderAdvice, TradingSessionState} from '../trader/index.js';
 import type {MarketType} from './MarketType.js';
-import type {StrategyTrigger, TriggerContext} from './StrategyTrigger.js';
 
 /** Freezes the returned value, so state cannot be edited directly and has to go through `setState()`. */
 function deepFreeze(value: unknown): unknown {
@@ -15,7 +14,7 @@ function deepFreeze(value: unknown): unknown {
 }
 
 /** The state Proxy only persists top-level assignments, so nested writes have to go through {@link setState}. */
-export abstract class Strategy implements CandleStrategy, TradingSessionStrategy {
+export abstract class Strategy implements CandleStrategy {
   static NAME: string;
 
   /**
@@ -40,26 +39,10 @@ export abstract class Strategy implements CandleStrategy, TradingSessionStrategy
   onFinish?: () => void | Promise<void>;
 
   /**
-   * Set by the `TradingSession` when the strategy is attached. Strategies call it to
-   * surface a user-facing message; the session re-emits it as a `'message'` event,
-   * which downstream consumers (e.g. `StrategyMonitor`) forward to the user. Strategies
-   * are responsible for not being chatty — every call reaches the user.
+   * Set by the runtime (e.g. `StrategyMonitor`), which forwards each call to the user. Strategies
+   * are responsible for not being chatty: every call reaches the user.
    */
   onMessage?: ((text: string) => void) | undefined;
-
-  /**
-   * How the runtime wakes this strategy. Candle-driven unless overridden, which covers every
-   * strategy that trades a single instrument.
-   */
-  get trigger(): StrategyTrigger {
-    return {kind: 'candle'};
-  }
-
-  /**
-   * Runs on each wake-up of an interval-driven strategy. A candle-driven one is never called here,
-   * and an interval-driven one is never called on {@link Strategy.processCandle}.
-   */
-  async onTrigger(_context: TriggerContext): Promise<void> {}
 
   #_state: Record<string, unknown> | null = null;
   get state(): Record<string, unknown> | null {

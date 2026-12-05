@@ -9,23 +9,19 @@ import {
 } from 'trading-strategies';
 import type {Strategy as TradingStrategy} from 'trading-strategies';
 import {z} from 'zod';
-import {getAccountAlpacaAPI, getAccountBrokerClient} from '../broker/getAccountBrokerClient.js';
+import {getAccountBrokerClient} from '../broker/getAccountBrokerClient.js';
 import {db} from '../database/initializeDatabase.js';
 import {Account, type AccountAttributes} from '../database/models/Account.js';
 import {SqliteOrderJournal, SqliteOwnershipStore} from '../database/models/AccountLedgerStores.js';
 import {Strategy, type StrategyAttributes} from '../database/models/Strategy.js';
 import {logger} from '../logger.js';
-import {driveOnInterval} from './driveOnInterval.js';
 import type {PlatformDispatcher} from './PlatformDispatcher.js';
 import {errorMessage, fillMessage, finishMessage, strategyMessage, unconfirmedStop} from './strategyMessages.js';
 
 interface ActiveSession {
   accountId: number;
-  /**
-   * Account and candle strategies run on their account's runtime, so they share one reader and one
-   * writer of the broker; an interval strategy runs on its own clock.
-   */
-  kind: 'account' | 'candles' | 'interval';
+  /** Both kinds run on their account's runtime, so they share one reader and one writer of the broker. */
+  kind: 'account' | 'candles';
   /** Writes the strategy's state and config to its row. */
   persist: () => void;
   strategyId: number;
@@ -89,9 +85,7 @@ export class StrategyMonitor {
     }
   }
 
-  /**
-   * Start a new TradingSession for a persisted strategy row.
-   */
+  /** Starts a persisted strategy row on its account's runtime. */
   async subscribeToStrategy(row: StrategyAttributes): Promise<void> {
     const restarting = this.#restarting.get(row.accountId);
     if (!restarting) {
@@ -165,7 +159,6 @@ export class StrategyMonitor {
       });
     };
 
-    const trigger = strategy.trigger;
     /*
      * Removed once it says it is done (e.g. the kill-switch sell has fully filled), with its orders
      * cancelled. Wired before it starts, since a fill heard while it warms up may be its last.
@@ -175,17 +168,7 @@ export class StrategyMonitor {
       void this.#finish(row, account, started.promise);
     };
     try {
-      started.resolve(
-        trigger.kind === 'interval'
-          ? driveOnInterval({
-              context: {api: getAccountAlpacaAPI(account), broker: getAccountBrokerClient(account), now: Date.now},
-              intervalMs: trigger.intervalMs,
-              onError: error => this.#handleSessionError(row, error),
-              onMessage: text => void this.#tell(row, strategyMessage(row, text)),
-              strategy,
-            })
-          : await this.#driveOnCandles(row, account, strategy)
-      );
+      started.resolve(await this.#driveOnCandles(row, account, strategy));
     } catch (error) {
       started.reject(error);
       started.promise.catch(() => undefined);
@@ -195,13 +178,13 @@ export class StrategyMonitor {
 
     this.#sessions.set(row.id, {
       accountId: account.id,
-      kind: trigger.kind === 'interval' ? 'interval' : 'candles',
+      kind: 'candles',
       persist: () => this.#persistStrategy(row.id, strategy),
       stop,
       strategyId: row.id,
     });
     logger.info(
-      {pair: row.pair, strategyId: row.id, strategyName: row.strategyName, trigger: trigger.kind},
+      {pair: row.pair, strategyId: row.id, strategyName: row.strategyName, trigger: 'candles'},
       'Started strategy'
     );
   }
@@ -339,9 +322,7 @@ export class StrategyMonitor {
     // Throws while an order is still being cancelled, keeping the strategy so it can be removed again.
     await active.stop({cancelOpenOrders: true});
     this.#sessions.delete(strategyId);
-    if (active.kind !== 'interval') {
-      await this.#forget(strategyId, active.accountId);
-    }
+    await this.#forget(strategyId, active.accountId);
     await this.#closeAccountIfIdle(active.accountId);
     logger.info({strategyId}, 'Stopped strategy');
   }
@@ -377,7 +358,7 @@ export class StrategyMonitor {
   async #closeAccountIfIdle(accountId: number): Promise<void> {
     const inUse =
       [...this.#starting.values()].some(starting => starting.accountId === accountId) ||
-      [...this.#sessions.values()].some(session => session.accountId === accountId && session.kind !== 'interval');
+      [...this.#sessions.values()].some(session => session.accountId === accountId);
     if (!inUse) {
       await this.#closeAccount(accountId);
     }

@@ -21,7 +21,7 @@ Each leg is priced off a traded price rather than a timer, so the strategy only 
 
 ### Auto-offset
 
-When no `offset` is provided, the engine fetches the last 30 daily candles before the first live candle and derives one with `suggestScalpOffset()`. The same history decides whether the instrument is range-bound enough to scalp at all: if it is trending, no offset is produced and the strategy never trades. This function aggregates candles to daily bars (regardless of input interval) and returns `ATR(14) * 0.2`. The computation takes <5ms even on 20k+ candles. Both the live `TradingSession` and the backtest runner fetch that history automatically.
+When no `offset` is provided, the engine fetches the last 30 daily candles before the first live candle and derives one with `suggestScalpOffset()`. The same history decides whether the instrument is range-bound enough to scalp at all: if it is trending, no offset is produced and the strategy never trades. This function aggregates candles to daily bars (regardless of input interval) and returns `ATR(14) * 0.2`. The computation takes <5ms even on 20k+ candles. A live strategy and a backtest both fetch that history automatically.
 
 ## When to use it
 

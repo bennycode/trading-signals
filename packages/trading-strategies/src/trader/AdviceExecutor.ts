@@ -1,15 +1,19 @@
 import Big from 'big.js';
 import {OrderSide, OrderType} from '@typedtrader/exchange';
-import type {ExchangeAvailableBalance, FeeRate, PendingOrder, TradingPair, TradingRules} from '@typedtrader/exchange';
+import type {
+  Broker,
+  ExchangeAvailableBalance,
+  FeeRate,
+  PendingOrder,
+  TradingPair,
+  TradingRules,
+} from '@typedtrader/exchange';
 import {OrderSizeBelowMinimumError} from './OrderSizeBelowMinimumError.js';
 import {AllAvailableAmount} from './TradingSessionTypes.js';
-import type {OrderAdvice, TradingSessionBroker} from './TradingSessionTypes.js';
+import type {OrderAdvice} from './TradingSessionTypes.js';
 import {applyPrecision} from './applyPrecision.js';
 
-export type AdviceExecutorBroker = Pick<
-  TradingSessionBroker,
-  'placeLimitOrder' | 'placeMarketOrder' | 'placeStopOrder'
->;
+export type AdviceExecutorBroker = Pick<Broker, 'placeLimitOrder' | 'placeMarketOrder' | 'placeStopOrder'>;
 
 export type AdviceExecution = {status: 'PLACED'; order: PendingOrder} | {status: 'SKIPPED'; error: Error};
 
@@ -20,10 +24,9 @@ interface ResolvedOrderSize {
 }
 
 /**
- * The single translation from a strategy's {@link OrderAdvice} to a broker order.
- * `TradingSession` (live) and `BacktestExecutor` (historical) both delegate here, so a
- * backtest sizes, clamps, and validates orders exactly like a live session would —
- * keeping the two paths from silently diverging is this class's entire reason to exist.
+ * The single translation from a strategy's {@link OrderAdvice} to a broker order. The
+ * `OrderRouter` places every order through it, live and in a backtest alike, so both size,
+ * clamp, and validate orders the same way.
  */
 export class AdviceExecutor {
   readonly #broker: AdviceExecutorBroker;
