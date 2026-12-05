@@ -446,6 +446,10 @@ export class AlpacaBroker extends Broker implements CandleFeed {
     }
 
     if (asset.class !== 'crypto') {
+      // Alpaca names a stock by its ticker alone and trades it in dollars, whatever the pair says.
+      if (pair.counter !== 'USD') {
+        throw new Error(`Alpaca trades "${pair.base}" in USD, not "${pair.counter}".`);
+      }
       return {...AlpacaBroker.DEFAULT_FRACTIONAL_TRADING_RULES, pair};
     }
 

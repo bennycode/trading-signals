@@ -596,6 +596,30 @@ describe('StrategyMonitor candle strategies', {concurrent: false}, () => {
     );
   });
 
+  it('starts a strategy added while its account restarts on the runtime built from the new keys', async () => {
+    const {addOnCandles, runtimes, stop} = stubCandleRuns();
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+    const row = createStrategyRow({id: 5});
+    await monitor.subscribeToStrategy(row);
+    const stopping = Promise.withResolvers<void>();
+    stop.mockImplementationOnce(() => stopping.promise);
+    mockStrategyModel.findByAccountIds.mockReturnValue([row]);
+    mockStrategyModel.findByPk.mockReturnValue(row);
+
+    const restarting = monitor.restartForAccount(7);
+    const adding = monitor.subscribeToStrategy(createStrategyRow({id: 6}));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const addedDuringRestart = addOnCandles.mock.calls.length;
+    stopping.resolve();
+    await restarting;
+    await adding;
+
+    expect(addedDuringRestart, 'it waits for the restart').toBe(1);
+    expect(runtimes[2], 'it joins the restarted runtime').toBe(runtimes[1]);
+    expect(runtimes[1], 'which is a new one').not.toBe(runtimes[0]);
+    await monitor.stop();
+  });
+
   it('stops a candle strategy whose order was refused for good, keeping its row', async () => {
     const {runtimes, stop} = stubCandleRuns();
     const dispatcher = new PlatformDispatcher(new Map());

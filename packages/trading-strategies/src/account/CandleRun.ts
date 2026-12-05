@@ -56,6 +56,8 @@ export class CandleRun {
   #finishing: Promise<void> | undefined;
   /** Whether any stop asked for its orders to be cancelled, so a later one asking upgrades an earlier one. */
   #cancelAsked = false;
+  /** Whether this start took the pair, rather than finding it its own from an earlier run. */
+  #tookPair = false;
 
   constructor(options: {host: RunHost; id: string; pair: TradingPair; source: CandleSource; strategy: CandleStrategy}) {
     this.#host = options.host;
@@ -76,13 +78,12 @@ export class CandleRun {
         void this.#inTurn(() => this.#deliverFills()).catch(error => this.#host.fail(error));
       }
     });
-    const ownedBefore = ledger.ownerOf(this.#pair);
     try {
-      await this.#prepare(ownedBefore !== undefined);
+      await this.#prepare();
     } catch (error) {
       await this.stop();
       // A pair this start took goes back, whatever is held there; one it owned from an earlier run stays.
-      if (ownedBefore === undefined && ledger.ownerOf(this.#pair) === this.#id) {
+      if (this.#tookPair && ledger.ownerOf(this.#pair) === this.#id) {
         const others = ledger.ownedBy(this.#id).filter(pair => pair.asString('/') !== this.#pair.asString('/'));
         await ledger.disown(this.#id, new Set(others.map(pair => pair.asString('/')))).catch(() => undefined);
         if (ledger.ownerOf(this.#pair) === undefined) {
@@ -98,7 +99,7 @@ export class CandleRun {
     return this.#host.inTurn(() => turns().run(this, step));
   }
 
-  async #prepare(ownedBefore: boolean): Promise<void> {
+  async #prepare(): Promise<void> {
     const {ledger, router} = this.#host;
     const [rules, feeRates] = await Promise.all([
       this.#source.getTradingRules(this.#pair),
@@ -108,7 +109,11 @@ export class CandleRun {
      * Adding a strategy on a pair is the user giving it that pair, with whatever is held there: the
      * position it is to manage may well have been bought by hand. Another strategy's pair is refused.
      */
-    await ledger.claim(this.#pair, this.#id);
+    // Whose it was is read in the same turn that claims it, so an owner letting go meanwhile is seen.
+    await ledger.withInstrument(this.#pair, async turn => {
+      this.#tookPair = ledger.ownerOf(this.#pair) !== this.#id;
+      await turn.claim(this.#id);
+    });
     // Followed from the start, so the orders it left working before a restart are its own again.
     ledger.follow(this.#pair);
     const unknown: string[] = [];
@@ -130,7 +135,7 @@ export class CandleRun {
      * runtime, which kept no journal. Working beside them, it could buy twice; cancelling them could
      * take an order placed by hand. Whoever added it decides.
      */
-    if (!ownedBefore && unknown.length > 0) {
+    if (this.#tookPair && unknown.length > 0) {
       throw new Error(
         `${this.#pair.asString('/')} has open orders strategy "${this.#id}" did not place (${unknown.join(', ')}). Cancel them, or wait until they are done, then start it again.`
       );

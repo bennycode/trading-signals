@@ -7,7 +7,7 @@ import {
   isAccountStrategy,
   OrderRouter,
 } from 'trading-strategies';
-import type {Strategy as TradingStrategy, TriggerContext} from 'trading-strategies';
+import type {Strategy as TradingStrategy} from 'trading-strategies';
 import {z} from 'zod';
 import {getAccountAlpacaAPI, getAccountBrokerClient} from '../broker/getAccountBrokerClient.js';
 import {db} from '../database/initializeDatabase.js';
@@ -15,6 +15,7 @@ import {Account, type AccountAttributes} from '../database/models/Account.js';
 import {SqliteOrderJournal, SqliteOwnershipStore} from '../database/models/AccountLedgerStores.js';
 import {Strategy, type StrategyAttributes} from '../database/models/Strategy.js';
 import {logger} from '../logger.js';
+import {driveOnInterval} from './driveOnInterval.js';
 import type {PlatformDispatcher} from './PlatformDispatcher.js';
 import {errorMessage, fillMessage, finishMessage, strategyMessage, unconfirmedStop} from './strategyMessages.js';
 
@@ -47,6 +48,8 @@ export class StrategyMonitor {
   readonly #dispatcher: PlatformDispatcher;
   readonly #sessions: Map<number, ActiveSession> = new Map();
   readonly #accounts: Map<number, AccountServices> = new Map();
+  /** Accounts restarting on new keys, by id: a strategy starting on one waits, to join the new runtime. */
+  readonly #restarting: Map<number, Promise<void>> = new Map();
   /** Strategies being removed, which a restart of their account must not start again. */
   readonly #removing: Set<number> = new Set();
   /** Strategies being stopped after an error, so an error that repeats stops them only once. */
@@ -90,6 +93,11 @@ export class StrategyMonitor {
    * Start a new TradingSession for a persisted strategy row.
    */
   async subscribeToStrategy(row: StrategyAttributes): Promise<void> {
+    await this.#restarting.get(row.accountId);
+    await this.#subscribe(row);
+  }
+
+  async #subscribe(row: StrategyAttributes): Promise<void> {
     if (this.#sessions.has(row.id)) {
       return;
     }
@@ -161,7 +169,13 @@ export class StrategyMonitor {
     try {
       started.resolve(
         trigger.kind === 'interval'
-          ? this.#driveOnInterval(row, account, strategy, trigger.intervalMs)
+          ? driveOnInterval({
+              context: {api: getAccountAlpacaAPI(account), broker: getAccountBrokerClient(account), now: Date.now},
+              intervalMs: trigger.intervalMs,
+              onError: error => this.#handleSessionError(row, error),
+              onMessage: text => void this.#tell(row, strategyMessage(row, text)),
+              strategy,
+            })
           : await this.#driveOnCandles(row, account, strategy)
       );
     } catch (error) {
@@ -291,58 +305,6 @@ export class StrategyMonitor {
   }
 
   /**
-   * A strategy that decides on a clock rather than on one instrument's prices. Ticks run one after
-   * another, never concurrently: a tick that overlapped the previous one would read positions the
-   * previous one has already decided to change and place the same orders twice.
-   *
-   * Nothing is cancelled on the way out, because an interval strategy owns no pair whose book could
-   * be cleared; what keeps it from repeating work across a restart is its own persisted state.
-   */
-  #driveOnInterval(
-    row: StrategyAttributes,
-    account: AccountAttributes,
-    strategy: TradingStrategy,
-    intervalMs: number
-  ): ActiveSession['stop'] {
-    const context: TriggerContext = {
-      api: getAccountAlpacaAPI(account),
-      broker: getAccountBrokerClient(account),
-      now: Date.now,
-    };
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let stopped = false;
-
-    strategy.onMessage = text => {
-      void this.#tell(row, strategyMessage(row, text));
-    };
-
-    const tick = async (): Promise<void> => {
-      try {
-        await strategy.onTrigger(context);
-      } catch (error) {
-        await this.#handleSessionError(row, error instanceof Error ? error : new Error(String(error)));
-        return;
-      }
-      if (!stopped) {
-        timer = setTimeout(() => void tick(), intervalMs);
-      }
-    };
-
-    /*
-     * First tick right away, so a freshly added portfolio reports what it would do instead of
-     * leaving the user to wait out an interval to find out. Repeating work is prevented by the
-     * strategy's own state, not by the delay.
-     */
-    timer = setTimeout(() => void tick(), 0);
-
-    return async () => {
-      stopped = true;
-      clearTimeout(timer);
-      strategy.onMessage = undefined;
-    };
-  }
-
-  /**
    * Stop and remove a strategy session.
    */
   async unsubscribeFromStrategy(strategyId: number): Promise<void> {
@@ -416,6 +378,19 @@ export class StrategyMonitor {
    * freshly loaded row.
    */
   async restartForAccount(accountId: number): Promise<void> {
+    const restart = this.#restart(accountId);
+    this.#restarting.set(
+      accountId,
+      restart.catch(() => undefined)
+    );
+    try {
+      await restart;
+    } finally {
+      this.#restarting.delete(accountId);
+    }
+  }
+
+  async #restart(accountId: number): Promise<void> {
     // Strategies still starting on the old keys are restarted too, rather than left on a runtime of their own.
     await Promise.all(
       [...this.#starting.values()].filter(starting => starting.accountId === accountId).map(starting => starting.done)
@@ -441,7 +416,7 @@ export class StrategyMonitor {
       try {
         const freshRow = Strategy.findByPk(row.id);
         if (freshRow && !this.#removing.has(row.id)) {
-          await this.subscribeToStrategy(freshRow);
+          await this.#subscribe(freshRow);
         }
         logger.info({accountId, strategyId: row.id}, 'Restarted strategy after account update');
       } catch (error) {

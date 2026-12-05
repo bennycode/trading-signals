@@ -55,11 +55,11 @@ export function mayHaveLanded(error: Error): boolean {
 }
 
 export function canWaitFor(error: Error): boolean {
-  return (
-    error instanceof OrderSizeBelowMinimumError ||
-    mayHaveLanded(error) ||
-    WAITING_FOR.some(words => error.message.toLowerCase().includes(words))
-  );
+  // A fixed quantity to buy stays below the minimum however much cash there is.
+  if (error instanceof OrderSizeBelowMinimumError) {
+    return !(error.side === OrderSide.BUY && error.amountIn === 'base');
+  }
+  return mayHaveLanded(error) || WAITING_FOR.some(words => error.message.toLowerCase().includes(words));
 }
 
 export function ownedBase(snapshot: AccountSnapshot, pair: TradingPair): Big {

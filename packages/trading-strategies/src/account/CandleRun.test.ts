@@ -788,6 +788,26 @@ describe('AccountRuntime on candles, when it stops', {concurrent: false}, () => 
     expect(ledger.ownerOf(aapl)).toBeUndefined();
   });
 
+  it('checks for orders it did not place on a pair whose owner let go while it started', async () => {
+    const {broker, decided, ledger, runtime} = createAccount();
+    await ledger.claim(aapl, 'previous');
+    const resting = await broker.placeLimitOrder(aapl, {price: '90', side: OrderSide.BUY, size: '1'});
+    const rules = broker.getTradingRules.bind(broker);
+    vi.spyOn(broker, 'getTradingRules').mockImplementationOnce(async pair => {
+      await ledger.disown('previous');
+      return rules(pair);
+    });
+
+    await expect(
+      runtime.addOnCandles(
+        strategy(decided, () => []),
+        {id: 'candles', pair: aapl}
+      )
+    ).rejects.toThrow(resting.id);
+
+    expect(ledger.ownerOf(aapl), 'the pair it took is given back').toBeUndefined();
+  });
+
   it('tells at once about a strategy that is not running', async () => {
     const {runtime} = createAccount();
 

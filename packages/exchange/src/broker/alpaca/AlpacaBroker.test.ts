@@ -327,6 +327,14 @@ describe('AlpacaBroker', {concurrent: false}, () => {
       expect(rules.counter_increment).toBe('0.01');
     });
 
+    it('refuses a stock named in another currency, since Alpaca trades it in dollars', async () => {
+      mockMethods.getAssets.mockResolvedValue([{class: 'us_equity', symbol: 'AAPL'}]);
+
+      await expect(exchange.getTradingRules(new TradingPair('AAPL', 'EUR'))).rejects.toThrowError(
+        'Alpaca trades "AAPL" in USD, not "EUR".'
+      );
+    });
+
     it('throws when asset is not found', async () => {
       mockMethods.getAssets.mockResolvedValue([]);
 
