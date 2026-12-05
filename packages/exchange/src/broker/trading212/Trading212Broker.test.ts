@@ -11,8 +11,11 @@ import {Trading212OrderStatus} from './api/schema/OrderSchema.js';
 const mockMethods = {
   getAccountCash: vi.fn(),
   getAccountInfo: vi.fn<Trading212API['getAccountInfo']>(),
+  getEquityPositions: vi.fn<Trading212API['getEquityPositions']>(),
+  getHistoryOrdersPage: vi.fn<Trading212API['getHistoryOrdersPage']>(),
   getInstruments: vi.fn<Trading212API['getInstruments']>(),
   getOrders: vi.fn<Trading212API['getOrders']>(),
+  getPositions: vi.fn<Trading212API['getPositions']>(),
   getTransactions: vi.fn<Trading212API['getTransactions']>(),
   placeLimitOrder: vi.fn<Trading212API['placeLimitOrder']>(),
   placeMarketOrder: vi.fn<Trading212API['placeMarketOrder']>(),
@@ -25,6 +28,9 @@ vi.mock(import('./api/Trading212API.js'), () => ({
     getAccountCash = mockMethods.getAccountCash;
     getTransactions = mockMethods.getTransactions;
     getAccountInfo = mockMethods.getAccountInfo;
+    getEquityPositions = mockMethods.getEquityPositions;
+    getHistoryOrdersPage = mockMethods.getHistoryOrdersPage;
+    getPositions = mockMethods.getPositions;
     getInstruments = mockMethods.getInstruments;
     getOrders = mockMethods.getOrders;
     placeLimitOrder = mockMethods.placeLimitOrder;
@@ -281,6 +287,90 @@ describe('Trading212Broker', {concurrent: false}, () => {
       ).toHaveBeenCalledTimes(1);
     });
   });
+  describe('getAvailableBalances', () => {
+    const msft = new TradingPair('MSFT_US_EQ', 'USD');
+    const sap = new TradingPair('SAPd_EQ', 'EUR');
+    const nvidia = {
+      currentPrice: 200,
+      instrument: {currency: 'USD', ticker: 'NVDA_US_EQ'},
+      quantity: 10,
+      walletImpact: {currency: 'EUR', currentValue: 1600},
+    };
+
+    beforeEach(() => {
+      mockMethods.getAccountInfo.mockResolvedValue({currencyCode: 'EUR', id: 1});
+      mockMethods.getAccountCash.mockResolvedValue({
+        blocked: 0,
+        free: 1000,
+        invested: 0,
+        pieCash: 0,
+        ppl: 0,
+        result: 0,
+        total: 1000,
+      });
+      mockMethods.getPositions.mockResolvedValue([]);
+    });
+
+    it('counts EUR cash as the dollars it converts to at the rate a held USD position shows', async () => {
+      const sapHeld = {
+        ...nvidia,
+        instrument: {currency: 'EUR', ticker: 'SAPd_EQ'},
+        walletImpact: {currency: 'EUR', currentValue: 2000},
+      };
+      const soldOut = {...nvidia, quantity: 0, walletImpact: {currency: 'EUR', currentValue: 0}};
+      mockMethods.getEquityPositions.mockResolvedValue([sapHeld, soldOut, nvidia]);
+      mockMethods.getPositions.mockResolvedValue([
+        {
+          averagePrice: 100,
+          currentPrice: 100,
+          fxPpl: null,
+          initialFillDate: '2026-01-01T00:00:00Z',
+          maxBuy: null,
+          maxSell: null,
+          pieQuantity: 0,
+          ppl: 0,
+          quantity: 3,
+          ticker: 'MSFT_US_EQ',
+        },
+      ]);
+
+      const {base, counter} = await broker.getAvailableBalances(msft);
+
+      expect(counter.toFixed(), '1000 EUR at 2000 USD / 1600 EUR, by the USD position that is still held').toBe('1250');
+      expect(base.toFixed()).toBe('3');
+    });
+
+    it('takes the rate of the latest fill in USD when no USD position is held', async () => {
+      mockMethods.getEquityPositions.mockResolvedValue([]);
+      mockMethods.getHistoryOrdersPage.mockResolvedValue({
+        items: [
+          {fill: {walletImpact: {fxRate: 1}}, order: {instrument: {currency: 'EUR'}}},
+          {fill: {walletImpact: {fxRate: 1.1}}, order: {instrument: {currency: 'USD'}}},
+          {fill: {walletImpact: {fxRate: 1.3}}, order: {instrument: {currency: 'USD'}}},
+        ],
+        nextPagePath: null,
+      });
+
+      const {counter} = await broker.getAvailableBalances(msft);
+
+      expect(counter.toFixed(), 'the newest USD fill comes first').toBe('1100');
+    });
+
+    it('throws when nothing tells the rate', async () => {
+      mockMethods.getEquityPositions.mockResolvedValue([]);
+      mockMethods.getHistoryOrdersPage.mockResolvedValue({items: [], nextPagePath: null});
+
+      await expect(broker.getAvailableBalances(msft)).rejects.toThrow(/no rate to convert/);
+    });
+
+    it('takes EUR cash as it is for a EUR instrument, without asking for a rate', async () => {
+      const {counter} = await broker.getAvailableBalances(sap);
+
+      expect(counter.toFixed()).toBe('1000');
+      expect(mockMethods.getEquityPositions).not.toHaveBeenCalled();
+    });
+  });
+
   describe('getFeeRates', () => {
     it('charges the conversion fee only when the instrument is in another currency', async () => {
       mockMethods.getAccountInfo.mockResolvedValue({currencyCode: 'EUR', id: 1});

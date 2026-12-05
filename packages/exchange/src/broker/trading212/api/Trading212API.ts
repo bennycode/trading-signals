@@ -18,7 +18,7 @@ import {
   type PlaceStopLimitOrderRequest,
   type PlaceStopOrderRequest,
 } from './schema/OrderSchema.js';
-import {PositionSchema} from './schema/PositionSchema.js';
+import {EquityPositionSchema, PositionSchema} from './schema/PositionSchema.js';
 
 const URL = {
   ACCOUNT_CASH: '/api/v0/equity/account/cash',
@@ -33,6 +33,7 @@ const URL = {
   ORDERS_STOP: '/api/v0/equity/orders/stop',
   ORDERS_STOP_LIMIT: '/api/v0/equity/orders/stop_limit',
   PORTFOLIO: '/api/v0/equity/portfolio',
+  POSITIONS: '/api/v0/equity/positions',
 } as const;
 
 /**
@@ -91,6 +92,17 @@ export class Trading212API {
   async getPositions() {
     const response = await this.#httpClient.get(URL.PORTFOLIO);
     return z.array(PositionSchema).parse(response.data);
+  }
+
+  /**
+   * Open positions, each valued in the account currency as well as the instrument's, which is the
+   * only live exchange rate the API gives.
+   * @see https://docs.trading212.com/api/positions
+   */
+  @retry({delayMs: 5_000})
+  async getEquityPositions() {
+    const response = await this.#httpClient.get(URL.POSITIONS);
+    return z.array(EquityPositionSchema).parse(response.data);
   }
 
   /** @see https://t212public-api-docs.redoc.ly/#operation/positionByTicker */
