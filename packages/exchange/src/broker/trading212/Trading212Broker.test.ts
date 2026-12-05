@@ -336,24 +336,51 @@ describe('Trading212Broker', {concurrent: false}, () => {
 
       const {base, counter} = await broker.getAvailableBalances(msft);
 
-      expect(counter.toFixed(), '1000 EUR at 2000 USD / 1600 EUR, by the USD position that is still held').toBe('1250');
+      expect(
+        counter.toFixed(2),
+        '1000 EUR at 2000 USD / 1600 EUR, by the USD position still held, less the conversion fee'
+      ).toBe('1248.13');
       expect(base.toFixed()).toBe('3');
+      expect(mockMethods.getAccountInfo, 'the account currency is read once').toHaveBeenCalledTimes(1);
+    });
+
+    /** A USD fill on a EUR account: 10 shares at 110 dollars cost 1000 euros, so 1.1 dollars per euro. */
+    const usdFill = (fxRate: number, currency = 'USD') => ({
+      fill: {price: 110, quantity: 10, walletImpact: {currency: 'EUR', fxRate, netValue: 1000}},
+      order: {instrument: {currency}},
     });
 
     it('takes the rate of the latest fill in USD when no USD position is held', async () => {
       mockMethods.getEquityPositions.mockResolvedValue([]);
       mockMethods.getHistoryOrdersPage.mockResolvedValue({
-        items: [
-          {fill: {walletImpact: {fxRate: 1}}, order: {instrument: {currency: 'EUR'}}},
-          {fill: {walletImpact: {fxRate: 1.1}}, order: {instrument: {currency: 'USD'}}},
-          {fill: {walletImpact: {fxRate: 1.3}}, order: {instrument: {currency: 'USD'}}},
-        ],
+        items: [usdFill(1, 'EUR'), usdFill(1.1), {...usdFill(1.3), fill: {...usdFill(1.3).fill, price: 130}}],
         nextPagePath: null,
       });
 
       const {counter} = await broker.getAvailableBalances(msft);
 
-      expect(counter.toFixed(), 'the newest USD fill comes first').toBe('1100');
+      expect(counter.times(1.0015).toFixed(2), 'the newest USD fill comes first').toBe('1100.00');
+    });
+
+    it('reads a fill rate quoted the other way round, as euros per dollar', async () => {
+      mockMethods.getEquityPositions.mockResolvedValue([]);
+      mockMethods.getHistoryOrdersPage.mockResolvedValue({items: [usdFill(1 / 1.1)], nextPagePath: null});
+
+      const {counter} = await broker.getAvailableBalances(msft);
+
+      expect(counter.times(1.0015).toFixed(2), 'still 1.1 dollars per euro').toBe('1100.00');
+    });
+
+    it('looks further back in the history for a fill in USD', async () => {
+      mockMethods.getEquityPositions.mockResolvedValue([]);
+      mockMethods.getHistoryOrdersPage
+        .mockResolvedValueOnce({items: [usdFill(1, 'EUR')], nextPagePath: '/page2'})
+        .mockResolvedValueOnce({items: [usdFill(1.1)], nextPagePath: null});
+
+      const {counter} = await broker.getAvailableBalances(msft);
+
+      expect(counter.times(1.0015).toFixed(2)).toBe('1100.00');
+      expect(mockMethods.getHistoryOrdersPage).toHaveBeenLastCalledWith({nextPath: '/page2'});
     });
 
     it('throws when nothing tells the rate', async () => {

@@ -53,6 +53,9 @@ export class Trading212Broker extends Broker implements CandleFeed {
    *
    * @see https://helpcentre.trading212.com/hc/en-us/articles/360008842317
    */
+  /** How many pages of order history are searched for a fill that tells an exchange rate. */
+  static readonly FX_HISTORY_PAGES = 5;
+
   static readonly CURRENCY_CONVERSION_FEE_RATE = new Big(0.0015);
 
   /**
@@ -277,6 +280,11 @@ export class Trading212Broker extends Broker implements CandleFeed {
    * (e.g. "AAPL_US_EQ"); account cash uses the account's `currencyCode` (e.g. "EUR").
    */
   async listBalances(): Promise<Balance[]> {
+    const {balances} = await this.#readBalances();
+    return balances;
+  }
+
+  async #readBalances(): Promise<{balances: Balance[]; currency: string}> {
     const [positions, cash, accountInfo] = await Promise.all([
       this.#api.getPositions(),
       this.#api.getAccountCash(),
@@ -292,20 +300,23 @@ export class Trading212Broker extends Broker implements CandleFeed {
       position: OrderPosition.LONG,
     });
 
-    return balances;
+    return {balances, currency: accountInfo.currencyCode};
   }
 
   /**
    * The cash spendable on the pair, in the pair's currency. A EUR account buys a USD share by
-   * converting its EUR when the order fills, so its EUR cash counts, at today's rate, as the dollars
-   * it can spend.
+   * converting its EUR when the order fills, so its EUR cash counts, at today's rate and less the
+   * conversion fee, as the dollars it can spend.
    */
   override async getAvailableBalances(pair: TradingPair): Promise<ExchangeAvailableBalance> {
-    const [balances, accountInfo] = await Promise.all([this.listBalances(), this.#api.getAccountInfo()]);
-    const base = balances.find(balance => balance.currency === pair.base)?.available ?? 0;
-    const cash = balances.find(balance => balance.currency === accountInfo.currencyCode)?.available ?? 0;
-    const rate = pair.counter === accountInfo.currencyCode ? 1 : await this.#rateTo(pair.counter);
-    return {base: new Big(base), counter: new Big(cash).times(rate)};
+    const {balances, currency} = await this.#readBalances();
+    const base = new Big(balances.find(balance => balance.currency === pair.base)?.available ?? 0);
+    const cash = new Big(balances.find(balance => balance.currency === currency)?.available ?? 0);
+    if (pair.counter === currency) {
+      return {base, counter: cash};
+    }
+    const rate = await this.#rateTo(pair.counter, currency);
+    return {base, counter: cash.times(rate).div(Trading212Broker.CURRENCY_CONVERSION_FEE_RATE.plus(1))};
   }
 
   /**
@@ -313,7 +324,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
    * a position held in the currency gives today's rate by its value in both, and without one the
    * latest fill in the currency gives the rate it settled at.
    */
-  async #rateTo(currency: string): Promise<Big> {
+  async #rateTo(currency: string, accountCurrency: string): Promise<Big> {
     const positions = await this.#api.getEquityPositions();
     const held = positions.find(
       position => position.instrument.currency === currency && position.walletImpact.currentValue > 0
@@ -321,15 +332,23 @@ export class Trading212Broker extends Broker implements CandleFeed {
     if (held) {
       return new Big(held.quantity).times(held.currentPrice).div(held.walletImpact.currentValue);
     }
-    const {items} = await this.#api.getHistoryOrdersPage();
-    const settled = items.find(
-      item => item.order?.instrument?.currency === currency && item.fill?.walletImpact?.fxRate
-    );
-    const fxRate = settled?.fill?.walletImpact?.fxRate;
-    if (!fxRate) {
-      throw new Error(`Trading212 gives no rate to convert the account's cash into ${currency}.`);
+    let nextPath: string | undefined;
+    // ponytail: a few pages of history at most, since the endpoint allows 20 requests a minute.
+    for (let page = 0; page < Trading212Broker.FX_HISTORY_PAGES; page++) {
+      const {items, nextPagePath} = await this.#api.getHistoryOrdersPage({nextPath});
+      for (const {fill, order} of items) {
+        const rate =
+          order?.instrument?.currency === currency ? Trading212BrokerMapper.toFxRate(fill, accountCurrency) : undefined;
+        if (rate) {
+          return rate;
+        }
+      }
+      if (!nextPagePath) {
+        break;
+      }
+      nextPath = nextPagePath;
     }
-    return new Big(fxRate);
+    throw new Error(`Trading212 gives no rate to convert the account's cash into ${currency}.`);
   }
 
   async getOpenOrders(pair: TradingPair): Promise<PendingOrder[]> {
