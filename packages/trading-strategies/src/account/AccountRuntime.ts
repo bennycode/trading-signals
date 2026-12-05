@@ -60,10 +60,12 @@ export type CandleSource = Pick<Broker, 'getFeeRates' | 'getTradingRules' | 'off
 
 type RuntimeEvents = {
   /**
-   * A decision failed, an instrument could not be routed, or an order was refused in a way no retry
-   * will fix. The strategy keeps running. Not named `error`, which Node throws when nobody listens.
+   * A decision failed or an instrument could not be routed. The strategy keeps running, since the
+   * next decision may succeed. Not named `error`, which Node throws when nobody listens.
    */
   failure: [strategyId: string, error: Error];
+  /** An order was refused in a way no retry will fix. The strategy keeps running unless told to stop. */
+  refused: [strategyId: string, error: Error];
   /** A candle strategy heard the fill of one of its orders. */
   fill: [strategyId: string, fill: Fill];
 };
@@ -81,6 +83,8 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
   readonly #candles: CandleSource | undefined;
   readonly #now: () => number;
   readonly #running = new Set<string>();
+  /** Who waits for a candle run to have stopped for good, by its strategy id. */
+  readonly #stopping = new Map<string, PromiseWithResolvers<void>[]>();
   /** Each strategy's decisions, one after the other, whether scheduled or asked for directly. */
   readonly #turns = new Map<string, Promise<unknown>>();
 
@@ -165,9 +169,17 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
         ledger: this.#ledger,
         market: this.#market,
         now: this.#now,
-        released: () => this.#running.delete(id),
+        released: () => {
+          this.#running.delete(id);
+          this.#stopping.get(id)?.forEach(waiter => waiter.resolve());
+          this.#stopping.delete(id);
+        },
         router: this.#router,
         settled: () => this.settled(id),
+        stopFailed: error => {
+          this.#stopping.get(id)?.forEach(waiter => waiter.reject(error));
+          this.#stopping.delete(id);
+        },
       },
       id,
       pair,
@@ -184,15 +196,59 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
     return options => candleRun.stop(options);
   }
 
+  /**
+   * Resolves once the candle run of the strategy has stopped for good, its orders cancelled if it was
+   * asked to cancel them, and rejects when the stop under way could not finish. A stop asked for from
+   * inside the strategy's own turn returns before either.
+   */
+  stopped(strategyId: string): Promise<void> {
+    if (!this.#running.has(strategyId)) {
+      return Promise.resolve();
+    }
+    const waiter = Promise.withResolvers<void>();
+    this.#stopping.set(strategyId, [...(this.#stopping.get(strategyId) ?? []), waiter]);
+    return waiter.promise;
+  }
+
   /** Resolves once no decision of the strategy is under way, so a stopped one has truly stopped. */
   async settled(strategyId: string): Promise<void> {
     await this.#turns.get(strategyId);
   }
 
+  /**
+   * Removes for good a candle strategy that is not running, e.g. one that failed to start: its orders
+   * on the pair come off the book first, since its journal still names them and nothing else would
+   * cancel them. Throws while any is still being cancelled, so it can be asked again.
+   */
+  async clear(strategyId: string, pair: TradingPair): Promise<void> {
+    await this.#ledger.start();
+    /*
+     * With no order of its own there, or on a pair another strategy owns, there is nothing to cancel,
+     * only to forget: no broker is asked, so a pair it could never trade does not keep it from going.
+     */
+    const owner = this.#ledger.ownerOf(pair);
+    if ((owner !== undefined && owner !== strategyId) || !(await this.#router.journals(strategyId, pair))) {
+      await this.remove(strategyId);
+      return;
+    }
+    const outcomes = await this.#router.route(strategyId, pair, [], {decidedOn: await this.#ledger.read()});
+    if (outcomes.some(result => result.status !== 'cancelled')) {
+      throw new Error(`Orders of strategy "${strategyId}" on ${pair.asString('/')} are still being cancelled.`);
+    }
+    await this.remove(strategyId);
+  }
+
   /** Forgets a strategy removed for good, after any decision of it still under way. */
   async remove(strategyId: string): Promise<void> {
     await this.settled(strategyId);
+    const owned = this.#ledger.ownedBy(strategyId);
     await this.#router.forget(strategyId);
+    // Its pairs nobody owns now are no longer read on every snapshot.
+    for (const pair of owned) {
+      if (this.#ledger.ownerOf(pair) === undefined) {
+        this.#ledger.unfollow(pair);
+      }
+    }
   }
 
   /**
@@ -306,7 +362,7 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
     }
     for (const result of outcomes) {
       if (result.status === 'refused') {
-        this.#fail(strategyId, result.reason);
+        this.#report('refused', strategyId, result.reason);
       }
     }
     // A candle strategy wanting nothing on its pair for now still has it; it gives it up when it stops.
@@ -325,9 +381,13 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
   }
 
   #fail(strategyId: string, error: unknown): void {
+    this.#report('failure', strategyId, error);
+  }
+
+  #report(event: 'failure' | 'refused', strategyId: string, error: unknown): void {
     // A listener that throws must not take the decision, or the clock, down with it.
     try {
-      this.emit('failure', strategyId, error instanceof Error ? error : new Error(String(error)));
+      this.emit(event, strategyId, error instanceof Error ? error : new Error(String(error)));
     } catch {
       /* The failure was reported; what the listener did with it is its own concern. */
     }

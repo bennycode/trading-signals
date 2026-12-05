@@ -222,7 +222,8 @@ export async function liveReplay(
   runtime.on('fill', (_id, fill) =>
     trades.push({price: new Big(fill.price), side: fill.side, size: new Big(fill.size)})
   );
-  runtime.on('failure', () => {
+  // As live: a failed decision is retried on the next candle, while a refused order stops the strategy.
+  runtime.on('refused', () => {
     failed = true;
   });
   const placed = strategy.onOutcome?.bind(strategy);

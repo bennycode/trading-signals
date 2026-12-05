@@ -1,0 +1,31 @@
+import type {Fill} from '@typedtrader/exchange';
+import type {StrategyAttributes} from '../database/models/Strategy.js';
+
+/** Format a strategy-emitted text into the user-facing message string. */
+export function formatStrategyMessage(strategyName: string, pair: string, text: string) {
+  return `${strategyName} (${pair}): ${text}`;
+}
+
+/** What a strategy says, prefixed with which strategy on which pair says it. */
+export function strategyMessage(row: StrategyAttributes, text: string): string {
+  return formatStrategyMessage(row.strategyName, row.pair, text);
+}
+
+export function fillMessage(row: StrategyAttributes, fill: Fill): string {
+  return `Order Filled!\n\nStrategy: ${row.strategyName}\nPair: ${row.pair}\nSide: ${fill.side}\nPrice: ${fill.price}\nSize: ${fill.size}\nFee: ${fill.fee} ${fill.feeAsset}\nOrder ID: ${fill.order_id}`;
+}
+
+export function finishMessage(row: StrategyAttributes): string {
+  return `Strategy finished and removed.\n\nID: ${row.id}\nStrategy: ${row.strategyName}\nPair: ${row.pair}`;
+}
+
+/** Why a strategy stopped, or never started, with what the user can do about it. */
+export function errorMessage(row: StrategyAttributes, error: unknown, what = 'stopped due to an error'): string {
+  const reason = error instanceof Error ? error.message : String(error);
+  return `Strategy ${what}.\n\nID: ${row.id}\nStrategy: ${row.strategyName}\nPair: ${row.pair}\nError: ${reason}\n\nFix the cause and restart it when ready.`;
+}
+
+/** A strategy stopped on an error whose orders may still be live, since their cancel was not confirmed. */
+export function unconfirmedStop(row: StrategyAttributes, stopError: unknown): string {
+  return `stopped due to an error, but its orders could not be confirmed cancelled (${String(stopError)}). Check the open orders at the broker, then remove it with /strategyRemove ${row.id}`;
+}

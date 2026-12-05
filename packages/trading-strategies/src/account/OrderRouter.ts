@@ -149,11 +149,16 @@ export class OrderRouter {
 
   releaseIfIdle(strategyId: string, pair: TradingPair): Promise<void> {
     return this.#ledger.withInstrument(pair, async turn => {
-      const entries = await this.#journal.entries(pair.asString('/'));
-      if (!entries.some(entry => entry.strategyId === strategyId)) {
+      if (!(await this.journals(strategyId, pair))) {
         await turn.releaseIfIdle(strategyId);
       }
     });
+  }
+
+  /** Whether the journal names an order of the strategy on the instrument, working or on its way. */
+  async journals(strategyId: string, pair: TradingPair): Promise<boolean> {
+    const entries = await this.#journal.entries(pair.asString('/'));
+    return entries.some(entry => entry.strategyId === strategyId);
   }
 
   /**
@@ -423,7 +428,7 @@ export class OrderRouter {
       await this.#journal.remove(entry);
     }
     return {
-      outcome: {reason: outcome.error, slot, status: canWaitFor(outcome.error) ? 'waiting' : 'refused'},
+      outcome: {reason: outcome.error, slot, status: canWaitFor(outcome.error, desired.advice) ? 'waiting' : 'refused'},
       uncertain: landed || resend !== undefined,
     };
   }

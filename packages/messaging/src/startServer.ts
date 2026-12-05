@@ -173,16 +173,10 @@ function registerCommands(platform: MessagingPlatform, monitors: Monitors): void
   });
 
   platform.registerCommand('strategyRemove', async ctx => {
-    const result = await strategyRemove(ctx.content, ctx.senderId);
+    const result = await strategyRemove(ctx.content, ctx.senderId, strategyId =>
+      monitors.strategyMonitor.unsubscribeFromStrategy(strategyId)
+    );
     await ctx.reply(result.message);
-
-    if (result.strategyId) {
-      try {
-        await monitors.strategyMonitor.unsubscribeFromStrategy(result.strategyId);
-      } catch (error) {
-        logger.error({err: error}, 'Error stopping strategy');
-      }
-    }
   });
 
   platform.registerCommand('reportAdd', async ctx => {

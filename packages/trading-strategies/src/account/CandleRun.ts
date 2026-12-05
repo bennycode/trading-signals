@@ -19,6 +19,8 @@ export type RunHost = {
   now: () => number;
   /** Called once the run has stopped for good, which frees its id for another run. */
   released(): void;
+  /** Called when a stop could not finish, e.g. because a cancel was not confirmed; it may be asked again. */
+  stopFailed(error: unknown): void;
   router: OrderRouter;
   settled(): Promise<void>;
 };
@@ -52,6 +54,10 @@ export class CandleRun {
   #stopped = false;
   #done = false;
   #finishing: Promise<void> | undefined;
+  /** Whether any stop asked for its orders to be cancelled, so a later one asking upgrades an earlier one. */
+  #cancelAsked = false;
+  /** Whether this start took the pair, rather than finding it its own from an earlier run. */
+  #tookPair = false;
 
   constructor(options: {host: RunHost; id: string; pair: TradingPair; source: CandleSource; strategy: CandleStrategy}) {
     this.#host = options.host;
@@ -72,13 +78,12 @@ export class CandleRun {
         void this.#inTurn(() => this.#deliverFills()).catch(error => this.#host.fail(error));
       }
     });
-    const ownedBefore = ledger.ownerOf(this.#pair);
     try {
       await this.#prepare();
     } catch (error) {
       await this.stop();
       // A pair this start took goes back, whatever is held there; one it owned from an earlier run stays.
-      if (ownedBefore === undefined && ledger.ownerOf(this.#pair) === this.#id) {
+      if (this.#tookPair && ledger.ownerOf(this.#pair) === this.#id) {
         const others = ledger.ownedBy(this.#id).filter(pair => pair.asString('/') !== this.#pair.asString('/'));
         await ledger.disown(this.#id, new Set(others.map(pair => pair.asString('/')))).catch(() => undefined);
         if (ledger.ownerOf(this.#pair) === undefined) {
@@ -104,13 +109,36 @@ export class CandleRun {
      * Adding a strategy on a pair is the user giving it that pair, with whatever is held there: the
      * position it is to manage may well have been bought by hand. Another strategy's pair is refused.
      */
-    await ledger.claim(this.#pair, this.#id);
+    // Whose it was is read in the same turn that claims it, so an owner letting go meanwhile is seen.
+    await ledger.withInstrument(this.#pair, async turn => {
+      this.#tookPair = ledger.ownerOf(this.#pair) !== this.#id;
+      await turn.claim(this.#id);
+    });
     // Followed from the start, so the orders it left working before a restart are its own again.
     ledger.follow(this.#pair);
-    for (const order of (await ledger.read()).openOrders.get(this.#pair.asString('/')) ?? []) {
+    const unknown: string[] = [];
+    const reading = await ledger.read();
+    if (reading.unread.has(this.#pair.asString('/'))) {
+      throw new Error(
+        `The open orders on ${this.#pair.asString('/')} could not be read, so strategy "${this.#id}" does not start yet.`
+      );
+    }
+    for (const order of reading.openOrders.get(this.#pair.asString('/')) ?? []) {
       if (await router.placedBy(this.#id, this.#pair, order.id)) {
         this.#awaiting.note([order]);
+      } else {
+        unknown.push(order.id);
       }
+    }
+    /*
+     * On a pair it did not own, orders it did not place may be its own from before it ran on the
+     * runtime, which kept no journal. Working beside them, it could buy twice; cancelling them could
+     * take an order placed by hand. Whoever added it decides.
+     */
+    if (this.#tookPair && unknown.length > 0) {
+      throw new Error(
+        `${this.#pair.asString('/')} has open orders strategy "${this.#id}" did not place (${unknown.join(', ')}). Cancel them, or wait until they are done, then start it again.`
+      );
     }
     await this.#inTurn(async () => {
       await this.#strategy.init?.(this.#host.market, this.#pair);
@@ -195,9 +223,15 @@ export class CandleRun {
       this.#stopped = true;
       this.#stopCandles.forEach(step => step());
     }
-    this.#finishing ??= this.#finish(options).finally(() => {
-      this.#finishing = undefined;
-    });
+    this.#cancelAsked ||= options?.cancelOpenOrders === true;
+    this.#finishing ??= this.#finish()
+      .catch((error: unknown) => {
+        this.#host.stopFailed(error);
+        throw error;
+      })
+      .finally(() => {
+        this.#finishing = undefined;
+      });
     if (turns().getStore() === this) {
       void this.#finishing.catch(error => this.#host.fail(error));
       return Promise.resolve();
@@ -205,12 +239,13 @@ export class CandleRun {
     return this.#finishing;
   }
 
-  async #finish(options?: {cancelOpenOrders: boolean}): Promise<void> {
+  async #finish(): Promise<void> {
     await this.#host.settled();
     // A fill still queued, because reading the account failed, is handed over before the run ends.
     await this.#inTurn(() => this.#deliverFills());
     const {ledger, router} = this.#host;
-    if (options?.cancelOpenOrders) {
+    // Read after every wait, so a stop that asks to cancel while an earlier one is under way is heard.
+    if (this.#cancelAsked) {
       await this.#inTurn(async () => {
         const outcomes = await router.route(this.#id, this.#pair, [], {decidedOn: await ledger.read()});
         if (outcomes.some(result => result.status !== 'cancelled')) {
