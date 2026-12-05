@@ -1,4 +1,4 @@
-import {AlpacaBroker, TradingPair} from '@typedtrader/exchange';
+import {TradingPair} from '@typedtrader/exchange';
 import {
   createAccountStrategy,
   createStrategy,
@@ -6,7 +6,6 @@ import {
   getStrategyNames,
   isAccountStrategy,
 } from 'trading-strategies';
-import type {AccountAttributes} from '../../database/models/Account.js';
 import {Strategy, type StrategyAttributes} from '../../database/models/Strategy.js';
 import {assertId} from '../../validation/assertId.js';
 import {getAccountOrError} from '../../validation/getAccountOrError.js';
@@ -82,16 +81,11 @@ export const strategyAdd = async (request: string, userId: string): Promise<Stra
   }
 };
 
-/** Throws, with a message for the user, unless the account strategy can run on the account with this config. */
-export function assertAccountStrategyFits(
-  strategyName: string,
-  account: Pick<AccountAttributes, 'exchange' | 'name'>,
-  config: unknown
-): void {
-  // Other brokers name instruments their own way (Trading212's AAPL_US_EQ), which the strategy cannot map yet.
-  if (account.exchange !== AlpacaBroker.NAME) {
-    throw new Error(`${strategyName} runs on Alpaca accounts only, and "${account.name}" is ${account.exchange}.`);
-  }
+/**
+ * Throws, with a message for the user, unless the account strategy accepts this config. Any broker
+ * will do: each names instruments by their market symbols (`AAPL/USD`), whatever its own names are.
+ */
+export function assertAccountStrategyConfig(strategyName: string, config: unknown): void {
   // Validates the config the same way it will be read when the strategy starts.
   createAccountStrategy(strategyName, {config, id: 'new'});
 }
@@ -103,7 +97,7 @@ function addAccountStrategy(parts: string[], userId: string): StrategyAddResult 
   try {
     const config: unknown = JSON.parse(configJson);
     const account = getAccountOrError(userId, assertId(accountIdStr));
-    assertAccountStrategyFits(strategyName, account, config);
+    assertAccountStrategyConfig(strategyName, config);
     const row = Strategy.create({accountId: account.id, config: configJson, pair: ACCOUNT_WIDE, strategyName});
     return {
       message: `Strategy created (ID: ${row.id})\nStrategy: ${strategyName}\nAccount: ${account.name}`,
