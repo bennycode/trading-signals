@@ -225,6 +225,9 @@ export async function liveReplay(
   runtime.on('failure', () => {
     failed = true;
   });
+  runtime.on('refused', () => {
+    failed = true;
+  });
   const placed = strategy.onOutcome?.bind(strategy);
   strategy.onOutcome = outcome => {
     ordersPlaced += outcome.flatMap(({outcomes}) => outcomes).filter(result => result.status === 'placed').length;

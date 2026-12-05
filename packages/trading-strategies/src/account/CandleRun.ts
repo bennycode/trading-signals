@@ -52,6 +52,8 @@ export class CandleRun {
   #stopped = false;
   #done = false;
   #finishing: Promise<void> | undefined;
+  /** Whether any stop asked for its orders to be cancelled, so a later one asking upgrades an earlier one. */
+  #cancelAsked = false;
 
   constructor(options: {host: RunHost; id: string; pair: TradingPair; source: CandleSource; strategy: CandleStrategy}) {
     this.#host = options.host;
@@ -108,7 +110,13 @@ export class CandleRun {
     // Followed from the start, so the orders it left working before a restart are its own again.
     ledger.follow(this.#pair);
     const unknown: string[] = [];
-    for (const order of (await ledger.read()).openOrders.get(this.#pair.asString('/')) ?? []) {
+    const reading = await ledger.read();
+    if (reading.unread.has(this.#pair.asString('/'))) {
+      throw new Error(
+        `The open orders on ${this.#pair.asString('/')} could not be read, so strategy "${this.#id}" does not start yet.`
+      );
+    }
+    for (const order of reading.openOrders.get(this.#pair.asString('/')) ?? []) {
       if (await router.placedBy(this.#id, this.#pair, order.id)) {
         this.#awaiting.note([order]);
       } else {
@@ -208,7 +216,8 @@ export class CandleRun {
       this.#stopped = true;
       this.#stopCandles.forEach(step => step());
     }
-    this.#finishing ??= this.#finish(options).finally(() => {
+    this.#cancelAsked ||= options?.cancelOpenOrders === true;
+    this.#finishing ??= this.#finish().finally(() => {
       this.#finishing = undefined;
     });
     if (turns().getStore() === this) {
@@ -218,12 +227,13 @@ export class CandleRun {
     return this.#finishing;
   }
 
-  async #finish(options?: {cancelOpenOrders: boolean}): Promise<void> {
+  async #finish(): Promise<void> {
     await this.#host.settled();
     // A fill still queued, because reading the account failed, is handed over before the run ends.
     await this.#inTurn(() => this.#deliverFills());
     const {ledger, router} = this.#host;
-    if (options?.cancelOpenOrders) {
+    // Read after every wait, so a stop that asks to cancel while an earlier one is under way is heard.
+    if (this.#cancelAsked) {
       await this.#inTurn(async () => {
         const outcomes = await router.route(this.#id, this.#pair, [], {decidedOn: await ledger.read()});
         if (outcomes.some(result => result.status !== 'cancelled')) {

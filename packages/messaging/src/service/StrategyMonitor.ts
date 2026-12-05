@@ -52,6 +52,8 @@ export class StrategyMonitor {
   readonly #dispatcher: PlatformDispatcher;
   readonly #sessions: Map<number, ActiveSession> = new Map();
   readonly #accounts: Map<number, AccountServices> = new Map();
+  /** Strategies being stopped after an error, so an error that repeats stops them only once. */
+  readonly #failing: Set<number> = new Set();
   /** Strategies still starting, by id, with their account: its runtime is in use while they start. */
   readonly #starting: Map<number, number> = new Map();
 
@@ -115,9 +117,12 @@ export class StrategyMonitor {
     this.#starting.set(row.id, account.id);
     try {
       await this.#subscribePair(row, account);
-    } finally {
+    } catch (error) {
       this.#starting.delete(row.id);
+      await this.#closeAccountIfIdle(account.id);
+      throw error;
     }
+    this.#starting.delete(row.id);
   }
 
   async #subscribePair(row: StrategyAttributes, account: AccountAttributes): Promise<void> {
@@ -352,15 +357,34 @@ export class StrategyMonitor {
    */
   async unsubscribeFromStrategy(strategyId: number): Promise<void> {
     const active = this.#sessions.get(strategyId);
-    if (active) {
-      // Throws while an order is still being cancelled, keeping the strategy so it can be removed again.
-      await active.stop({cancelOpenOrders: true});
-      this.#sessions.delete(strategyId);
-      if (active.kind !== 'interval') {
-        await this.#forget(strategyId, active.accountId);
-      }
-      await this.#closeAccountIfIdle(active.accountId);
-      logger.info({strategyId}, 'Stopped strategy');
+    if (!active) {
+      await this.#clearInactive(strategyId);
+      return;
+    }
+    // Throws while an order is still being cancelled, keeping the strategy so it can be removed again.
+    await active.stop({cancelOpenOrders: true});
+    this.#sessions.delete(strategyId);
+    if (active.kind !== 'interval') {
+      await this.#forget(strategyId, active.accountId);
+    }
+    await this.#closeAccountIfIdle(active.accountId);
+    logger.info({strategyId}, 'Stopped strategy');
+  }
+
+  /**
+   * Takes the orders of a candle strategy that is not running off the book, e.g. one that failed to
+   * start, before it is removed: its journal still names them, and nothing else would cancel them.
+   */
+  async #clearInactive(strategyId: number): Promise<void> {
+    const row = Strategy.findByPk(strategyId);
+    const account = row ? Account.findByPk(row.accountId) : undefined;
+    if (!row || !account || isAccountStrategy(row.strategyName) || row.pair === '*') {
+      return;
+    }
+    try {
+      await this.#servicesFor(account).runtime.clear(String(strategyId), TradingPair.fromString(row.pair, ','));
+    } finally {
+      await this.#closeAccountIfIdle(account.id);
     }
   }
 
@@ -431,18 +455,25 @@ export class StrategyMonitor {
     logger.error({err: error, strategyId: row.id, strategyName: row.strategyName}, STRATEGY_ERROR_LOG_MESSAGE);
 
     const active = this.#sessions.get(row.id);
-    if (!active) {
+    if (!active || this.#failing.has(row.id)) {
       return;
     }
-    this.#sessions.delete(row.id);
+    this.#failing.add(row.id);
 
+    /*
+     * Kept until its orders are confirmed cancelled: an error heard in its own turn stops it after the
+     * turn, and a cancel that does not land leaves it to be removed again.
+     */
     try {
       await active.stop({cancelOpenOrders: true});
+      await this.#accounts.get(active.accountId)?.runtime.stopped(String(row.id));
+      this.#sessions.delete(row.id);
+      await this.#closeAccountIfIdle(active.accountId);
     } catch (stopError) {
       logger.error({err: stopError, strategyId: row.id}, 'Error stopping strategy after failure');
+    } finally {
+      this.#failing.delete(row.id);
     }
-
-    await this.#closeAccountIfIdle(active.accountId);
 
     try {
       await this.#sendErrorNotification(row, error);

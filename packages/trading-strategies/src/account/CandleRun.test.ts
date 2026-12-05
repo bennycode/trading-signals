@@ -692,6 +692,61 @@ describe('AccountRuntime on candles, when it stops', {concurrent: false}, () => 
     await vi.waitFor(() => expect(stopped).toEqual(['done']));
   });
 
+  it('cancels its orders when a stop asking for it comes while one that did not is under way', async () => {
+    const {broker, decided, minute, runtime} = createAccount();
+    const limit = {
+      advice: {amount: '1', amountIn: 'base', price: '90', side: OrderSide.BUY, type: OrderType.LIMIT},
+      slot: 'order',
+    } as const;
+    const stop = await runtime.addOnCandles(
+      strategy(decided, ({pair}) => [{orders: [limit], pair}]),
+      {id: 'candles', pair: aapl}
+    );
+    await minute(1, '100');
+
+    const keeping = stop({cancelOpenOrders: false});
+    const removing = stop({cancelOpenOrders: true});
+    await Promise.all([keeping, removing]);
+
+    expect(await broker.getOpenOrders(aapl), 'removed, so its limit is gone').toEqual([]);
+  });
+
+  it('does not start on a pair whose open orders cannot be read', async () => {
+    const {broker, decided, ledger, runtime} = createAccount();
+    vi.spyOn(broker, 'getOpenOrders').mockRejectedValue(new Error('down'));
+
+    await expect(
+      runtime.addOnCandles(
+        strategy(decided, () => []),
+        {id: 'candles', pair: aapl}
+      )
+    ).rejects.toThrow(/could not be read/);
+
+    expect(ledger.ownerOf(aapl), 'the pair is given back').toBeUndefined();
+  });
+
+  it('clears a strategy that is not running: its orders off the book, its pair free', async () => {
+    const {broker, ledger, router, runtime} = createAccount();
+    const limit = {amount: '1', amountIn: 'base', price: '90', side: OrderSide.BUY, type: OrderType.LIMIT} as const;
+    await router.route('gone', aapl, [{advice: limit, slot: 'order'}]);
+
+    await runtime.clear('gone', aapl);
+
+    expect(await broker.getOpenOrders(aapl)).toEqual([]);
+    expect(ledger.ownerOf(aapl)).toBeUndefined();
+  });
+
+  it('keeps a strategy that is not running while its orders are still being cancelled', async () => {
+    const {broker, ledger, router, runtime} = createAccount();
+    const limit = {amount: '1', amountIn: 'base', price: '90', side: OrderSide.BUY, type: OrderType.LIMIT} as const;
+    await router.route('gone', aapl, [{advice: limit, slot: 'order'}]);
+    vi.spyOn(broker, 'cancelOrderById').mockResolvedValueOnce(undefined);
+
+    await expect(runtime.clear('gone', aapl)).rejects.toThrow(/still being cancelled/);
+
+    expect(ledger.ownerOf(aapl), 'still its own, to be cleared again').toBe('gone');
+  });
+
   it('tells at once about a strategy that is not running', async () => {
     const {runtime} = createAccount();
 

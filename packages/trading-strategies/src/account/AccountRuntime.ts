@@ -210,6 +210,19 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
     await this.#turns.get(strategyId);
   }
 
+  /**
+   * Removes for good a candle strategy that is not running, e.g. one that failed to start: its orders
+   * on the pair come off the book first, since its journal still names them and nothing else would
+   * cancel them. Throws while any is still being cancelled, so it can be asked again.
+   */
+  async clear(strategyId: string, pair: TradingPair): Promise<void> {
+    const outcomes = await this.#router.route(strategyId, pair, [], {decidedOn: await this.#ledger.read()});
+    if (outcomes.some(result => result.status !== 'cancelled')) {
+      throw new Error(`Orders of strategy "${strategyId}" on ${pair.asString('/')} are still being cancelled.`);
+    }
+    await this.remove(strategyId);
+  }
+
   /** Forgets a strategy removed for good, after any decision of it still under way. */
   async remove(strategyId: string): Promise<void> {
     await this.settled(strategyId);

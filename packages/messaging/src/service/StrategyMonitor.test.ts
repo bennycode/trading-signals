@@ -424,6 +424,79 @@ describe('StrategyMonitor candle strategies', {concurrent: false}, () => {
     expect(stop, 'asked again').toHaveBeenCalledTimes(2);
   });
 
+  it('lets go of its account when the only strategy on it fails to start', async () => {
+    const {addOnCandles} = stubCandleRuns();
+    addOnCandles.mockRejectedValueOnce(new Error('no history'));
+    const close = vi.spyOn(AccountLedger.prototype, 'stop');
+    onTestFinished(() => close.mockRestore());
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+
+    await expect(monitor.subscribeToStrategy(createStrategyRow({id: 5}))).rejects.toThrow('no history');
+
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears a strategy that is not running before it is removed', async () => {
+    stubCandleRuns();
+    const clear = vi.spyOn(AccountRuntime.prototype, 'clear').mockResolvedValue(undefined);
+    onTestFinished(() => clear.mockRestore());
+    const close = vi.spyOn(AccountLedger.prototype, 'stop');
+    onTestFinished(() => close.mockRestore());
+    mockStrategyModel.findByPk.mockReturnValue(createStrategyRow({id: 5}));
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+
+    await monitor.unsubscribeFromStrategy(5);
+
+    expect(clear, 'its orders come off its pair').toHaveBeenCalledWith('5', expect.anything());
+    expect(close, 'and its account is let go again').toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a strategy that is not running while its orders are still being cancelled', async () => {
+    stubCandleRuns();
+    const clear = vi.spyOn(AccountRuntime.prototype, 'clear').mockRejectedValue(new Error('still being cancelled'));
+    onTestFinished(() => clear.mockRestore());
+    mockStrategyModel.findByPk.mockReturnValue(createStrategyRow({id: 5}));
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+
+    await expect(monitor.unsubscribeFromStrategy(5)).rejects.toThrow(/still being cancelled/);
+  });
+
+  it('leaves an account strategy that is not running alone when it is removed', async () => {
+    const clear = vi.spyOn(AccountRuntime.prototype, 'clear');
+    onTestFinished(() => clear.mockRestore());
+    mockStrategyModel.findByPk.mockReturnValue(
+      createStrategyRow({id: 9, pair: '*', strategyName: '@typedtrader/strategy-momentum-portfolio'})
+    );
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+
+    await monitor.unsubscribeFromStrategy(9);
+
+    expect(clear).not.toHaveBeenCalled();
+  });
+
+  it('keeps a strategy stopped on a refused order until its run has stopped for good', async () => {
+    const {runtimes, stop} = stubCandleRuns();
+    const stopped = Promise.withResolvers<void>();
+    const wait = vi.spyOn(AccountRuntime.prototype, 'stopped').mockReturnValue(stopped.promise);
+    onTestFinished(() => wait.mockRestore());
+    const dispatcher = new PlatformDispatcher(new Map());
+    vi.spyOn(dispatcher, 'sendToAccount').mockResolvedValue(true);
+    const monitor = new StrategyMonitor(dispatcher);
+    const row = createStrategyRow({id: 5});
+    mockStrategyModel.findByPk.mockReturnValue(row);
+    await monitor.subscribeToStrategy(row);
+    const [runtime] = runtimes;
+    expectDefined(runtime);
+
+    runtime.emit('refused', '5', new Error('not tradable'));
+    runtime.emit('refused', '5', new Error('not tradable again'));
+    await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+    await monitor.unsubscribeFromStrategy(5);
+
+    expect(stop, 'still there to be stopped again').toHaveBeenCalledTimes(2);
+    stopped.resolve();
+  });
+
   it('stops a candle strategy whose order was refused for good, keeping its row', async () => {
     const {runtimes, stop} = stubCandleRuns();
     const dispatcher = new PlatformDispatcher(new Map());
