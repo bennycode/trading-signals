@@ -7,7 +7,6 @@ import {
   createStrategy,
   isAccountStrategy,
   OrderRouter,
-  TradingSession,
 } from 'trading-strategies';
 import type {Strategy as TradingStrategy, TriggerContext} from 'trading-strategies';
 import {z} from 'zod';
@@ -21,8 +20,11 @@ import type {PlatformDispatcher} from './PlatformDispatcher.js';
 
 interface ActiveSession {
   accountId: number;
-  /** An account strategy runs on its account's runtime; a pair strategy on its own session. */
-  kind: 'account' | 'pair';
+  /**
+   * Account and candle strategies run on their account's runtime, so they share one reader and one
+   * writer of the broker; an interval strategy runs on its own clock.
+   */
+  kind: 'account' | 'candles' | 'interval';
   /** Writes the strategy's state and config to its row. */
   persist: () => void;
   strategyId: number;
@@ -30,7 +32,7 @@ interface ActiveSession {
   stop: (options: {cancelOpenOrders: boolean}) => Promise<void>;
 }
 
-/** Everything account strategies on one account share: one reader and one writer of the broker. */
+/** Everything the strategies on one account share: one reader and one writer of the broker. */
 interface AccountServices {
   ledger: AccountLedger;
   runtime: AccountRuntime;
@@ -50,8 +52,6 @@ export class StrategyMonitor {
   readonly #dispatcher: PlatformDispatcher;
   readonly #sessions: Map<number, ActiveSession> = new Map();
   readonly #accounts: Map<number, AccountServices> = new Map();
-  /** Pair strategies still starting, which already count as running on their account. */
-  readonly #starting: Map<number, Pick<ActiveSession, 'accountId' | 'kind' | 'strategyId'>> = new Map();
 
   constructor(dispatcher: PlatformDispatcher) {
     this.#dispatcher = dispatcher;
@@ -99,39 +99,18 @@ export class StrategyMonitor {
       return;
     }
 
-    const kind = isAccountStrategy(row.strategyName) ? 'account' : 'pair';
-    /*
-     * A pair strategy trades past the account's ledger and cancels every order on its pair when it
-     * stops, a floor an account strategy owns included. Until pair strategies route through the same
-     * ledger, the two kinds do not share an account.
-     */
-    const other = [...this.#sessions.values(), ...this.#starting.values()].find(
-      session => session.accountId === account.id && session.kind !== kind
-    );
-    if (other) {
-      throw new Error(
-        `Strategy "${other.strategyId}" on this account is a ${other.kind} strategy, and the two kinds cannot share an account yet.`
-      );
-    }
-
-    if (kind === 'account') {
+    if (isAccountStrategy(row.strategyName)) {
       this.#sessions.set(row.id, {
         ...this.#driveOnAccount(row, account),
         accountId: account.id,
-        kind,
+        kind: 'account',
         strategyId: row.id,
       });
       logger.info({strategyId: row.id, strategyName: row.strategyName, trigger: 'account'}, 'Started strategy');
       return;
     }
 
-    // Reserved before the first wait, so an account strategy starting meanwhile sees it.
-    this.#starting.set(row.id, {accountId: account.id, kind, strategyId: row.id});
-    try {
-      await this.#subscribePair(row, account);
-    } finally {
-      this.#starting.delete(row.id);
-    }
+    await this.#subscribePair(row, account);
   }
 
   async #subscribePair(row: StrategyAttributes, account: AccountAttributes): Promise<void> {
@@ -144,8 +123,6 @@ export class StrategyMonitor {
       const persisted = persistedStateSchema.parse(JSON.parse(row.state));
       strategy.restoreState(persisted);
     }
-
-    const exchange = getAccountBrokerClient(account);
 
     // Wire up auto-persistence via onSave (after restore, before start)
     let pendingSave = false;
@@ -163,8 +140,8 @@ export class StrategyMonitor {
     const trigger = strategy.trigger;
     const stop =
       trigger.kind === 'interval'
-        ? this.#driveOnInterval(row, account, strategy, exchange, trigger.intervalMs)
-        : await this.#driveOnCandles(row, strategy, exchange);
+        ? this.#driveOnInterval(row, account, strategy, trigger.intervalMs)
+        : await this.#driveOnCandles(row, account, strategy);
 
     /*
      * Auto-remove when the strategy signals it is terminally done (e.g. the kill-switch
@@ -176,6 +153,7 @@ export class StrategyMonitor {
         await stop({cancelOpenOrders: true});
         this.#sessions.delete(row.id);
         Strategy.destroy(row.id);
+        await this.#closeAccountIfIdle(account.id);
         await this.#sendFinishNotification(row);
       } catch (error) {
         logger.error({err: error, strategyId: row.id}, 'Error auto-removing finished strategy');
@@ -184,7 +162,7 @@ export class StrategyMonitor {
 
     this.#sessions.set(row.id, {
       accountId: account.id,
-      kind: 'pair',
+      kind: trigger.kind === 'interval' ? 'interval' : 'candles',
       persist: () => this.#persistStrategy(row.id, strategy),
       stop,
       strategyId: row.id,
@@ -230,7 +208,15 @@ export class StrategyMonitor {
     const broker = getAccountBrokerClient(account);
     const ledger = new AccountLedger({broker, store: new SqliteOwnershipStore(db, account.id)});
     const router = new OrderRouter({broker, journal: new SqliteOrderJournal(db, account.id), ledger});
-    const runtime = new AccountRuntime({ledger, market: broker, router});
+    const runtime = new AccountRuntime({candles: broker, ledger, market: broker, router});
+    runtime.on('fill', (strategyId, fill) => {
+      const row = Strategy.findByPk(Number(strategyId));
+      if (row) {
+        void this.#sendFillNotification(row, fill).catch((error: unknown) => {
+          logger.error({err: error, strategyId}, 'Error handling fill');
+        });
+      }
+    });
     // A failure is reported and the strategy keeps running: the next decision may well succeed.
     runtime.on('failure', (strategyId, error) => {
       logger.error({err: error, strategyId}, STRATEGY_ERROR_LOG_MESSAGE);
@@ -252,40 +238,22 @@ export class StrategyMonitor {
     await services?.ledger.stop();
   }
 
-  /** A strategy that trades one instrument, driven by that pair's candle stream. */
+  /**
+   * A strategy that trades one instrument, driven by that pair's candles on its account's runtime. Its
+   * pair is its own while it runs, so it never trades against another strategy on the account.
+   */
   async #driveOnCandles(
     row: StrategyAttributes,
-    strategy: TradingStrategy,
-    exchange: ReturnType<typeof getAccountBrokerClient>
+    account: AccountAttributes,
+    strategy: TradingStrategy
   ): Promise<ActiveSession['stop']> {
-    const session = new TradingSession({
-      broker: exchange,
-      pair: TradingPair.fromString(row.pair, ','),
-      strategy,
-    });
-
-    session.on('fill', async (fill: Fill) => {
-      try {
-        await this.#sendFillNotification(row, fill);
-      } catch (error) {
-        logger.error({err: error, strategyId: row.id}, 'Error handling fill');
-      }
-    });
-
-    session.on('message', async (text: string) => {
-      try {
-        await this.#sendStrategyMessage(row, text);
-      } catch (error) {
+    strategy.onMessage = text => {
+      void this.#sendStrategyMessage(row, text).catch((error: unknown) => {
         logger.error({err: error, strategyId: row.id}, 'Error handling strategy message');
-      }
-    });
-
-    session.on('error', (error: Error) => {
-      void this.#handleSessionError(row, error);
-    });
-
-    await session.start();
-    return options => session.stop(options);
+      });
+    };
+    const {runtime} = this.#servicesFor(account);
+    return runtime.addOnCandles(strategy, {id: String(row.id), pair: TradingPair.fromString(row.pair, ',')});
   }
 
   /**
@@ -300,10 +268,13 @@ export class StrategyMonitor {
     row: StrategyAttributes,
     account: AccountAttributes,
     strategy: TradingStrategy,
-    exchange: ReturnType<typeof getAccountBrokerClient>,
     intervalMs: number
   ): ActiveSession['stop'] {
-    const context: TriggerContext = {api: getAccountAlpacaAPI(account), broker: exchange, now: Date.now};
+    const context: TriggerContext = {
+      api: getAccountAlpacaAPI(account),
+      broker: getAccountBrokerClient(account),
+      now: Date.now,
+    };
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
 
@@ -354,16 +325,16 @@ export class StrategyMonitor {
         } catch (error) {
           logger.error({err: error, strategyId}, 'Failed to release the instruments of a removed strategy');
         }
-        await this.#closeAccountIfIdle(active.accountId);
       }
+      await this.#closeAccountIfIdle(active.accountId);
       logger.info({strategyId}, 'Stopped strategy');
     }
   }
 
-  /** Lets go of the account's broker once no account strategy runs on it any more. */
+  /** Lets go of the account's broker once no strategy runs on its runtime any more. */
   async #closeAccountIfIdle(accountId: number): Promise<void> {
     const inUse = [...this.#sessions.values()].some(
-      session => session.accountId === accountId && session.kind === 'account'
+      session => session.accountId === accountId && session.kind !== 'interval'
     );
     if (!inUse) {
       await this.#closeAccount(accountId);
@@ -392,7 +363,7 @@ export class StrategyMonitor {
       }
       this.#sessions.delete(row.id);
     }
-    // Account strategies share one connection to the broker, built from the old keys.
+    // The strategies on its runtime share one connection to the broker, built from the old keys.
     await this.#closeAccount(accountId);
     for (const row of rows) {
       try {

@@ -1,10 +1,13 @@
-import {describe, it, expect, vi, beforeEach} from 'vitest';
+import {describe, it, expect, vi, beforeEach, onTestFinished} from 'vitest';
 import {OrderSide} from '@typedtrader/exchange';
-import {OrderSizeBelowMinimumError} from 'trading-strategies';
+import {AccountLedger, AccountRuntime} from 'trading-strategies';
 import {logger} from '../logger.js';
-import type {getBrokerClient, TradingPair} from '@typedtrader/exchange';
+import type * as Exchange from '@typedtrader/exchange';
+import type {Fill, getBrokerClient, TradingPair} from '@typedtrader/exchange';
 import type {Mock} from 'vitest';
-import type {createStrategy, Strategy as TradingStrategy, StrategyTrigger, TradingSession} from 'trading-strategies';
+
+type ExchangeModule = typeof Exchange;
+import type {createStrategy, Strategy as TradingStrategy, StrategyTrigger} from 'trading-strategies';
 import type {MessagingPlatform} from '../platform/MessagingPlatform.js';
 import type {Account} from '../database/models/Account.js';
 import type {Strategy, StrategyAttributes} from '../database/models/Strategy.js';
@@ -21,7 +24,7 @@ type StrategyMock = {
   trigger: StrategyTrigger;
 };
 
-const {mockAccountModel, mockSession, mockStrategy, mockStrategyModel, TradingSessionMock} = vi.hoisted(() => {
+const {mockAccountModel, mockStrategy, mockStrategyModel} = vi.hoisted(() => {
   const strategy: StrategyMock = {
     config: {threshold: 10},
     onFinish: undefined,
@@ -32,14 +35,8 @@ const {mockAccountModel, mockSession, mockStrategy, mockStrategyModel, TradingSe
     state: {position: 'long'},
     trigger: {kind: 'candle'},
   };
-  const session = {
-    on: vi.fn<(event: string, listener: (error: Error) => void) => void>(),
-    start: vi.fn(),
-    stop: vi.fn(),
-  };
   return {
     mockAccountModel: {findByPk: vi.fn()},
-    mockSession: session,
     mockStrategy: strategy,
     mockStrategyModel: {
       destroy: vi.fn(),
@@ -49,14 +46,6 @@ const {mockAccountModel, mockSession, mockStrategy, mockStrategyModel, TradingSe
       updateConfig: vi.fn(),
       updateState: vi.fn(),
     },
-    /*
-     * Must stay a regular function: the code under test calls `new TradingSession(...)`,
-     * and arrow functions are not constructable.
-     */
-    // eslint-disable-next-line prefer-arrow-callback
-    TradingSessionMock: vi.fn(function () {
-      return session;
-    }),
   };
 });
 
@@ -74,7 +63,6 @@ vi.mock(import('trading-strategies'), async importActual => {
   return {
     ...actual,
     createStrategy: vi.fn(() => mockStrategy) as unknown as typeof createStrategy,
-    TradingSession: TradingSessionMock as unknown as typeof TradingSession,
   };
 });
 
@@ -105,6 +93,7 @@ vi.mock(import('../database/models/Strategy.js'), () => ({
 const {formatStrategyMessage, STRATEGY_ERROR_LOG_MESSAGE, StrategyMonitor} = await import('./StrategyMonitor.js');
 const {createStrategy: createStrategyMock} = await import('trading-strategies');
 const {PlatformDispatcher} = await import('./PlatformDispatcher.js');
+const {TradingPair: RealTradingPair} = await vi.importActual<ExchangeModule>('@typedtrader/exchange');
 
 /** Wraps `toBeDefined` in an assertion function so the check also narrows the type. */
 function expectDefined<T>(value: T): asserts value is Exclude<T, undefined> {
@@ -120,6 +109,21 @@ function createMockPlatform(): MessagingPlatform {
     start: vi.fn(),
     stop: vi.fn(),
   };
+}
+
+/** Runs candle strategies nowhere, keeping the runtime that was asked so a test can make it report. */
+function stubCandleRuns() {
+  const stop = vi.fn<(options?: {cancelOpenOrders: boolean}) => Promise<void>>().mockResolvedValue(undefined);
+  const runtimes: AccountRuntime[] = [];
+  const addOnCandles = vi.spyOn(AccountRuntime.prototype, 'addOnCandles').mockImplementation(async function (
+    this: AccountRuntime
+  ) {
+    runtimes.push(this);
+    return stop;
+  });
+  // This package's tests do not restore spies on their own.
+  onTestFinished(() => addOnCandles.mockRestore());
+  return {addOnCandles, runtimes, stop};
 }
 
 function createStrategyRow(overrides: Partial<StrategyAttributes> = {}): StrategyAttributes {
@@ -170,7 +174,7 @@ describe('StrategyMonitor platform routing', () => {
   });
 });
 
-describe('StrategyMonitor.restartForAccount', () => {
+describe('StrategyMonitor.restartForAccount', {concurrent: false}, () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockStrategy.state = {position: 'long'};
@@ -180,16 +184,18 @@ describe('StrategyMonitor.restartForAccount', () => {
       apiKey: 'key',
       apiSecret: 'secret',
       exchange: 'alpaca',
+      id: 7,
       isPaper: true,
       userId: 'telegram:42',
     });
   });
 
   it('persists state, stops without cancelling orders, and re-subscribes an active session', async () => {
+    const {addOnCandles, stop} = stubCandleRuns();
     const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
     const row = createStrategyRow();
     await monitor.subscribeToStrategy(row);
-    expect(TradingSessionMock).toHaveBeenCalledTimes(1);
+    expect(addOnCandles).toHaveBeenCalledTimes(1);
 
     const freshRow = createStrategyRow({state: '{"position":"short"}'});
     mockStrategyModel.findByAccountIds.mockReturnValue([row]);
@@ -198,25 +204,26 @@ describe('StrategyMonitor.restartForAccount', () => {
     await monitor.restartForAccount(7);
 
     expect(mockStrategyModel.updateState).toHaveBeenCalledWith(1, JSON.stringify({position: 'long'}));
-    expect(mockSession.stop).toHaveBeenCalledWith({cancelOpenOrders: false});
+    expect(stop).toHaveBeenCalledWith({cancelOpenOrders: false});
     expect(mockStrategyModel.findByPk).toHaveBeenCalledWith(1);
-    // Re-subscribe builds a second TradingSession from the freshly loaded row.
-    expect(TradingSessionMock).toHaveBeenCalledTimes(2);
+    expect(addOnCandles, 'started again from the freshly loaded row').toHaveBeenCalledTimes(2);
+    await monitor.stop();
   });
 
   it('skips rows that have no active session', async () => {
+    const {stop} = stubCandleRuns();
     const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
     mockStrategyModel.findByAccountIds.mockReturnValue([createStrategyRow({id: 99})]);
 
     await monitor.restartForAccount(7);
 
-    expect(mockSession.stop).not.toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
     expect(mockStrategyModel.findByPk).not.toHaveBeenCalled();
     expect(mockStrategyModel.updateState).not.toHaveBeenCalled();
   });
 });
 
-describe('StrategyMonitor session error handling', () => {
+describe('StrategyMonitor candle strategies', {concurrent: false}, () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockStrategy.trigger = {kind: 'candle'};
@@ -224,59 +231,105 @@ describe('StrategyMonitor session error handling', () => {
       apiKey: 'key',
       apiSecret: 'secret',
       exchange: 'alpaca',
+      id: 7,
       isPaper: true,
       userId: 'telegram:42',
     });
   });
 
-  function getSessionErrorHandler(): (error: Error) => void {
-    const call = mockSession.on.mock.calls.find(args => args[0] === 'error');
-    expectDefined(call);
-    return call[1];
-  }
+  it('runs on its account runtime under its row id, on its pair', async () => {
+    const {addOnCandles} = stubCandleRuns();
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
 
-  it('stops the strategy, cancels open orders, and alerts the user', async () => {
-    const dispatcher = new PlatformDispatcher(new Map());
-    const sendToAccount = vi.spyOn(dispatcher, 'sendToAccount').mockResolvedValue(true);
-    const monitor = new StrategyMonitor(dispatcher);
-    await monitor.subscribeToStrategy(createStrategyRow());
+    await monitor.subscribeToStrategy(createStrategyRow({id: 5}));
 
-    const error = new OrderSizeBelowMinimumError({
-      amountIn: 'base',
-      minimumSize: '0.000000001',
-      side: OrderSide.SELL,
-      size: '0',
-    });
-    getSessionErrorHandler()(error);
-
-    await vi.waitFor(() => expect(sendToAccount).toHaveBeenCalledTimes(1));
-    expect(mockSession.stop).toHaveBeenCalledWith({cancelOpenOrders: true});
-    expect(
-      mockStrategyModel.destroy,
-      'The persisted row is kept so the user can fix the cause and restart'
-    ).not.toHaveBeenCalled();
-    expect(
-      logger.error,
-      'The user is alerted on their account, and the typed error is forwarded intact'
-    ).toHaveBeenCalledWith(expect.objectContaining({err: error}), STRATEGY_ERROR_LOG_MESSAGE);
+    expect(addOnCandles).toHaveBeenCalledWith(mockStrategy, expect.objectContaining({id: '5'}));
+    await monitor.stop();
   });
 
-  it('tears the session down only once when the error repeats', async () => {
+  it('gives the runtime its broker as the source of candles', async () => {
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+
+    const outcome = await monitor.subscribeToStrategy(createStrategyRow({id: 5})).catch((error: unknown) => error);
+
+    expect(String(outcome), 'whatever the stand-in broker cannot do, candles are not what is missing').not.toMatch(
+      /no candle source/
+    );
+    await monitor.stop();
+  });
+
+  it('relays what the strategy says to the user', async () => {
+    stubCandleRuns();
     const dispatcher = new PlatformDispatcher(new Map());
     const sendToAccount = vi.spyOn(dispatcher, 'sendToAccount').mockResolvedValue(true);
     const monitor = new StrategyMonitor(dispatcher);
-    await monitor.subscribeToStrategy(createStrategyRow());
+    await monitor.subscribeToStrategy(createStrategyRow({id: 5}));
 
-    const onError = getSessionErrorHandler();
-    onError(new Error('boom'));
-    onError(new Error('boom again'));
+    mockStrategy.onMessage?.('buying');
 
-    await vi.waitFor(() => expect(sendToAccount).toHaveBeenCalledTimes(1));
-    expect(mockSession.stop).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(sendToAccount).toHaveBeenCalledWith(7, expect.stringContaining('buying')));
+    await monitor.stop();
+  });
+
+  it('lets go of its account once the last strategy on the runtime is removed', async () => {
+    stubCandleRuns();
+    const close = vi.spyOn(AccountLedger.prototype, 'stop');
+    onTestFinished(() => close.mockRestore());
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+    await monitor.subscribeToStrategy(createStrategyRow({id: 5}));
+    mockStrategy.trigger = {intervalMs: 60_000, kind: 'interval'};
+    await monitor.subscribeToStrategy(createStrategyRow({id: 6}));
+
+    await monitor.unsubscribeFromStrategy(5);
+
+    expect(close, 'an interval strategy does not run on the runtime, so it keeps nothing open').toHaveBeenCalledTimes(
+      1
+    );
+    await monitor.stop();
+  });
+
+  it('tells the user about a fill of its order', async () => {
+    const {runtimes} = stubCandleRuns();
+    const dispatcher = new PlatformDispatcher(new Map());
+    const sendToAccount = vi.spyOn(dispatcher, 'sendToAccount').mockResolvedValue(true);
+    const monitor = new StrategyMonitor(dispatcher);
+    const row = createStrategyRow({id: 5});
+    mockStrategyModel.findByPk.mockReturnValue(row);
+    await monitor.subscribeToStrategy(row);
+    const [runtime] = runtimes;
+    expectDefined(runtime);
+
+    const fill: Fill = {
+      created_at: '2026-12-04T15:00:00.000Z',
+      fee: '0',
+      feeAsset: 'USD',
+      order_id: 'order-1',
+      pair: new RealTradingPair('BTC', 'USD'),
+      price: '100',
+      side: OrderSide.BUY,
+      size: '1',
+    };
+    runtime.emit('fill', '5', fill);
+
+    await vi.waitFor(() => expect(sendToAccount).toHaveBeenCalledWith(7, expect.stringContaining('Order Filled!')));
+    await monitor.stop();
+  });
+
+  it('forgets the strategy and lets go of its account once the strategy says it is done', async () => {
+    const {stop} = stubCandleRuns();
+    const dispatcher = new PlatformDispatcher(new Map());
+    vi.spyOn(dispatcher, 'sendToAccount').mockResolvedValue(true);
+    const monitor = new StrategyMonitor(dispatcher);
+    await monitor.subscribeToStrategy(createStrategyRow({id: 5}));
+
+    await mockStrategy.onFinish?.();
+
+    expect(stop, 'its orders are taken off the book').toHaveBeenCalledWith({cancelOpenOrders: true});
+    expect(mockStrategyModel.destroy).toHaveBeenCalledWith(5);
   });
 });
 
-describe('StrategyMonitor interval-driven strategies', () => {
+describe('StrategyMonitor interval-driven strategies', {concurrent: false}, () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockStrategy.trigger = {intervalMs: 60_000, kind: 'interval'};
@@ -290,14 +343,15 @@ describe('StrategyMonitor interval-driven strategies', () => {
   });
 
   it('runs the strategy on a clock instead of subscribing to a pair', async () => {
+    const {addOnCandles} = stubCandleRuns();
     const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
 
     await monitor.subscribeToStrategy(createStrategyRow({strategyName: '@typedtrader/strategy-interval-test'}));
 
     await vi.waitFor(() => expect(mockStrategy.onTrigger).toHaveBeenCalledTimes(1));
     expect(
-      TradingSessionMock,
-      'a portfolio strategy has no pair, so no candle session should be opened for it'
+      addOnCandles,
+      'a portfolio strategy has no pair, so no candle run should be started for it'
     ).not.toHaveBeenCalled();
     const context = mockStrategy.onTrigger.mock.calls[0]?.[0];
     expectDefined(context);
@@ -345,7 +399,7 @@ describe('StrategyMonitor interval-driven strategies', () => {
   });
 });
 
-describe('StrategyMonitor account strategies', () => {
+describe('StrategyMonitor account strategies', {concurrent: false}, () => {
   it('runs a strategy that trades many instruments on its account, not as a pair strategy', async () => {
     mockAccountModel.findByPk.mockReturnValue({
       apiKey: 'key',
@@ -373,7 +427,8 @@ describe('StrategyMonitor account strategies', () => {
     await monitor.stop();
   });
 
-  it('does not let a pair strategy and an account strategy share an account', async () => {
+  it('runs a pair strategy and an account strategy on the same account, through one runtime', async () => {
+    const {runtimes} = stubCandleRuns();
     mockAccountModel.findByPk.mockReturnValue({
       apiKey: 'key',
       apiSecret: 'secret',
@@ -382,15 +437,22 @@ describe('StrategyMonitor account strategies', () => {
       isPaper: true,
       userId: 'telegram:42',
     });
+    mockStrategy.trigger = {kind: 'candle'};
     const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
     await monitor.subscribeToStrategy(createStrategyRow({id: 200}));
+    const add = vi.spyOn(AccountRuntime.prototype, 'add');
+    onTestFinished(() => add.mockRestore());
 
-    await expect(
-      monitor.subscribeToStrategy(
-        createStrategyRow({config: '{}', id: 201, pair: '*', strategyName: '@typedtrader/strategy-momentum-portfolio'})
-      ),
-      'a pair strategy would cancel the portfolio floor on its pair when it stops'
-    ).rejects.toThrow(/cannot share an account/);
+    await monitor.subscribeToStrategy(
+      createStrategyRow({config: '{}', id: 201, pair: '*', strategyName: '@typedtrader/strategy-momentum-portfolio'})
+    );
+
+    expect(add.mock.contexts, 'the portfolio joins the runtime the pair strategy runs on').toEqual(runtimes);
+
+    const close = vi.spyOn(AccountLedger.prototype, 'stop');
+    onTestFinished(() => close.mockRestore());
+    await monitor.unsubscribeFromStrategy(201);
+    expect(close, 'the pair strategy still runs on the account').not.toHaveBeenCalled();
     await monitor.stop();
   });
 });
