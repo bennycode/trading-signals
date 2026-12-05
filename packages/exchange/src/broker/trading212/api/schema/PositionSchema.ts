@@ -15,3 +15,13 @@ export const PositionSchema = z.looseObject({
 });
 
 export type Position = z.infer<typeof PositionSchema>;
+
+/** A position from `/equity/positions`, which values it in the account currency too. */
+export const EquityPositionSchema = z.looseObject({
+  currentPrice: z.number(),
+  instrument: z.looseObject({currency: z.string(), ticker: z.string()}),
+  quantity: z.number(),
+  walletImpact: z.looseObject({currency: z.string(), currentValue: z.number()}),
+});
+
+export type EquityPosition = z.infer<typeof EquityPositionSchema>;

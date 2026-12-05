@@ -9,6 +9,7 @@ import {
   type Balance,
   type Candle,
   type CandleImportRequest,
+  type ExchangeAvailableBalance,
   type FeeRate,
   type Fill,
   type LimitOrderOptions,
@@ -52,6 +53,18 @@ export class Trading212Broker extends Broker implements CandleFeed {
    *
    * @see https://helpcentre.trading212.com/hc/en-us/articles/360008842317
    */
+  /** How many pages of order history are searched for a fill that tells an exchange rate. */
+  static readonly FX_HISTORY_PAGES = 5;
+
+  /** How long an exchange rate is reused, since the endpoints it comes from allow few requests. */
+  static readonly FX_RATE_TTL_MS = 60_000;
+
+  /** How long a balance read waits for an exchange rate before it reports no cash to buy with. */
+  static readonly FX_RATE_WAIT_MS = 10_000;
+
+  /** How old a fill may be for its exchange rate to still count as today's. */
+  static readonly FX_FILL_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
+
   static readonly CURRENCY_CONVERSION_FEE_RATE = new Big(0.0015);
 
   /**
@@ -65,6 +78,8 @@ export class Trading212Broker extends Broker implements CandleFeed {
   readonly #orderWatchers = new Map<string, NodeJS.Timeout>();
   readonly #orderStoppers = new Map<string, () => void>();
   readonly #marketData: MarketDataSource;
+  /** Exchange rates by currency: shared while being looked up, then kept for a minute. */
+  readonly #rates = new Map<string, {at?: number; rate: Promise<Big>}>();
   readonly #candleListenerByTopic = new Map<string, (candle: unknown) => void>();
 
   constructor(options: {
@@ -276,6 +291,11 @@ export class Trading212Broker extends Broker implements CandleFeed {
    * (e.g. "AAPL_US_EQ"); account cash uses the account's `currencyCode` (e.g. "EUR").
    */
   async listBalances(): Promise<Balance[]> {
+    const {balances} = await this.#readBalances();
+    return balances;
+  }
+
+  async #readBalances(): Promise<{balances: Balance[]; currency: string}> {
     const [positions, cash, accountInfo] = await Promise.all([
       this.#api.getPositions(),
       this.#api.getAccountCash(),
@@ -291,7 +311,92 @@ export class Trading212Broker extends Broker implements CandleFeed {
       position: OrderPosition.LONG,
     });
 
-    return balances;
+    return {balances, currency: accountInfo.currencyCode};
+  }
+
+  /**
+   * The cash spendable on the pair, in the pair's currency. A EUR account buys a USD share by
+   * converting its EUR when the order fills, so its EUR cash counts, at today's rate and less the
+   * conversion fee, as the dollars it can spend.
+   */
+  override async getAvailableBalances(pair: TradingPair): Promise<ExchangeAvailableBalance> {
+    const {balances, currency} = await this.#readBalances();
+    const base = new Big(balances.find(balance => balance.currency === pair.base)?.available ?? 0);
+    const cash = new Big(balances.find(balance => balance.currency === currency)?.available ?? 0);
+    if (pair.counter === currency) {
+      return {base, counter: cash};
+    }
+    if (cash.eq(0)) {
+      return {base, counter: cash};
+    }
+    // A rate that is missing or slow leaves buys without cash, never sells without their shares.
+    const rate = await this.#rate(pair.counter, currency).catch((error: unknown) => {
+      console.warn(error instanceof Error ? error.message : error);
+      return new Big(0);
+    });
+    return {base, counter: cash.times(rate).div(Trading212Broker.CURRENCY_CONVERSION_FEE_RATE.plus(1))};
+  }
+
+  /**
+   * The rate into the currency, shared while it is looked up and then kept for a minute, found or not:
+   * a lookup that finds nothing reads several pages of history, whose quota the fill watcher needs.
+   */
+  #rate(currency: string, accountCurrency: string): Promise<Big> {
+    const known = this.#rates.get(currency);
+    if (known && (known.at === undefined || Date.now() - known.at < Trading212Broker.FX_RATE_TTL_MS)) {
+      return known.rate;
+    }
+    let timer: NodeJS.Timeout | undefined;
+    const slow = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`Trading212 took too long to tell the rate into ${currency}.`)),
+        Trading212Broker.FX_RATE_WAIT_MS
+      );
+    });
+    const entry: {at?: number; rate: Promise<Big>} = {
+      rate: Promise.race([this.#rateTo(currency, accountCurrency), slow]).finally(() => clearTimeout(timer)),
+    };
+    this.#rates.set(currency, entry);
+    const settled = () => {
+      entry.at = Date.now();
+    };
+    entry.rate.then(settled, settled);
+    return entry.rate;
+  }
+
+  /**
+   * How much of the currency one unit of the account currency buys. The API has no rate endpoint:
+   * a position held in the currency gives today's rate by its value in both, and without one the
+   * latest fill in the currency gives the rate it settled at.
+   */
+  async #rateTo(currency: string, accountCurrency: string): Promise<Big> {
+    const positions = await this.#api.getEquityPositions();
+    const held = positions.find(
+      position => position.instrument.currency === currency && position.walletImpact.currentValue > 0
+    );
+    if (held) {
+      return new Big(held.quantity).times(held.currentPrice).div(held.walletImpact.currentValue);
+    }
+    let nextPath: string | undefined;
+    // ponytail: a few pages of history at most, since the endpoint allows 20 requests a minute.
+    for (let page = 0; page < Trading212Broker.FX_HISTORY_PAGES; page++) {
+      const {items, nextPagePath} = await this.#api.getHistoryOrdersPage({nextPath});
+      for (const {fill, order} of items) {
+        const recent = Date.now() - new Date(fill?.filledAt ?? 0).getTime() < Trading212Broker.FX_FILL_MAX_AGE_MS;
+        const rate =
+          order?.instrument?.currency === currency && recent
+            ? Trading212BrokerMapper.toFxRate(fill, accountCurrency)
+            : undefined;
+        if (rate) {
+          return rate;
+        }
+      }
+      if (!nextPagePath) {
+        break;
+      }
+      nextPath = nextPagePath;
+    }
+    throw new Error(`Trading212 gives no rate to convert the account's cash into ${currency}.`);
   }
 
   async getOpenOrders(pair: TradingPair): Promise<PendingOrder[]> {

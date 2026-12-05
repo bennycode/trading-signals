@@ -214,6 +214,22 @@ export class Trading212BrokerMapper {
     };
   }
 
+  /**
+   * How much of the instrument's currency one unit of the account currency bought on the fill. Its
+   * `fxRate` is quoted either way round: live EUR fills give USD per EUR, while Trading212's own
+   * example gives GBP per USD. The fill's value in both currencies tells which.
+   */
+  static toFxRate(fill: HistoryOrder['fill'], accountCurrency: string): Big | undefined {
+    const wallet = fill?.walletImpact;
+    if (!fill?.price || !fill.quantity || !wallet?.fxRate || !wallet.netValue || wallet.currency !== accountCurrency) {
+      return undefined;
+    }
+    const implied = new Big(fill.price).times(fill.quantity).abs().div(wallet.netValue).abs();
+    const rate = new Big(wallet.fxRate);
+    const inverse = new Big(1).div(rate);
+    return implied.minus(rate).abs().lte(implied.minus(inverse).abs()) ? rate : inverse;
+  }
+
   static toBalance(position: Position): Balance {
     return {
       available: new Big(position.quantity).abs().toFixed(),
