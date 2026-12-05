@@ -290,6 +290,18 @@ describe('Trading212Broker', {concurrent: false}, () => {
   describe('getAvailableBalances', () => {
     const msft = new TradingPair('MSFT_US_EQ', 'USD');
     const sap = new TradingPair('SAPd_EQ', 'EUR');
+    const msftHeld = {
+      averagePrice: 100,
+      currentPrice: 100,
+      fxPpl: null,
+      initialFillDate: '2026-01-01T00:00:00Z',
+      maxBuy: null,
+      maxSell: null,
+      pieQuantity: 0,
+      ppl: 0,
+      quantity: 3,
+      ticker: 'MSFT_US_EQ',
+    };
     const nvidia = {
       currentPrice: 200,
       instrument: {currency: 'USD', ticker: 'NVDA_US_EQ'},
@@ -319,20 +331,7 @@ describe('Trading212Broker', {concurrent: false}, () => {
       };
       const soldOut = {...nvidia, quantity: 0, walletImpact: {currency: 'EUR', currentValue: 0}};
       mockMethods.getEquityPositions.mockResolvedValue([sapHeld, soldOut, nvidia]);
-      mockMethods.getPositions.mockResolvedValue([
-        {
-          averagePrice: 100,
-          currentPrice: 100,
-          fxPpl: null,
-          initialFillDate: '2026-01-01T00:00:00Z',
-          maxBuy: null,
-          maxSell: null,
-          pieQuantity: 0,
-          ppl: 0,
-          quantity: 3,
-          ticker: 'MSFT_US_EQ',
-        },
-      ]);
+      mockMethods.getPositions.mockResolvedValue([msftHeld]);
 
       const {base, counter} = await broker.getAvailableBalances(msft);
 
@@ -383,11 +382,46 @@ describe('Trading212Broker', {concurrent: false}, () => {
       expect(mockMethods.getHistoryOrdersPage).toHaveBeenLastCalledWith({nextPath: '/page2'});
     });
 
-    it('throws when nothing tells the rate', async () => {
+    it('reports no dollars but still the shares when nothing tells the rate, so a sell is never held up', async () => {
       mockMethods.getEquityPositions.mockResolvedValue([]);
       mockMethods.getHistoryOrdersPage.mockResolvedValue({items: [], nextPagePath: null});
+      mockMethods.getPositions.mockResolvedValue([{...msftHeld, quantity: 2}]);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-      await expect(broker.getAvailableBalances(msft)).rejects.toThrow(/no rate to convert/);
+      const {base, counter} = await broker.getAvailableBalances(msft);
+
+      expect([base.toFixed(), counter.toFixed()]).toEqual(['2', '0']);
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/no rate to convert/));
+
+      mockMethods.getEquityPositions.mockResolvedValue([nvidia]);
+      const next = await broker.getAvailableBalances(msft);
+      expect(next.counter.gt(0), 'a failed lookup is asked again, not kept for a minute').toBe(true);
+    });
+
+    it('asks for the rate once for reads at the same time', async () => {
+      mockMethods.getEquityPositions.mockResolvedValue([nvidia]);
+
+      await Promise.all([broker.getAvailableBalances(msft), broker.getAvailableBalances(msft)]);
+      await broker.getAvailableBalances(msft);
+
+      expect(mockMethods.getEquityPositions).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks for no rate when there is no cash to convert', async () => {
+      mockMethods.getAccountCash.mockResolvedValue({
+        blocked: 0,
+        free: 0,
+        invested: 0,
+        pieCash: 0,
+        ppl: 0,
+        result: 0,
+        total: 0,
+      });
+
+      const {counter} = await broker.getAvailableBalances(msft);
+
+      expect(counter.toFixed()).toBe('0');
+      expect(mockMethods.getEquityPositions).not.toHaveBeenCalled();
     });
 
     it('takes EUR cash as it is for a EUR instrument, without asking for a rate', async () => {

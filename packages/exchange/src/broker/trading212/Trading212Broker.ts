@@ -56,6 +56,9 @@ export class Trading212Broker extends Broker implements CandleFeed {
   /** How many pages of order history are searched for a fill that tells an exchange rate. */
   static readonly FX_HISTORY_PAGES = 5;
 
+  /** How long an exchange rate is reused, since the endpoints it comes from allow few requests. */
+  static readonly FX_RATE_TTL_MS = 60_000;
+
   static readonly CURRENCY_CONVERSION_FEE_RATE = new Big(0.0015);
 
   /**
@@ -69,6 +72,8 @@ export class Trading212Broker extends Broker implements CandleFeed {
   readonly #orderWatchers = new Map<string, NodeJS.Timeout>();
   readonly #orderStoppers = new Map<string, () => void>();
   readonly #marketData: MarketDataSource;
+  /** Exchange rates by currency, shared by reads at the same time and kept for a minute. */
+  readonly #rates = new Map<string, {at: number; rate: Promise<Big>}>();
   readonly #candleListenerByTopic = new Map<string, (candle: unknown) => void>();
 
   constructor(options: {
@@ -315,8 +320,27 @@ export class Trading212Broker extends Broker implements CandleFeed {
     if (pair.counter === currency) {
       return {base, counter: cash};
     }
-    const rate = await this.#rateTo(pair.counter, currency);
+    if (cash.eq(0)) {
+      return {base, counter: cash};
+    }
+    // A missing rate leaves buys without cash, never sells without shares.
+    const rate = await this.#rate(pair.counter, currency).catch((error: unknown) => {
+      console.warn(error instanceof Error ? error.message : error);
+      return new Big(0);
+    });
     return {base, counter: cash.times(rate).div(Trading212Broker.CURRENCY_CONVERSION_FEE_RATE.plus(1))};
+  }
+
+  #rate(currency: string, accountCurrency: string): Promise<Big> {
+    const now = Date.now();
+    const known = this.#rates.get(currency);
+    if (known && now - known.at < Trading212Broker.FX_RATE_TTL_MS) {
+      return known.rate;
+    }
+    const rate = this.#rateTo(currency, accountCurrency);
+    this.#rates.set(currency, {at: now, rate});
+    rate.catch(() => this.#rates.delete(currency));
+    return rate;
   }
 
   /**
