@@ -205,4 +205,38 @@ describe('AtrTrail', () => {
   it('refuses a symbol named twice, which would name its instrument twice in one decision', () => {
     expect(() => new AtrTrail({config: {symbols: ['AAA', 'AAA']}, id: 'trail'})).toThrow(/once/);
   });
+
+  it('keeps a stop raised just before a restart, though its trigger was never saved', async () => {
+    const {market, runtime, stopOf} = createAccount();
+    const [today] = days(Array.from({length: 31}, () => 100)).slice(-1);
+    const minute = (price: string) => (today ? [{...today, close: price, high: price, sizeInMillis: 60_000}] : []);
+    market.minutes = minute('110');
+    await runtime.decideOnce(new AtrTrail({config: {symbols: ['AAA']}, id: 'trail'}));
+    const raised = await stopOf();
+
+    market.minutes = minute('106');
+    const restarted = await runtime.decideOnce(new AtrTrail({config: {symbols: ['AAA']}, id: 'trail'}));
+
+    expect(raised && 'stopPrice' in raised ? raised.stopPrice : undefined).toBe('104');
+    expect(
+      restarted[0]?.outcomes.map(outcome => outcome.status),
+      'not lowered to 106 less 3 x ATR 2'
+    ).toEqual(['kept']);
+  });
+
+  it('claims nothing more once stopped while it was taking its instruments', async () => {
+    const {broker, ledger, runtime, trail} = createAccount('10', ['BBB', 'AAA']);
+    const read = broker.getOpenOrders.bind(broker);
+    let stop = () => {};
+    const reads = vi.spyOn(broker, 'getOpenOrders').mockImplementation(async pair => {
+      stop();
+      return read(pair);
+    });
+
+    stop = runtime.add(trail);
+    await vi.waitFor(() => expect(reads).toHaveBeenCalled());
+    await runtime.settled('trail');
+
+    expect(ledger.ownerOf(AAA)).toBeUndefined();
+  });
 });

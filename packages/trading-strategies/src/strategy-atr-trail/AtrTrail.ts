@@ -12,6 +12,8 @@ import {atrTrailStop} from '../util/trailStop.js';
 const ONE_DAY_IN_MS = 86_400_000;
 const ONE_MINUTE_IN_MS = 60_000;
 const ONE_HOUR_IN_MS = 3_600_000;
+/** Node.js runs a longer timer at once, so a longer interval would ask without pause. */
+const MAX_TIMER_MS = 2_147_483_647;
 const TRUE_RANGE_PERIOD = 14;
 /** Enough daily bars for Wilder's smoothing to settle rather than the bare minimum to produce a number. */
 const WARM_UP_BARS = 60;
@@ -23,7 +25,7 @@ export const AtrTrailSchema = z
     /** Average ranges between the latest daily high and the stop. */
     atrMultiple: z.number().positive().default(DEFAULT_ATR_TRAIL_MULTIPLE),
     /** How often the stops are brought up. Each look banks the high of the day it runs on. */
-    everyMs: z.number().int().positive().default(ONE_HOUR_IN_MS),
+    everyMs: z.number().int().positive().max(MAX_TIMER_MS).default(ONE_HOUR_IN_MS),
     /** The US-listed holdings to guard. */
     symbols: z
       .array(z.string().min(1))
@@ -109,7 +111,10 @@ export class AtrTrail implements AccountStrategy {
         this.onMessage?.(`${symbol}: no price or average range yet, so its stop stays where it is.`);
         return [];
       }
-      const previous = stops[symbol] === undefined ? undefined : new Big(stops[symbol]);
+      // The stop resting now counts too: one raised just before a restart may not have been saved.
+      const previous = [stops[symbol], restingStop(context.snapshot, pair)]
+        .flatMap(price => (price === undefined ? [] : [new Big(price)]))
+        .reduce<Big | undefined>((highest, price) => (highest?.gte(price) ? highest : price), undefined);
       const raised = previous?.gte(trailed) ? previous : trailed;
       // A trigger at or above the market fires the moment it rests, selling what the stop exists to keep.
       const stop = [raised, previous].find(candidate => candidate?.lt(price));
@@ -164,6 +169,12 @@ function busy(snapshot: AccountSnapshot, pair: TradingPair): boolean {
   const instrument = pair.asString('/');
   const open = snapshot.openOrders.get(instrument) ?? [];
   return snapshot.unread.has(instrument) || open.length > 1 || open.some(order => order.type !== OrderType.STOP);
+}
+
+/** The trigger of the one stop {@link busy} lets rest on an instrument. */
+function restingStop(snapshot: AccountSnapshot, pair: TradingPair): string | undefined {
+  const [order] = snapshot.openOrders.get(pair.asString('/')) ?? [];
+  return order && 'stopPrice' in order ? order.stopPrice : undefined;
 }
 
 function heldOf(snapshot: AccountSnapshot, pair: TradingPair): Big {

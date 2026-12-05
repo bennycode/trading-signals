@@ -299,6 +299,9 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
     try {
       await this.#ledger.start();
       for (const pair of strategy.takes ?? []) {
+        if (stopped()) {
+          return [];
+        }
         // One instrument that cannot be read keeps only itself from being taken, not the decision.
         await this.#take(strategy.id, pair).catch(error => this.#fail(strategy.id, error));
       }
