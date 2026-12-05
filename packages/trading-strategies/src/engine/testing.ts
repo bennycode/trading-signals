@@ -31,9 +31,11 @@ export const flatWithCash: Balances = {baseBalance: '0', counterBalance: '50000'
 
 /**
  * How long a test gets when it replays {@link loadCandles}. Ten thousand candles through two
- * strategies is slower than Vitest allows by default, and slower again under coverage.
+ * strategies is slower than Vitest allows by default, and slower again under coverage: the live
+ * replay reads the account and routes through the ledger on every candle, about ten times slower on
+ * a CI runner with coverage than on a laptop.
  */
-export const WEEK_LONG_TIMEOUT = 30_000;
+export const WEEK_LONG_TIMEOUT = 90_000;
 
 /** A week of real one-minute candles, for comparing a ported strategy against the class it replaces. */
 export function loadCandles(): Candle[] {
