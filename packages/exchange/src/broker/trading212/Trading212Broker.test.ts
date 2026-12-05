@@ -80,6 +80,7 @@ describe('Trading212Broker', {concurrent: false}, () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    Trading212Broker.forgetInstruments();
     mockMethods.getInstruments.mockResolvedValue(LISTINGS);
     broker = new Trading212Broker({
       apiKey: 'test',
@@ -112,6 +113,42 @@ describe('Trading212Broker', {concurrent: false}, () => {
         'a US listing by the symbol it trades under today, a London one by its ticker, since RR in New York is another company'
       ).toEqual(['META/USD', 'RRl_EQ/GBX']);
       expect(bySymbol.get('FB_US_EQ/USD'), 'the caller looks the result up by its own pair').toBe(candles);
+    });
+  });
+
+  describe('instrument list', () => {
+    it('is fetched once for every broker of an environment, and again once it is old', async () => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const other = new Trading212Broker({
+        apiKey: 'other',
+        apiSecret: 'other',
+        marketData: new MarketDataSourceStub(),
+        usePaperTrading: true,
+      });
+      const live = new Trading212Broker({
+        apiKey: 'live',
+        apiSecret: 'live',
+        marketData: new MarketDataSourceStub(),
+        usePaperTrading: false,
+      });
+
+      await Promise.all([broker.listInstruments(), other.listInstruments()]);
+      expect(mockMethods.getInstruments, 'two brokers of one environment share it').toHaveBeenCalledTimes(1);
+      await live.listInstruments();
+      expect(mockMethods.getInstruments, 'live lists its own').toHaveBeenCalledTimes(2);
+      vi.advanceTimersByTime(Trading212Broker.INSTRUMENTS_TTL_MS);
+      await other.listInstruments();
+      expect(mockMethods.getInstruments, 'new listings and renames are learned of').toHaveBeenCalledTimes(3);
+    });
+
+    it('is fetched again after a fetch that failed', async () => {
+      mockMethods.getInstruments.mockRejectedValueOnce(new Error('Trading212 is busy'));
+
+      await expect(broker.listInstruments()).rejects.toThrow('busy');
+      await expect(broker.listInstruments()).resolves.toEqual(LISTINGS);
     });
   });
 

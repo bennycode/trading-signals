@@ -31,7 +31,8 @@ import type {Instrument} from './api/schema/InstrumentSchema.js';
 import {Trading212OrderStatus, Trading212StopTimeValidity, Trading212TimeValidity} from './api/schema/OrderSchema.js';
 import {Trading212BrokerMapper} from './Trading212BrokerMapper.js';
 import {fetchFilledOrdersSince, latestFilledOrderId} from './newFilledOrders.js';
-import {Trading212Symbols} from './Trading212Symbols.js';
+import {InstrumentLists} from './InstrumentLists.js';
+import type {Trading212Symbols} from './Trading212Symbols.js';
 
 export class Trading212Broker extends Broker implements CandleFeed {
   static readonly NAME = 'Trading212';
@@ -69,6 +70,8 @@ export class Trading212Broker extends Broker implements CandleFeed {
 
   static readonly CURRENCY_CONVERSION_FEE_RATE = new Big(0.0015);
 
+  static readonly INSTRUMENTS_TTL_MS = InstrumentLists.TTL_MS;
+
   /**
    * Default poll interval for `watchOrders()`. Trading212 documents `/equity/history/orders`
    * as 1 req / 60s, so going faster just burns into the retry-delay window.
@@ -76,8 +79,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
   static readonly ORDER_POLL_INTERVAL_MS = 60_000;
 
   readonly #api: Trading212API;
-  #instruments?: Promise<Instrument[]> | undefined;
-  #symbols?: Promise<Trading212Symbols> | undefined;
+  readonly #environment: 'demo' | 'live';
   readonly #orderWatchers = new Map<string, NodeJS.Timeout>();
   readonly #orderStoppers = new Map<string, () => void>();
   readonly #marketData: MarketDataSource;
@@ -99,6 +101,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
   }) {
     super(Trading212Broker.NAME);
     this.#api = new Trading212API(options);
+    this.#environment = options.usePaperTrading ? 'demo' : 'live';
     this.#marketData = options.marketData;
   }
 
@@ -194,16 +197,13 @@ export class Trading212Broker extends Broker implements CandleFeed {
   }
 
   /**
-   * Every instrument Trading212 lists. The list is several megabytes and Trading212 allows one request
-   * for it per 50 seconds, so it is fetched once and reused; a failed fetch is dropped, so the next
-   * caller tries again.
+   * Every instrument Trading212 lists. The list is several megabytes, the same for every account of an
+   * environment, and Trading212 allows one request for it per 50 seconds, so one copy is shared by every
+   * broker in the process and fetched again only once it is {@link INSTRUMENTS_TTL_MS} old. A failed
+   * fetch is dropped, so the next caller tries again.
    */
   listInstruments(): Promise<Instrument[]> {
-    this.#instruments ??= this.#api.getInstruments().catch((error: unknown) => {
-      this.#instruments = undefined;
-      throw error;
-    });
-    return this.#instruments;
+    return this.#instrumentList().instruments;
   }
 
   /**
@@ -212,14 +212,16 @@ export class Trading212Broker extends Broker implements CandleFeed {
    * scope, which reading trading rules always needed anyway.
    */
   #getSymbols(): Promise<Trading212Symbols> {
-    this.#symbols ??= this.listInstruments().then(
-      instruments => new Trading212Symbols(instruments),
-      (error: unknown) => {
-        this.#symbols = undefined;
-        throw error;
-      }
-    );
-    return this.#symbols;
+    return this.#instrumentList().symbols;
+  }
+
+  #instrumentList() {
+    return InstrumentLists.of(this.#environment, () => this.#api.getInstruments());
+  }
+
+  /** Forgets the shared instrument lists, so the next request fetches them again. */
+  static forgetInstruments(): void {
+    InstrumentLists.clear();
   }
 
   /**
