@@ -69,9 +69,6 @@ export class Trading212Broker extends Broker implements CandleFeed {
 
   static readonly CURRENCY_CONVERSION_FEE_RATE = new Big(0.0015);
 
-  /** How long a request waits for the instrument list before it goes out under the names it was given. */
-  static readonly INSTRUMENTS_WAIT_MS = 15_000;
-
   /**
    * Default poll interval for `watchOrders()`. Trading212 documents `/equity/history/orders`
    * as 1 req / 60s, so going faster just burns into the retry-delay window.
@@ -210,21 +207,16 @@ export class Trading212Broker extends Broker implements CandleFeed {
   }
 
   /**
-   * The names of every instrument, or none where the list cannot be read, e.g. for a key without the
-   * `metadata` scope: pairs then go out under the names they were given, as Trading212 tickers.
+   * The names of every instrument. Required: a symbol that cannot be translated would be sent as a
+   * ticker nobody lists, and fail as an order or look like an empty one, so a key needs the `metadata`
+   * scope, which reading trading rules always needed anyway.
    */
   #getSymbols(): Promise<Trading212Symbols> {
-    // Bounded, since the list is retried while Trading212 is busy, and a protective stop must not wait on it.
-    const slow = new Promise<never>((_, reject) => {
-      const message = 'Trading212 took too long to list its instruments.';
-      setTimeout(() => reject(new Error(message)), Trading212Broker.INSTRUMENTS_WAIT_MS).unref();
-    });
-    this.#symbols ??= Promise.race([this.listInstruments(), slow]).then(
+    this.#symbols ??= this.listInstruments().then(
       instruments => new Trading212Symbols(instruments),
       (error: unknown) => {
         this.#symbols = undefined;
-        console.warn(`Trading212 instrument names are unavailable: ${error instanceof Error ? error.message : error}`);
-        return new Trading212Symbols([]);
+        throw error;
       }
     );
     return this.#symbols;
@@ -460,8 +452,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
   }
 
   async getTradingRules(pair: TradingPair): Promise<TradingRules> {
-    // Read strictly: the rules of an instrument nobody can find are not guessed.
-    const instrument = new Trading212Symbols(await this.listInstruments()).instrumentOf(pair);
+    const instrument = (await this.#getSymbols()).instrumentOf(pair);
 
     if (!instrument) {
       throw new Error(`Could not find a Trading212 instrument for "${pair.asString('/')}".`);

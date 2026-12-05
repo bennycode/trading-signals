@@ -158,66 +158,11 @@ describe('Trading212Broker', {concurrent: false}, () => {
       expect((await broker.getAvailableBalances(new TradingPair('META', 'USD'))).base.toFixed()).toBe('2');
     });
 
-    it('trades under the names it is given when the instrument list cannot be read', async () => {
-      mockMethods.getInstruments.mockRejectedValue(new Error('403 Forbidden: missing scope metadata'));
-      vi.spyOn(console, 'warn').mockImplementation(() => {});
-      mockMethods.placeStopOrder.mockResolvedValue({
-        creationTime: '2026-09-13T22:00:00.000Z',
-        id: 7,
-        quantity: -2,
-        status: Trading212OrderStatus.NEW,
-        stopPrice: 500,
-        strategy: 'QUANTITY',
-        ticker: 'FB_US_EQ',
-        type: 'STOP',
-      });
-
-      await broker.placeStopOrder(new TradingPair('FB_US_EQ', 'USD'), {
-        side: OrderSide.SELL,
-        size: '2',
-        stopPrice: '500',
-      });
-
-      expect(mockMethods.placeStopOrder.mock.calls[0]?.[0].ticker, 'a key without the metadata scope').toBe('FB_US_EQ');
-      await expect(broker.getTradingRules(new TradingPair('FB_US_EQ', 'USD')), 'rules are not guessed').rejects.toThrow(
-        '403'
-      );
-    });
-
-    it('does not hold a protective stop back while the instrument list is slow', async () => {
-      vi.useFakeTimers();
-      onTestFinished(() => {
-        vi.useRealTimers();
-      });
-      vi.spyOn(console, 'warn').mockImplementation(() => {});
-      mockMethods.getInstruments.mockReturnValue(new Promise(() => {}));
-      mockMethods.placeStopOrder.mockResolvedValue({
-        creationTime: '2026-09-13T22:00:00.000Z',
-        id: 7,
-        quantity: -2,
-        status: Trading212OrderStatus.NEW,
-        stopPrice: 500,
-        strategy: 'QUANTITY',
-        ticker: 'FB_US_EQ',
-        type: 'STOP',
-      });
-
-      const placing = broker.placeStopOrder(new TradingPair('FB_US_EQ', 'USD'), {
-        side: OrderSide.SELL,
-        size: '2',
-        stopPrice: '500',
-      });
-      await vi.advanceTimersByTimeAsync(Trading212Broker.INSTRUMENTS_WAIT_MS);
-
-      await expect(placing, 'it goes out under the ticker it was given').resolves.toMatchObject({id: '7'});
-    });
-
     it('reports fills under symbols once the instrument list is readable, though it was not at first', async () => {
       vi.useFakeTimers();
       onTestFinished(() => {
         vi.useRealTimers();
       });
-      vi.spyOn(console, 'warn').mockImplementation(() => {});
       mockMethods.getInstruments.mockRejectedValueOnce(new Error('Trading212 is busy'));
       mockMethods.getAccountInfo.mockResolvedValue({currencyCode: 'EUR', id: 1});
       mockMethods.getHistoryOrdersPage.mockResolvedValueOnce({items: [], nextPagePath: null});
@@ -235,6 +180,12 @@ describe('Trading212Broker', {concurrent: false}, () => {
 
       expect(heard, 'under the name its strategy runs by, in its own currency').toEqual(['META/USD']);
       broker.unwatchOrders(topic);
+    });
+
+    it('fails a cancel it cannot translate, rather than report that nothing was open', async () => {
+      mockMethods.getInstruments.mockRejectedValue(new Error('403 Forbidden: missing scope metadata'));
+
+      await expect(broker.cancelOpenOrders(new TradingPair('META', 'USD'))).rejects.toThrow('metadata');
     });
 
     it('finds the open orders of a symbol, and still of the ticker pairs were named by before', async () => {
