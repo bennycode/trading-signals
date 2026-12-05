@@ -59,6 +59,12 @@ export class Trading212Broker extends Broker implements CandleFeed {
   /** How long an exchange rate is reused, since the endpoints it comes from allow few requests. */
   static readonly FX_RATE_TTL_MS = 60_000;
 
+  /** How long a balance read waits for an exchange rate before it reports no cash to buy with. */
+  static readonly FX_RATE_WAIT_MS = 10_000;
+
+  /** How old a fill may be for its exchange rate to still count as today's. */
+  static readonly FX_FILL_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
+
   static readonly CURRENCY_CONVERSION_FEE_RATE = new Big(0.0015);
 
   /**
@@ -72,8 +78,8 @@ export class Trading212Broker extends Broker implements CandleFeed {
   readonly #orderWatchers = new Map<string, NodeJS.Timeout>();
   readonly #orderStoppers = new Map<string, () => void>();
   readonly #marketData: MarketDataSource;
-  /** Exchange rates by currency, shared by reads at the same time and kept for a minute. */
-  readonly #rates = new Map<string, {at: number; rate: Promise<Big>}>();
+  /** Exchange rates by currency: shared while being looked up, then kept for a minute. */
+  readonly #rates = new Map<string, {at?: number; rate: Promise<Big>}>();
   readonly #candleListenerByTopic = new Map<string, (candle: unknown) => void>();
 
   constructor(options: {
@@ -323,24 +329,41 @@ export class Trading212Broker extends Broker implements CandleFeed {
     if (cash.eq(0)) {
       return {base, counter: cash};
     }
-    // A missing rate leaves buys without cash, never sells without shares.
-    const rate = await this.#rate(pair.counter, currency).catch((error: unknown) => {
-      console.warn(error instanceof Error ? error.message : error);
-      return new Big(0);
+    // A rate that is missing or slow leaves buys without cash, never sells without their shares.
+    let timer: NodeJS.Timeout | undefined;
+    const slow = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`Trading212 took too long to tell the rate into ${pair.counter}.`)),
+        Trading212Broker.FX_RATE_WAIT_MS
+      );
     });
+    const rate = await Promise.race([this.#rate(pair.counter, currency), slow])
+      .catch((error: unknown) => {
+        console.warn(error instanceof Error ? error.message : error);
+        return new Big(0);
+      })
+      .finally(() => clearTimeout(timer));
     return {base, counter: cash.times(rate).div(Trading212Broker.CURRENCY_CONVERSION_FEE_RATE.plus(1))};
   }
 
   #rate(currency: string, accountCurrency: string): Promise<Big> {
-    const now = Date.now();
     const known = this.#rates.get(currency);
-    if (known && now - known.at < Trading212Broker.FX_RATE_TTL_MS) {
+    if (known && (known.at === undefined || Date.now() - known.at < Trading212Broker.FX_RATE_TTL_MS)) {
       return known.rate;
     }
-    const rate = this.#rateTo(currency, accountCurrency);
-    this.#rates.set(currency, {at: now, rate});
-    rate.catch(() => this.#rates.delete(currency));
-    return rate;
+    const entry: {at?: number; rate: Promise<Big>} = {rate: this.#rateTo(currency, accountCurrency)};
+    this.#rates.set(currency, entry);
+    entry.rate.then(
+      () => {
+        entry.at = Date.now();
+      },
+      () => {
+        if (this.#rates.get(currency) === entry) {
+          this.#rates.delete(currency);
+        }
+      }
+    );
+    return entry.rate;
   }
 
   /**
@@ -361,8 +384,11 @@ export class Trading212Broker extends Broker implements CandleFeed {
     for (let page = 0; page < Trading212Broker.FX_HISTORY_PAGES; page++) {
       const {items, nextPagePath} = await this.#api.getHistoryOrdersPage({nextPath});
       for (const {fill, order} of items) {
+        const recent = Date.now() - new Date(fill?.filledAt ?? 0).getTime() < Trading212Broker.FX_FILL_MAX_AGE_MS;
         const rate =
-          order?.instrument?.currency === currency ? Trading212BrokerMapper.toFxRate(fill, accountCurrency) : undefined;
+          order?.instrument?.currency === currency && recent
+            ? Trading212BrokerMapper.toFxRate(fill, accountCurrency)
+            : undefined;
         if (rate) {
           return rate;
         }

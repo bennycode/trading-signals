@@ -344,8 +344,8 @@ describe('Trading212Broker', {concurrent: false}, () => {
     });
 
     /** A USD fill on a EUR account: 10 shares at 110 dollars cost 1000 euros, so 1.1 dollars per euro. */
-    const usdFill = (fxRate: number, currency = 'USD') => ({
-      fill: {price: 110, quantity: 10, walletImpact: {currency: 'EUR', fxRate, netValue: 1000}},
+    const usdFill = (fxRate: number, currency = 'USD', filledAt = new Date().toISOString()) => ({
+      fill: {filledAt, price: 110, quantity: 10, walletImpact: {currency: 'EUR', fxRate, netValue: 1000}},
       order: {instrument: {currency}},
     });
 
@@ -396,6 +396,34 @@ describe('Trading212Broker', {concurrent: false}, () => {
       mockMethods.getEquityPositions.mockResolvedValue([nvidia]);
       const next = await broker.getAvailableBalances(msft);
       expect(next.counter.gt(0), 'a failed lookup is asked again, not kept for a minute').toBe(true);
+    });
+
+    it('skips a fill more than a week old, whose rate may be far off', async () => {
+      const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60_000 - 1).toISOString();
+      mockMethods.getEquityPositions.mockResolvedValue([]);
+      mockMethods.getHistoryOrdersPage.mockResolvedValue({
+        items: [usdFill(1.3, 'USD', weekAgo), usdFill(1.1)],
+        nextPagePath: null,
+      });
+
+      const {counter} = await broker.getAvailableBalances(msft);
+
+      expect(counter.times(1.0015).toFixed(2)).toBe('1100.00');
+    });
+
+    it('reports the shares without waiting on a rate lookup that hangs', async () => {
+      vi.useFakeTimers();
+      mockMethods.getEquityPositions.mockReturnValue(new Promise(() => {}));
+      mockMethods.getPositions.mockResolvedValue([msftHeld]);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      const read = broker.getAvailableBalances(msft);
+      await vi.advanceTimersByTimeAsync(10_000);
+      const {base, counter} = await read;
+      vi.useRealTimers();
+
+      expect([base.toFixed(), counter.toFixed()], 'a sell of its 3 shares goes ahead').toEqual(['3', '0']);
+      expect(warn).toHaveBeenCalledWith(expect.stringMatching(/too long/));
     });
 
     it('asks for the rate once for reads at the same time', async () => {
