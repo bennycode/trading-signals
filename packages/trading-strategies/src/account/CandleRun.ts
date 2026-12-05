@@ -1,4 +1,4 @@
-import {AsyncLocalStorage} from 'node:async_hooks';
+import type {AsyncLocalStorage} from 'node:async_hooks';
 import {CandleBatcher, ONE_MINUTE_IN_MS} from '@typedtrader/exchange';
 import type {Candle, Fill, OneMinuteBatchedCandle, TradingPair} from '@typedtrader/exchange';
 import type {TradingSessionState} from '../trader/TradingSessionTypes.js';
@@ -23,8 +23,17 @@ export type RunHost = {
   settled(): Promise<void>;
 };
 
-/** The run whose turn the code is in, so a stop asked for from inside that turn does not wait on it. */
-const inTurnOf = new AsyncLocalStorage<CandleRun>();
+let inTurnOf: AsyncLocalStorage<CandleRun> | undefined;
+
+/**
+ * The run whose turn the code is in, so a stop asked for from inside that turn does not wait on it.
+ * Loaded on first use, not imported: the docs site bundles this package for the browser, which has no
+ * `node:async_hooks` and never runs a strategy.
+ */
+function turns(): AsyncLocalStorage<CandleRun> {
+  inTurnOf ??= new (process.getBuiltinModule('node:async_hooks').AsyncLocalStorage)<CandleRun>();
+  return inTurnOf;
+}
 
 /** One candle strategy on one pair: warmed up, listening to the pair's minutes, and hearing its fills. */
 export class CandleRun {
@@ -79,7 +88,7 @@ export class CandleRun {
 
   /** Runs the step in the strategy's turn, known as this run's while it runs. */
   #inTurn(step: () => Promise<DecisionOutcome>): Promise<DecisionOutcome> {
-    return this.#host.inTurn(() => inTurnOf.run(this, step));
+    return this.#host.inTurn(() => turns().run(this, step));
   }
 
   async #prepare(): Promise<void> {
@@ -186,7 +195,7 @@ export class CandleRun {
     this.#finishing ??= this.#finish(options).finally(() => {
       this.#finishing = undefined;
     });
-    if (inTurnOf.getStore() === this) {
+    if (turns().getStore() === this) {
       void this.#finishing.catch(error => this.#host.fail(error));
       return Promise.resolve();
     }
