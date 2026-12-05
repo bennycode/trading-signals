@@ -32,6 +32,7 @@ import {Trading212OrderStatus, Trading212StopTimeValidity, Trading212TimeValidit
 import {Trading212BrokerMapper} from './Trading212BrokerMapper.js';
 import {fetchFilledOrdersSince, latestFilledOrderId} from './newFilledOrders.js';
 import {InstrumentLists} from './InstrumentLists.js';
+import {remembered} from './remembered.js';
 import type {Trading212Symbols} from './Trading212Symbols.js';
 
 export class Trading212Broker extends Broker implements CandleFeed {
@@ -80,6 +81,11 @@ export class Trading212Broker extends Broker implements CandleFeed {
 
   readonly #api: Trading212API;
   readonly #environment: 'demo' | 'live';
+  /**
+   * The account's id and currency, which never change, read once: Trading212 answers it once per 30
+   * seconds, so asking on every balance read held each read up past any reasonable wait.
+   */
+  readonly #accountInfo = remembered(() => this.#api.getAccountInfo());
   readonly #orderWatchers = new Map<string, NodeJS.Timeout>();
   readonly #orderStoppers = new Map<string, () => void>();
   readonly #marketData: MarketDataSource;
@@ -236,7 +242,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
 
     // The names are read up front too, so a key that cannot read them fails here rather than on a later tick.
     const [accountInfo, baseline] = await Promise.all([
-      this.#api.getAccountInfo(),
+      this.#accountInfo(),
       this.#api.getHistoryOrdersPage(),
       this.#getSymbols(),
     ]);
@@ -316,7 +322,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
     const [positions, cash, accountInfo, symbols] = await Promise.all([
       this.#api.getPositions(),
       this.#api.getAccountCash(),
-      this.#api.getAccountInfo(),
+      this.#accountInfo(),
       this.#getSymbols(),
     ]);
 
@@ -446,7 +452,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
   async getFills(pair: TradingPair): Promise<Fill[]> {
     const [history, accountInfo] = await Promise.all([
       this.#tickerOf(pair).then(ticker => this.#api.getHistoryOrders(ticker)),
-      this.#api.getAccountInfo(),
+      this.#accountInfo(),
     ]);
     return history
       .filter(item => item.order.id != null && item.order.status === Trading212OrderStatus.FILLED && item.fill)
@@ -477,7 +483,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
   }
 
   async getFeeRates(pair: TradingPair): Promise<FeeRate> {
-    const accountInfo = await this.#api.getAccountInfo();
+    const accountInfo = await this.#accountInfo();
     /*
      * Compared against the primary currency on purpose, even though a Trading212 Invest account
      * can hold wallets in other currencies. Picking the wallet an order spends is an in-app
@@ -508,7 +514,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
    * be added to a USD price.
    */
   protected override async getFeeAsset(_pair: TradingPair) {
-    const accountInfo = await this.#api.getAccountInfo();
+    const accountInfo = await this.#accountInfo();
     return accountInfo.currencyCode;
   }
 
