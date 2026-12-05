@@ -72,6 +72,7 @@ const LISTINGS = [
   {currencyCode: 'USD', name: 'Ford', shortName: 'F', ticker: 'F_US_EQ'},
   {currencyCode: 'USD', name: 'Shopify', shortName: 'SHOP', ticker: 'SHOP_US_EQ'},
   {currencyCode: 'CAD', name: 'Shopify', shortName: 'SHOP', ticker: 'SHOP_CA_EQ'},
+  {currencyCode: 'GBX', name: 'Rolls-Royce', shortName: 'RR', ticker: 'RRl_EQ'},
 ].map(listing => ({...listing, addedOn: '2018-07-12T07:10:11.000+03:00', type: 'STOCK' as const}));
 
 describe('Trading212Broker', {concurrent: false}, () => {
@@ -92,18 +93,25 @@ describe('Trading212Broker', {concurrent: false}, () => {
     it('keys the candles by the pairs asked for, not by the tickers the data source knows them as', async () => {
       const marketData = new MarketDataSourceStub();
       const candles: Candle[] = [];
-      const asked = vi
-        .spyOn(marketData, 'getRecentCandlesForPairs')
-        .mockResolvedValue(new Map([['SHOP/CAD', candles]]));
+      const asked = vi.spyOn(marketData, 'getRecentCandlesForPairs').mockResolvedValue(
+        new Map([
+          ['META/USD', candles],
+          ['RRl_EQ/GBX', candles],
+        ])
+      );
       const withData = new Trading212Broker({apiKey: 'test', apiSecret: 'test', marketData, usePaperTrading: true});
 
-      const bySymbol = await withData.getRecentCandlesForPairs([new TradingPair('SHOP_CA_EQ', 'CAD')], 10, ms('1d'));
+      const bySymbol = await withData.getRecentCandlesForPairs(
+        [new TradingPair('FB_US_EQ', 'USD'), new TradingPair('RR', 'GBX')],
+        10,
+        ms('1d')
+      );
 
       expect(
         asked.mock.calls[0]?.[0].map(pair => pair.asString('/')),
-        'the feed knows Toronto by its symbol, though the account names it by its ticker'
-      ).toEqual(['SHOP/CAD']);
-      expect(bySymbol.get('SHOP_CA_EQ/CAD'), 'the caller looks the result up by its own pair').toBe(candles);
+        'a US listing by the symbol it trades under today, a London one by its ticker, since RR in New York is another company'
+      ).toEqual(['META/USD', 'RRl_EQ/GBX']);
+      expect(bySymbol.get('FB_US_EQ/USD'), 'the caller looks the result up by its own pair').toBe(candles);
     });
   });
 

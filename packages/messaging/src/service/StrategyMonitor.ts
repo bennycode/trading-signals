@@ -46,6 +46,7 @@ export class StrategyMonitor {
   readonly #dispatcher: PlatformDispatcher;
   readonly #sessions: Map<number, ActiveSession> = new Map();
   readonly #accounts: Map<number, AccountServices> = new Map();
+  #ready: Promise<void> = Promise.resolve();
   /** Accounts restarting on new keys, by id: a strategy starting on one waits, to join the new runtime. */
   readonly #restarting: Map<number, Promise<void>> = new Map();
   /** Strategies being removed, which a restart of their account must not start again. */
@@ -101,7 +102,20 @@ export class StrategyMonitor {
     }
   }
 
+  /**
+   * Holds every start, at start-up or by a command, until `ready` settles: pairs saved under a broker's
+   * own names are renamed meanwhile, and a strategy started before that could claim an instrument
+   * under its new name while its old owner still holds it under the old one.
+   */
+  holdUntil(ready: Promise<unknown>): void {
+    this.#ready = ready.then(
+      () => undefined,
+      () => undefined
+    );
+  }
+
   async #subscribe(row: StrategyAttributes): Promise<void> {
+    await this.#ready;
     if (this.#sessions.has(row.id)) {
       return;
     }

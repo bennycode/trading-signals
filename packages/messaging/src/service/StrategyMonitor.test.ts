@@ -247,6 +247,23 @@ describe('StrategyMonitor candle strategies', {concurrent: false}, () => {
     await monitor.stop();
   });
 
+  it('starts nothing, by command either, until the saved pairs are renamed', async () => {
+    const {addOnCandles} = stubCandleRuns();
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+    const renamed = Promise.withResolvers<void>();
+    monitor.holdUntil(renamed.promise);
+
+    const started = monitor.subscribeToStrategy(createStrategyRow({id: 5}));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const before = addOnCandles.mock.calls.length;
+    renamed.resolve();
+    await started;
+
+    expect(before, 'an old owner may still hold its instrument under the old name').toBe(0);
+    expect(addOnCandles).toHaveBeenCalledOnce();
+    await monitor.stop();
+  });
+
   it("renames a pair saved under the broker's own name before it runs on it", async () => {
     const {addOnCandles} = stubCandleRuns();
     const {getBrokerClient} = await import('@typedtrader/exchange');

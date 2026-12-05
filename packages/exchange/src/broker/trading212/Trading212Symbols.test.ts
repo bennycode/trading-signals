@@ -51,9 +51,27 @@ describe('Trading212Symbols', () => {
     expect(symbols.pairOf(new TradingPair('SHOP', 'CAD')).asString('/')).toBe('SHOP_CA_EQ/CAD');
   });
 
-  it('asks market data for the symbol of whichever listing a pair names', () => {
-    expect(symbols.marketPairOf(new TradingPair('SHOP_CA_EQ', 'CAD')).asString('/')).toBe('SHOP/CAD');
-    expect(symbols.marketPairOf(new TradingPair('META', 'USD')).asString('/')).toBe('META/USD');
+  it('asks market data for a US listing by its symbol, and for any other by its ticker', () => {
+    expect(symbols.marketPairOf(new TradingPair('FB_US_EQ', 'USD')).asString('/')).toBe('META/USD');
+    expect(symbols.marketPairOf(new TradingPair('SHOP', 'CAD')).asString('/'), 'not the US prices').toBe(
+      'SHOP_CA_EQ/CAD'
+    );
+    expect(symbols.marketPairOf(new TradingPair('CYBRl_EQ', 'USD')).asString('/'), 'not the US prices').toBe(
+      'CYBRl_EQ/USD'
+    );
+  });
+
+  it('asks market data for a listing only abroad by its ticker, since its symbol may be a US company', () => {
+    const london = new Trading212Symbols([listing('RRl_EQ', 'RR', 'GBX')]);
+    expect(london.symbolOf('RRl_EQ'), 'it is the only listing, so the symbol names it').toBe('RR');
+    expect(london.marketPairOf(new TradingPair('RR', 'GBX')).asString('/'), 'RR in New York is another company').toBe(
+      'RRl_EQ/GBX'
+    );
+  });
+
+  it('names an instrument by its ticker where its symbol is a currency, so it is not read as cash', () => {
+    const withCash = new Trading212Symbols([listing('USD_US_EQ', 'USD', 'USD'), listing('SAPd_EQ', 'SAP', 'EUR')]);
+    expect(withCash.symbolOf('USD_US_EQ')).toBe('USD_US_EQ');
   });
 
   it('asks market data for a ticker missing from the list without its suffix', () => {

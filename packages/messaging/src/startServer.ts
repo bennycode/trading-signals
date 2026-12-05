@@ -224,6 +224,9 @@ function registerCommands(platform: MessagingPlatform, monitors: Monitors): void
   });
 }
 
+/** How long strategies wait for saved pairs to be renamed before they start anyway. */
+const RENAME_WAIT_MS = 120_000;
+
 export async function startServer() {
   await initializeDatabase();
 
@@ -270,16 +273,21 @@ export async function startServer() {
     logger.error({err: error}, 'Error starting watch monitor');
   });
 
-  // Pairs saved under a broker's own names are renamed before any strategy reads its account's owners.
+  /*
+   * Pairs saved under a broker's own names are renamed before any strategy reads its account's owners.
+   * A broker that does not answer holds strategies up for a while only: each renames its own pair as it
+   * starts, and only the owners and orders saved under the old name would be missed.
+   */
   const renamed = renameSymbolPairs().catch((error: unknown) => {
     logger.error({err: error}, 'Error renaming saved pairs');
   });
-
-  void renamed.then(() =>
-    monitors.strategyMonitor.start().catch((error: unknown) => {
-      logger.error({err: error}, 'Error starting strategy monitor');
-    })
+  monitors.strategyMonitor.holdUntil(
+    Promise.race([renamed, new Promise(resolve => setTimeout(resolve, RENAME_WAIT_MS).unref())])
   );
+
+  monitors.strategyMonitor.start().catch((error: unknown) => {
+    logger.error({err: error}, 'Error starting strategy monitor');
+  });
 
   monitors.reportScheduler.start().catch((error: unknown) => {
     logger.error({err: error}, 'Error starting report scheduler');
