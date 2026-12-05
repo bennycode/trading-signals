@@ -49,7 +49,7 @@ vi.mock(import('@typedtrader/exchange'), async importActual => {
   const actual = await importActual();
   return {
     ...actual,
-    getBrokerClient: vi.fn(() => ({})) as unknown as typeof getBrokerClient,
+    getBrokerClient: vi.fn(() => ({toSymbolPair: async (pair: unknown) => pair})) as unknown as typeof getBrokerClient,
     TradingPair: {fromString: vi.fn(() => ({base: 'BTC', counter: 'USD'}))} as unknown as typeof TradingPair,
   };
 });
@@ -239,6 +239,21 @@ describe('StrategyMonitor candle strategies', {concurrent: false}, () => {
     await monitor.subscribeToStrategy(createStrategyRow({id: 5}));
 
     expect(addOnCandles).toHaveBeenCalledWith(mockStrategy, expect.objectContaining({id: '5'}));
+    await monitor.stop();
+  });
+
+  it("runs a pair saved under the broker's own ticker under the name its position is reported by", async () => {
+    const {addOnCandles} = stubCandleRuns();
+    const {getBrokerClient} = await import('@typedtrader/exchange');
+    const symbol = {base: 'META', counter: 'USD'};
+    vi.mocked(getBrokerClient).mockReturnValueOnce({
+      toSymbolPair: async () => symbol,
+    } as unknown as ReturnType<typeof getBrokerClient>);
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+
+    await monitor.subscribeToStrategy(createStrategyRow({id: 5, pair: 'FB_US_EQ,USD'}));
+
+    expect(addOnCandles).toHaveBeenCalledWith(mockStrategy, {id: '5', pair: symbol});
     await monitor.stop();
   });
 
@@ -443,6 +458,23 @@ describe('StrategyMonitor candle strategies', {concurrent: false}, () => {
 
     expect(clear, 'its orders come off its pair').toHaveBeenCalledWith('5', expect.anything());
     expect(close, 'and its account is let go again').toHaveBeenCalledTimes(1);
+  });
+
+  it('clears a strategy that is not running under the name it ran by, where its orders were journaled', async () => {
+    stubCandleRuns();
+    const clear = vi.spyOn(AccountRuntime.prototype, 'clear').mockResolvedValue(undefined);
+    onTestFinished(() => clear.mockRestore());
+    const {getBrokerClient} = await import('@typedtrader/exchange');
+    const symbol = {base: 'META', counter: 'USD'};
+    vi.mocked(getBrokerClient).mockReturnValueOnce({
+      toSymbolPair: async () => symbol,
+    } as unknown as ReturnType<typeof getBrokerClient>);
+    mockStrategyModel.findByPk.mockReturnValue(createStrategyRow({id: 5, pair: 'FB_US_EQ,USD'}));
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+
+    await monitor.unsubscribeFromStrategy(5);
+
+    expect(clear).toHaveBeenCalledWith('5', symbol);
   });
 
   it('keeps a strategy that is not running while its orders are still being cancelled', async () => {

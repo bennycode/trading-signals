@@ -27,8 +27,9 @@ import {Trading212OrderStatus} from './api/schema/OrderSchema.js';
 /**
  * Trading212 uses vendor tickers like "AAPL_US_EQ" for equities.
  *
- * Convention: `pair.base` is the Trading212 ticker, `pair.counter` is the instrument's
- * `currencyCode` (e.g. "USD", "EUR"). Resolve via `MetadataAPI.getInstruments()`.
+ * Convention: `pair.base` is the symbol strategies name the instrument by, which the broker translates
+ * to and from the Trading212 ticker (see `Trading212Symbols`); `pair.counter` is the instrument's
+ * `currencyCode` (e.g. "USD", "EUR").
  *
  * Trading212 encodes side in the sign of the size field: positive = BUY, negative = SELL.
  * QUANTITY-strategy orders carry the size in `quantity`/`orderedQuantity`/`filledQuantity`;

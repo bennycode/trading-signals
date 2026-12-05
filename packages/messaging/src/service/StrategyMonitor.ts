@@ -1,4 +1,4 @@
-import {TradingPair} from '@typedtrader/exchange';
+import {TradingPair, type Broker} from '@typedtrader/exchange';
 import {
   AccountLedger,
   AccountRuntime,
@@ -31,6 +31,7 @@ interface ActiveSession {
 
 /** Everything the strategies on one account share: one reader and one writer of the broker. */
 interface AccountServices {
+  broker: Pick<Broker, 'toSymbolPair'>;
   ledger: AccountLedger;
   runtime: AccountRuntime;
 }
@@ -272,7 +273,7 @@ export class StrategyMonitor {
         report(strategyId, error);
       }
     });
-    const services = {ledger, runtime};
+    const services = {broker, ledger, runtime};
     this.#accounts.set(account.id, services);
     return services;
   }
@@ -295,8 +296,10 @@ export class StrategyMonitor {
     strategy.onMessage = text => {
       void this.#tell(row, strategyMessage(row, text));
     };
-    const {runtime} = this.#servicesFor(account);
-    return runtime.addOnCandles(strategy, {id: String(row.id), pair: TradingPair.fromString(row.pair, ',')});
+    const {broker, runtime} = this.#servicesFor(account);
+    // A pair named by the broker's own ticker (Trading212's `FB_US_EQ`) runs under the name its position is reported by.
+    const pair = await broker.toSymbolPair(TradingPair.fromString(row.pair, ','));
+    return runtime.addOnCandles(strategy, {id: String(row.id), pair});
   }
 
   /**
@@ -338,7 +341,9 @@ export class StrategyMonitor {
       return;
     }
     try {
-      await this.#servicesFor(account).runtime.clear(String(strategyId), TradingPair.fromString(row.pair, ','));
+      const {broker, runtime} = this.#servicesFor(account);
+      // Under the name it ran by, where its orders were journaled.
+      await runtime.clear(String(strategyId), await broker.toSymbolPair(TradingPair.fromString(row.pair, ',')));
     } finally {
       await this.#closeAccountIfIdle(account.id);
     }

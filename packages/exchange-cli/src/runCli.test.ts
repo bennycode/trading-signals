@@ -13,7 +13,7 @@ import {
   type CandleFeed,
   type MarketDataSource,
 } from '@typedtrader/exchange';
-import {AlpacaAPI, Trading212API} from '@typedtrader/exchange';
+import {AlpacaAPI, Trading212API, Trading212Broker} from '@typedtrader/exchange';
 import {createCliBroker, readCredentials} from './cliBroker.js';
 import {runCli, type CliDeps} from './runCli.js';
 
@@ -41,7 +41,7 @@ const FILL: Fill = {
   side: OrderSide.BUY,
   size: '1',
 };
-const INSTRUMENTS = [{currency: 'GBX', isin: 'GB00B63H8491', name: 'Rolls-Royce', ticker: 'RRl_EQ'}];
+const INSTRUMENTS = [{currency: 'GBX', isin: 'GB00B63H8491', name: 'Rolls-Royce', symbol: 'RR.', ticker: 'RRl_EQ'}];
 const ONE_DAY_IN_MS = 86_400_000;
 /** A real calendar day, so a card asked for a date lands on a bar instead of on the epoch. */
 const DAY_ZERO = Date.parse('2026-01-01T00:00:00Z');
@@ -339,10 +339,13 @@ describe('runCli', {concurrent: false}, () => {
     expect(broker.verifyCredentials).toHaveBeenCalledOnce();
   });
 
-  it.each(['rolls', 'rRl_EQ', 'GB00B63H8491'])('searches instrument names, tickers and ISINs: %s', async query => {
-    const {run} = setup();
-    expect(await run(['instruments', query])).toEqual({json: INSTRUMENTS});
-  });
+  it.each(['rolls', 'rRl_EQ', 'rr.', 'GB00B63H8491'])(
+    'searches instrument names, tickers, symbols and ISINs: %s',
+    async query => {
+      const {run} = setup();
+      expect(await run(['instruments', query])).toEqual({json: INSTRUMENTS});
+    }
+  );
 
   it('resolves Trading212 currency before placing an order', async () => {
     const {broker, deps} = setup();
@@ -352,6 +355,30 @@ describe('runCli', {concurrent: false}, () => {
       size: '1',
       sizeInCounter: false,
     });
+  });
+
+  it('resolves the currency of a Trading212 instrument named by its symbol, the US listing first', async () => {
+    const {broker, deps, listInstruments} = setup();
+    listInstruments.mockResolvedValue([
+      {currency: 'GBX', name: 'Vodafone', symbol: 'VOD', ticker: 'VODl_EQ'},
+      {currency: 'USD', name: 'Vodafone ADR', symbol: 'VOD', ticker: 'VOD_US_EQ'},
+      {currency: 'CAD', name: 'Shopify', symbol: 'SHOP', ticker: 'SHOP_CA_EQ'},
+    ]);
+
+    await runCli(['buy', 'VOD', '1', '--broker', 'trading212'], deps);
+    await runCli(['buy', 'SHOP', '1', '--broker', 'trading212'], deps);
+
+    expect(broker.placeMarketOrder.mock.calls.map(([pair]) => pair.asString('/'))).toEqual(['VOD/USD', 'SHOP/CAD']);
+  });
+
+  it('asks for --counter where a symbol is listed several times abroad and not in the US', async () => {
+    const {deps, listInstruments} = setup();
+    listInstruments.mockResolvedValue([
+      {currency: 'EUR', name: 'Airbus', symbol: 'AIR', ticker: 'AIRp_EQ'},
+      {currency: 'GBX', name: 'Airbus', symbol: 'AIR', ticker: 'AIRl_EQ'},
+    ]);
+
+    await expect(runCli(['buy', 'AIR', '1', '--broker', 'trading212'], deps)).rejects.toThrow('--counter');
   });
 
   it('passes limit orders through and skips metadata with --counter', async () => {
@@ -806,6 +833,8 @@ describe('runCli', {concurrent: false}, () => {
     vi.spyOn(Trading212API.prototype, 'getExchanges').mockResolvedValue([
       {id: 1, name: 'London Stock Exchange', workingSchedules: [{id: 55}]},
     ]);
+    // Brokers share one list per process, so one cached by another test would answer instead.
+    Trading212Broker.forgetInstruments();
     vi.spyOn(Trading212API.prototype, 'getInstruments').mockResolvedValue([
       {
         addedOn: '2018-07-12T07:10:10.000+03:00',
@@ -837,6 +866,9 @@ describe('runCli', {concurrent: false}, () => {
   });
 
   it('supports Trading212 account composition without Alpaca credentials', async () => {
+    // Brokers share one list per process, so one cached by another test would answer instead.
+    Trading212Broker.forgetInstruments();
+    vi.spyOn(Trading212API.prototype, 'getInstruments').mockResolvedValue([]);
     const {broker} = createCliBroker('trading212', false, {
       TRADING212_PAPER_API_KEY: 'test-key',
       TRADING212_PAPER_API_SECRET: 'test-secret',
