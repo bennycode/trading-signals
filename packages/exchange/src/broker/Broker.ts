@@ -541,6 +541,15 @@ export abstract class Broker extends EventEmitter {
   }
 
   /**
+   * The pair as strategies name it: the symbol the market knows the instrument by, in the currency it
+   * trades in. A broker whose own names differ (Trading212's `FB_US_EQ` for `META`) accepts either and
+   * translates this way, so a pair saved under the broker's name can be renamed once.
+   */
+  async toSymbolPair(pair: TradingPair): Promise<TradingPair> {
+    return pair;
+  }
+
+  /**
    * Whether {@link placeStopOrder} can place the protective exit of a long position, which is a sell
    * stop, on this broker. It is asked before an entry order rather than after it, because the outcome
    * to avoid is a filled position whose protective exit then turns out to be unplaceable.

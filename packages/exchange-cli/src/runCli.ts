@@ -9,7 +9,7 @@ import {
 } from '@typedtrader/exchange';
 import {DEFAULT_ATR_TRAIL_MULTIPLE, classifyAtrMultiple} from 'trading-strategies';
 import {DEFAULT_STOP_LIMIT_ATR_MULTIPLE, planStop, planTrail, previewDistance, readTrueRange} from './cliStop.js';
-import {BROKERS, createCliBroker} from './cliBroker.js';
+import {BROKERS, createCliBroker, type Instrument} from './cliBroker.js';
 import {formatHealthReport, scoreChartHealth} from './cliHealth.js';
 import {placeCliOrder, waitForOrder} from './cliOrders.js';
 import {runSmokeChecks} from './cliSmoke.js';
@@ -86,9 +86,7 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
        * own currencies. Alpaca and IBKR are US equities here, which quote in USD, and `--counter`
        * covers anything that is not.
        */
-      (key === 'trading212'
-        ? (await listInstruments()).find(instrument => instrument.ticker === ticker)?.currency
-        : 'USD');
+      (key === 'trading212' ? currencyOf(await listInstruments(), ticker) : 'USD');
     if (!counter?.trim()) {
       throw new Error(`Cannot resolve currency for "${ticker}". Use instruments <query> or --counter <currency>.`);
     }
@@ -257,4 +255,17 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
   } finally {
     broker.disconnect();
   }
+}
+
+/**
+ * The currency of an instrument named by its Trading212 ticker, or by its symbol, where the US listing
+ * wins as it does when the broker translates the symbol. `--counter` picks any other listing.
+ */
+function currencyOf(instruments: readonly Instrument[], name: string) {
+  const bySymbol = instruments.filter(instrument => instrument.symbol === name);
+  const found =
+    instruments.find(instrument => instrument.ticker === name) ??
+    bySymbol.find(instrument => instrument.ticker.endsWith('_US_EQ')) ??
+    bySymbol[0];
+  return found?.currency;
 }

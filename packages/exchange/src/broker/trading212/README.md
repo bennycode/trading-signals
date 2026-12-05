@@ -20,9 +20,9 @@ const broker = getTrading212Client({
   marketData, // required: Trading212 has no candles of its own
 });
 
-// 3. Use the broker as if it provided everything natively. Symbol mapping is automatic:
-// Trading212's `AAPL_US_EQ` is stripped to Alpaca's `AAPL` behind the scenes.
-const pair = new TradingPair('AAPL_US_EQ', 'USD');
+// 3. Use the broker as if it provided everything natively. Pairs use the market's symbols, which
+// the broker translates to Trading212's tickers (`META` is `FB_US_EQ` there) behind the scenes.
+const pair = new TradingPair('AAPL', 'USD');
 const latest = await broker.getLatestCandle(pair, 60_000); // → from Alpaca's WebSocket
 await broker.placeLimitOrder(pair, {side: 'BUY', size: '1', price: latest.close}); // → Trading212
 ```

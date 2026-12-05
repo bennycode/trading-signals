@@ -38,6 +38,8 @@ export interface Instrument {
   fractionable?: boolean | undefined;
   isin?: string | undefined;
   name: string;
+  /** The symbol the market knows it by, where the broker's own ticker differs (Trading212's `FB_US_EQ` is `META`). */
+  symbol?: string | undefined;
   ticker: string;
   /**
    * Whether the broker currently accepts orders for it. Left out when the broker does not say:
@@ -80,8 +82,8 @@ class UnavailableMarketData extends MarketDataSource {
  *
  * Alpaca's, in the same environment as the command: its paper and live keys are separate and
  * serve different data hosts, so a `--live` Trading212 command pairs with the live Alpaca keys.
- * The vendor ticker is Trading212's own problem — {@link Trading212Broker.toMarketDataPair}
- * turns `AAPL_US_EQ` into `AAPL` before anything reaches this.
+ * The vendor ticker is Trading212's own problem — {@link Trading212Broker.toSymbolPair}
+ * turns `FB_US_EQ` into `META` before anything reaches this.
  */
 function borrowedMarketData(live: boolean, env: NodeJS.ProcessEnv): MarketDataSource {
   const prefix = `ALPACA_${live ? 'LIVE' : 'PAPER'}`;
@@ -185,6 +187,7 @@ export function createCliBroker(key: BrokerKey, live: boolean, env: NodeJS.Proce
         extendedHours: instrument.extendedHours ?? undefined,
         isin: instrument.isin ?? undefined,
         name: instrument.name,
+        symbol: instrument.shortName ?? undefined,
         ticker: instrument.ticker,
       }));
     }

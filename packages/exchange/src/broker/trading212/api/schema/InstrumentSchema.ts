@@ -23,7 +23,8 @@ export const InstrumentSchema = z.looseObject({
   maxOpenQuantity: z.number().nullish(),
   minTradeQuantity: z.number().nullish(),
   name: z.string(),
-  shortname: z.string().nullish(),
+  /** The symbol the market knows it by, e.g. "META" for "FB_US_EQ". */
+  shortName: z.string().nullish(),
   /** The vendor ticker, e.g. "AAPL_US_EQ" */
   ticker: z.string(),
   type: Trading212InstrumentTypeSchema,

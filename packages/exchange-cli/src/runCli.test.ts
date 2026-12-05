@@ -354,6 +354,20 @@ describe('runCli', {concurrent: false}, () => {
     });
   });
 
+  it('resolves the currency of a Trading212 instrument named by its symbol, the US listing first', async () => {
+    const {broker, deps, listInstruments} = setup();
+    listInstruments.mockResolvedValue([
+      {currency: 'GBX', name: 'Vodafone', symbol: 'VOD', ticker: 'VODl_EQ'},
+      {currency: 'USD', name: 'Vodafone ADR', symbol: 'VOD', ticker: 'VOD_US_EQ'},
+      {currency: 'CAD', name: 'Shopify', symbol: 'SHOP', ticker: 'SHOP_CA_EQ'},
+    ]);
+
+    await runCli(['buy', 'VOD', '1', '--broker', 'trading212'], deps);
+    await runCli(['buy', 'SHOP', '1', '--broker', 'trading212'], deps);
+
+    expect(broker.placeMarketOrder.mock.calls.map(([pair]) => pair.asString('/'))).toEqual(['VOD/USD', 'SHOP/CAD']);
+  });
+
   it('passes limit orders through and skips metadata with --counter', async () => {
     const {broker, listInstruments, run} = setup();
     await run(['sell', 'AAPL', '1.2', '--limit', '150', '--counter', 'USD']);
@@ -837,6 +851,7 @@ describe('runCli', {concurrent: false}, () => {
   });
 
   it('supports Trading212 account composition without Alpaca credentials', async () => {
+    vi.spyOn(Trading212API.prototype, 'getInstruments').mockResolvedValue([]);
     const {broker} = createCliBroker('trading212', false, {
       TRADING212_PAPER_API_KEY: 'test-key',
       TRADING212_PAPER_API_SECRET: 'test-secret',

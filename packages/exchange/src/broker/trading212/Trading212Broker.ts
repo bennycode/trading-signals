@@ -30,6 +30,7 @@ import {Trading212API} from './api/Trading212API.js';
 import {Trading212OrderStatus, Trading212StopTimeValidity, Trading212TimeValidity} from './api/schema/OrderSchema.js';
 import {Trading212BrokerMapper} from './Trading212BrokerMapper.js';
 import {fetchFilledOrdersSince, latestFilledOrderId} from './newFilledOrders.js';
+import {Trading212Symbols} from './Trading212Symbols.js';
 
 export class Trading212Broker extends Broker implements CandleFeed {
   static readonly NAME = 'Trading212';
@@ -74,7 +75,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
   static readonly ORDER_POLL_INTERVAL_MS = 60_000;
 
   readonly #api: Trading212API;
-  #instruments?: Promise<Awaited<ReturnType<Trading212API['getInstruments']>>> | undefined;
+  #symbols?: Promise<Trading212Symbols> | undefined;
   readonly #orderWatchers = new Map<string, NodeJS.Timeout>();
   readonly #orderStoppers = new Map<string, () => void>();
   readonly #marketData: MarketDataSource;
@@ -97,18 +98,6 @@ export class Trading212Broker extends Broker implements CandleFeed {
     super(Trading212Broker.NAME);
     this.#api = new Trading212API(options);
     this.#marketData = options.marketData;
-  }
-
-  /**
-   * Trading212 vendor tickers carry a `_<COUNTRY>_<TYPE>` suffix (e.g. `AAPL_US_EQ`) that
-   * external data sources don't recognise. Strip the last two underscore-separated segments
-   * (country + asset type) and join any remaining intra-symbol underscores with dots —
-   * e.g. `BRK_B_US_EQ` → `BRK.B`, the convention most US data providers use for class shares.
-   */
-  static toMarketDataPair(pair: TradingPair) {
-    const segments = pair.base.split('_');
-    const ticker = segments.length > 2 ? segments.slice(0, -2).join('.') : pair.base;
-    return new TradingPair(ticker, pair.counter);
   }
 
   getName() {
@@ -141,16 +130,21 @@ export class Trading212Broker extends Broker implements CandleFeed {
     await this.#api.getAccountCash();
   }
 
+  /** Market data knows an instrument by its symbol too, so every candle request goes through this. */
+  override async toSymbolPair(pair: TradingPair): Promise<TradingPair> {
+    return (await this.#getSymbols()).pairOf(pair);
+  }
+
   async getCandles(pair: TradingPair, request: CandleImportRequest): Promise<Candle[]> {
-    return this.#marketData.getCandles(Trading212Broker.toMarketDataPair(pair), request);
+    return this.#marketData.getCandles(await this.toSymbolPair(pair), request);
   }
 
   async getLatestCandle(pair: TradingPair, intervalInMillis: number): Promise<Candle> {
-    return this.#marketData.getLatestCandle(Trading212Broker.toMarketDataPair(pair), intervalInMillis);
+    return this.#marketData.getLatestCandle(await this.toSymbolPair(pair), intervalInMillis);
   }
 
   async getRecentCandles(pair: TradingPair, count: number, intervalInMillis: number): Promise<Candle[]> {
-    return this.#marketData.getRecentCandles(Trading212Broker.toMarketDataPair(pair), count, intervalInMillis);
+    return this.#marketData.getRecentCandles(await this.toSymbolPair(pair), count, intervalInMillis);
   }
 
   /** Keyed by the pairs asked for, not by the tickers the data source was asked with. */
@@ -159,7 +153,8 @@ export class Trading212Broker extends Broker implements CandleFeed {
     count: number,
     intervalInMillis: number
   ): Promise<Map<string, Candle[]>> {
-    const asked = pairs.map(pair => ({pair, ticker: Trading212Broker.toMarketDataPair(pair)}));
+    const symbols = await this.#getSymbols();
+    const asked = pairs.map(pair => ({pair, ticker: symbols.pairOf(pair)}));
     const byTicker = await this.#marketData.getRecentCandlesForPairs(
       asked.map(({ticker}) => ticker),
       count,
@@ -176,11 +171,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
   }
 
   async watchCandles(pair: TradingPair, intervalInMillis: number, openTimeInISO: string) {
-    const topicId = await this.#marketData.watchCandles(
-      Trading212Broker.toMarketDataPair(pair),
-      intervalInMillis,
-      openTimeInISO
-    );
+    const topicId = await this.#marketData.watchCandles(await this.toSymbolPair(pair), intervalInMillis, openTimeInISO);
     const forwarder = (candle: unknown) => this.emit(topicId, candle);
     this.#marketData.on(topicId, forwarder);
     this.#candleListenerByTopic.set(topicId, forwarder);
@@ -201,12 +192,15 @@ export class Trading212Broker extends Broker implements CandleFeed {
    * The instrument list is several megabytes and Trading212 allows one request per 50 seconds, so
    * it is fetched once and reused. A failed fetch is dropped, so the next caller tries again.
    */
-  async #getInstruments() {
-    this.#instruments ??= this.#api.getInstruments().catch((error: unknown) => {
-      this.#instruments = undefined;
-      throw error;
-    });
-    return this.#instruments;
+  async #getSymbols(): Promise<Trading212Symbols> {
+    this.#symbols ??= this.#api
+      .getInstruments()
+      .then(instruments => new Trading212Symbols(instruments))
+      .catch((error: unknown) => {
+        this.#symbols = undefined;
+        throw error;
+      });
+    return this.#symbols;
   }
 
   /**
@@ -219,13 +213,12 @@ export class Trading212Broker extends Broker implements CandleFeed {
   async watchOrders(intervalInMillis: number = Trading212Broker.ORDER_POLL_INTERVAL_MS) {
     const topicId = randomUUID();
 
-    const [accountInfo, instruments, baseline] = await Promise.all([
+    const [accountInfo, symbols, baseline] = await Promise.all([
       this.#api.getAccountInfo(),
-      this.#getInstruments(),
+      this.#getSymbols(),
       this.#api.getHistoryOrdersPage(),
     ]);
 
-    const tickerToCurrency = new Map(instruments.map(instrument => [instrument.ticker, instrument.currencyCode]));
     let lastSeenId = latestFilledOrderId(baseline.items);
     let stopped = false;
 
@@ -233,8 +226,8 @@ export class Trading212Broker extends Broker implements CandleFeed {
       try {
         for (const item of await fetchFilledOrdersSince(this.#api, lastSeenId)) {
           const ticker = item.order.ticker ?? '';
-          const counter = tickerToCurrency.get(ticker) ?? accountInfo.currencyCode;
-          const pair = new TradingPair(ticker, counter);
+          const counter = symbols.currencyOf(ticker) ?? accountInfo.currencyCode;
+          const pair = new TradingPair(symbols.symbolOf(ticker), counter);
           this.emit(topicId, Trading212BrokerMapper.toFilledOrder(item, pair, accountInfo.currencyCode));
           lastSeenId = Math.max(lastSeenId, item.order.id ?? 0);
         }
@@ -287,8 +280,8 @@ export class Trading212Broker extends Broker implements CandleFeed {
   }
 
   /**
-   * Lists open positions plus account cash. Position currency is the Trading212 ticker
-   * (e.g. "AAPL_US_EQ"); account cash uses the account's `currencyCode` (e.g. "EUR").
+   * Lists open positions plus account cash. A position's currency is its symbol (e.g. "META"), as
+   * strategies name the pair; account cash uses the account's `currencyCode` (e.g. "EUR").
    */
   async listBalances(): Promise<Balance[]> {
     const {balances} = await this.#readBalances();
@@ -296,13 +289,17 @@ export class Trading212Broker extends Broker implements CandleFeed {
   }
 
   async #readBalances(): Promise<{balances: Balance[]; currency: string}> {
-    const [positions, cash, accountInfo] = await Promise.all([
+    const [positions, cash, accountInfo, symbols] = await Promise.all([
       this.#api.getPositions(),
       this.#api.getAccountCash(),
       this.#api.getAccountInfo(),
+      this.#getSymbols(),
     ]);
 
-    const balances = positions.map(position => Trading212BrokerMapper.toBalance(position));
+    const balances = positions.map(position => ({
+      ...Trading212BrokerMapper.toBalance(position),
+      currency: symbols.symbolOf(position.ticker),
+    }));
 
     balances.push({
       available: new Big(cash.free).toFixed(),
@@ -320,8 +317,8 @@ export class Trading212Broker extends Broker implements CandleFeed {
    * conversion fee, as the dollars it can spend.
    */
   override async getAvailableBalances(pair: TradingPair): Promise<ExchangeAvailableBalance> {
-    const {balances, currency} = await this.#readBalances();
-    const base = new Big(balances.find(balance => balance.currency === pair.base)?.available ?? 0);
+    const [{balances, currency}, symbol] = await Promise.all([this.#readBalances(), this.toSymbolPair(pair)]);
+    const base = new Big(balances.find(balance => balance.currency === symbol.base)?.available ?? 0);
     const cash = new Big(balances.find(balance => balance.currency === currency)?.available ?? 0);
     if (pair.counter === currency) {
       return {base, counter: cash};
@@ -400,14 +397,14 @@ export class Trading212Broker extends Broker implements CandleFeed {
   }
 
   async getOpenOrders(pair: TradingPair): Promise<PendingOrder[]> {
-    const orders = await this.#api.getOrders();
+    const [orders, ticker] = await Promise.all([this.#api.getOrders(), this.#tickerOf(pair)]);
     /*
      * VALUE-strategy orders (notional amount in `value` instead of `quantity`) are dropped: neutral
      * `PendingOrder.size` is base-asset units, not notional. Resting stops are not dropped, because
      * a caller that cannot see them cannot tell a protected position from a bare one.
      */
     return orders
-      .filter(order => order.ticker === pair.base && order.quantity != null)
+      .filter(order => order.ticker === ticker && order.quantity != null)
       .map(order => Trading212BrokerMapper.toOpenOrder(order, pair));
   }
 
@@ -416,15 +413,15 @@ export class Trading212Broker extends Broker implements CandleFeed {
   }
 
   async cancelOpenOrders(pair: TradingPair): Promise<string[]> {
-    const orders = await this.#api.getOrders();
-    const matching = orders.filter(order => order.ticker === pair.base);
+    const [orders, ticker] = await Promise.all([this.#api.getOrders(), this.#tickerOf(pair)]);
+    const matching = orders.filter(order => order.ticker === ticker);
     await Promise.all(matching.map(order => this.#api.cancelOrder(order.id)));
     return matching.map(order => `${order.id}`);
   }
 
   async getFills(pair: TradingPair): Promise<Fill[]> {
     const [history, accountInfo] = await Promise.all([
-      this.#api.getHistoryOrders(pair.base),
+      this.#tickerOf(pair).then(ticker => this.#api.getHistoryOrders(ticker)),
       this.#api.getAccountInfo(),
     ]);
     return history
@@ -438,11 +435,10 @@ export class Trading212Broker extends Broker implements CandleFeed {
   }
 
   async getTradingRules(pair: TradingPair): Promise<TradingRules> {
-    const instruments = await this.#getInstruments();
-    const instrument = instruments.find(item => item.ticker === pair.base);
+    const instrument = (await this.#getSymbols()).instrumentOf(pair);
 
     if (!instrument) {
-      throw new Error(`Could not find Trading212 instrument with ticker "${pair.base}".`);
+      throw new Error(`Could not find a Trading212 instrument for "${pair.asString('/')}".`);
     }
 
     if (instrument.currencyCode !== pair.counter) {
@@ -450,6 +446,10 @@ export class Trading212Broker extends Broker implements CandleFeed {
     }
 
     return Trading212BrokerMapper.toTradingRules(instrument, pair);
+  }
+
+  async #tickerOf(pair: TradingPair): Promise<string> {
+    return (await this.#getSymbols()).tickerOf(pair);
   }
 
   async getFeeRates(pair: TradingPair): Promise<FeeRate> {
@@ -502,6 +502,8 @@ export class Trading212Broker extends Broker implements CandleFeed {
 
     // Trading212 encodes side in the sign of `quantity`: positive = BUY, negative = SELL.
     const signedQuantity = options.side === OrderSide.SELL ? -Number(options.size) : Number(options.size);
+    const instrument = (await this.#getSymbols()).instrumentOf(pair);
+    const ticker = instrument?.ticker ?? pair.base;
 
     /*
      * `GOOD_TILL_CANCEL` rather than the `GTC` the limit endpoint takes: the stop endpoints answer
@@ -512,7 +514,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
       const order = await this.#api.placeStopOrder({
         quantity: signedQuantity,
         stopPrice: Number(options.stopPrice),
-        ticker: pair.base,
+        ticker,
         timeValidity: Trading212StopTimeValidity.GOOD_TILL_CANCEL,
       });
       return Trading212BrokerMapper.toPendingOrder(order, pair, options);
@@ -523,7 +525,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
         limitPrice: Number(options.price),
         quantity: signedQuantity,
         stopPrice: Number(options.stopPrice),
-        ticker: pair.base,
+        ticker,
         timeValidity: Trading212StopTimeValidity.GOOD_TILL_CANCEL,
       });
       return Trading212BrokerMapper.toPendingOrder(order, pair, options);
@@ -538,7 +540,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
       const order = await this.#api.placeLimitOrder({
         limitPrice: Number(options.price),
         quantity: signedQuantity,
-        ticker: pair.base,
+        ticker,
         timeValidity: Trading212TimeValidity.DAY,
       });
       return Trading212BrokerMapper.toPendingOrder(order, pair, options);
@@ -549,11 +551,10 @@ export class Trading212Broker extends Broker implements CandleFeed {
      * there, Rolls-Royce on the London exchange does not. Claiming it for one that does not have it
      * misdescribes the order, so the instrument's own answer is used and left out when unknown.
      */
-    const instrument = (await this.#getInstruments()).find(item => item.ticker === pair.base);
     const order = await this.#api.placeMarketOrder({
       extendedHours: instrument?.extendedHours ?? undefined,
       quantity: signedQuantity,
-      ticker: pair.base,
+      ticker,
     });
     return Trading212BrokerMapper.toPendingOrder(order, pair, options);
   }

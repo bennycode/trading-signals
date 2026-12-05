@@ -1,3 +1,4 @@
+import {renameSymbolPairs} from './service/renameSymbolPairs.js';
 import {
   accountAdd,
   accountEdit,
@@ -265,13 +266,22 @@ export async function startServer() {
    * (e.g. an Alpaca "connection limit exceeded" retry loop) cannot block
    * the others or the command surface.
    */
-  monitors.watchMonitor.start().catch((error: unknown) => {
-    logger.error({err: error}, 'Error starting watch monitor');
+  // Pairs saved under a broker's own names are renamed before anything reads them.
+  const renamed = renameSymbolPairs().catch((error: unknown) => {
+    logger.error({err: error}, 'Error renaming saved pairs');
   });
 
-  monitors.strategyMonitor.start().catch((error: unknown) => {
-    logger.error({err: error}, 'Error starting strategy monitor');
-  });
+  void renamed.then(() =>
+    monitors.watchMonitor.start().catch((error: unknown) => {
+      logger.error({err: error}, 'Error starting watch monitor');
+    })
+  );
+
+  void renamed.then(() =>
+    monitors.strategyMonitor.start().catch((error: unknown) => {
+      logger.error({err: error}, 'Error starting strategy monitor');
+    })
+  );
 
   monitors.reportScheduler.start().catch((error: unknown) => {
     logger.error({err: error}, 'Error starting report scheduler');

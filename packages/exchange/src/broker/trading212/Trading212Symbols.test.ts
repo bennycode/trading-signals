@@ -1,0 +1,56 @@
+import {describe, expect, it} from 'vitest';
+import {TradingPair} from '../TradingPair.js';
+import {Trading212Symbols} from './Trading212Symbols.js';
+
+const listing = (ticker: string, shortName: string, currencyCode: string) => ({
+  addedOn: '2018-07-12T07:10:11.000+03:00',
+  currencyCode,
+  name: shortName,
+  shortName,
+  ticker,
+  type: 'STOCK' as const,
+});
+
+/** Names as Trading212 lists them, each the trap it stands for. */
+const symbols = new Trading212Symbols([
+  // Listed as Facebook, so the ticker still says FB.
+  listing('FB_US_EQ', 'META', 'USD'),
+  listing('BRK_B_US_EQ', 'BRK.B', 'USD'),
+  // A London ETF quoted in dollars under the same symbol as the New York stock, listed first.
+  listing('CYBRl_EQ', 'CYBR', 'USD'),
+  listing('CYBR_US_EQ', 'CYBR', 'USD'),
+  // One company, two venues, two currencies.
+  listing('SHOP_US_EQ', 'SHOP', 'USD'),
+  listing('SHOP_CA_EQ', 'SHOP', 'CAD'),
+]);
+
+describe('Trading212Symbols', () => {
+  it('finds a renamed company by the symbol it trades under today', () => {
+    expect(symbols.tickerOf(new TradingPair('META', 'USD'))).toBe('FB_US_EQ');
+    expect(symbols.symbolOf('FB_US_EQ')).toBe('META');
+  });
+
+  it('keeps the dot of a class share', () => {
+    expect(symbols.tickerOf(new TradingPair('BRK.B', 'USD'))).toBe('BRK_B_US_EQ');
+  });
+
+  it('gives a symbol two listings share to the US one, and the other keeps its ticker as its name', () => {
+    expect(symbols.tickerOf(new TradingPair('CYBR', 'USD'))).toBe('CYBR_US_EQ');
+    expect(symbols.symbolOf('CYBRl_EQ'), 'named CYBR it would be traded as the US stock').toBe('CYBRl_EQ');
+    expect(symbols.tickerOf(new TradingPair('CYBRl_EQ', 'USD'))).toBe('CYBRl_EQ');
+  });
+
+  it('tells listings in different currencies apart by the currency', () => {
+    expect(symbols.tickerOf(new TradingPair('SHOP', 'CAD'))).toBe('SHOP_CA_EQ');
+    expect(symbols.tickerOf(new TradingPair('SHOP', 'USD'))).toBe('SHOP_US_EQ');
+  });
+
+  it('still takes a pair named by its Trading212 ticker, as pairs were named before', () => {
+    expect(symbols.pairOf(new TradingPair('FB_US_EQ', 'USD')).asString('/')).toBe('META/USD');
+  });
+
+  it('leaves a name it does not know as it is', () => {
+    expect(symbols.tickerOf(new TradingPair('NOPE', 'USD'))).toBe('NOPE');
+    expect(symbols.symbolOf('NOPE_US_EQ')).toBe('NOPE_US_EQ');
+  });
+});

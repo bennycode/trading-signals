@@ -63,11 +63,21 @@ class MarketDataSourceStub extends MarketDataSource {
   disconnect(): void {}
 }
 
+/** Listings named as on Trading212, where a ticker can keep a name the company has since dropped. */
+const LISTINGS = [
+  {currencyCode: 'USD', name: 'Meta Platforms', shortName: 'META', ticker: 'FB_US_EQ'},
+  {currencyCode: 'USD', name: 'Apple', shortName: 'AAPL', ticker: 'AAPL_US_EQ'},
+  {currencyCode: 'USD', name: 'AMD', shortName: 'AMD', ticker: 'AMD_US_EQ'},
+  {currencyCode: 'USD', name: 'Microsoft', shortName: 'MSFT', ticker: 'MSFT_US_EQ'},
+  {currencyCode: 'USD', name: 'Ford', shortName: 'F', ticker: 'F_US_EQ'},
+].map(listing => ({...listing, addedOn: '2018-07-12T07:10:11.000+03:00', type: 'STOCK' as const}));
+
 describe('Trading212Broker', {concurrent: false}, () => {
   let broker: InstanceType<typeof Trading212Broker>;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockMethods.getInstruments.mockResolvedValue(LISTINGS);
     broker = new Trading212Broker({
       apiKey: 'test',
       apiSecret: 'test',
@@ -89,6 +99,71 @@ describe('Trading212Broker', {concurrent: false}, () => {
 
       expect(asked.mock.calls[0]?.[0].map(pair => pair.asString('/'))).toEqual(['AAPL/USD']);
       expect(bySymbol.get('AAPL_US_EQ/USD'), 'the caller looks the result up by its own pair').toBe(candles);
+    });
+  });
+
+  describe('symbols', () => {
+    it('trades a renamed company by its symbol, under the ticker Trading212 still lists it as', async () => {
+      mockMethods.getAccountInfo.mockResolvedValue({currencyCode: 'USD', id: 1});
+      mockMethods.placeStopOrder.mockResolvedValue({
+        creationTime: '2026-09-13T22:00:00.000Z',
+        id: 7,
+        quantity: -2,
+        status: Trading212OrderStatus.NEW,
+        stopPrice: 500,
+        strategy: 'QUANTITY',
+        ticker: 'FB_US_EQ',
+        type: 'STOP',
+      });
+
+      await broker.placeStopOrder(new TradingPair('META', 'USD'), {side: OrderSide.SELL, size: '2', stopPrice: '500'});
+
+      expect(mockMethods.placeStopOrder.mock.calls[0]?.[0].ticker).toBe('FB_US_EQ');
+    });
+
+    it('reports a position under its symbol, as strategies name the pair', async () => {
+      mockMethods.getPositions.mockResolvedValue([
+        {
+          averagePrice: 400,
+          currentPrice: 500,
+          fxPpl: null,
+          initialFillDate: '2026-09-13T22:00:00.000Z',
+          maxBuy: null,
+          maxSell: 2,
+          pieQuantity: 0,
+          ppl: 200,
+          quantity: 2,
+          ticker: 'FB_US_EQ',
+        },
+      ]);
+      mockMethods.getAccountCash.mockResolvedValue({free: 100});
+      mockMethods.getAccountInfo.mockResolvedValue({currencyCode: 'USD', id: 1});
+
+      const balances = await broker.listBalances();
+
+      expect(balances.map(balance => balance.currency)).toEqual(['META', 'USD']);
+      expect((await broker.getAvailableBalances(new TradingPair('META', 'USD'))).base.toFixed()).toBe('2');
+    });
+
+    it('finds the open orders of a symbol, and still of the ticker pairs were named by before', async () => {
+      mockMethods.getOrders.mockResolvedValue([
+        {
+          creationTime: '2026-09-13T22:00:00.000Z',
+          id: 7,
+          quantity: -2,
+          status: Trading212OrderStatus.NEW,
+          stopPrice: 500,
+          strategy: 'QUANTITY',
+          ticker: 'FB_US_EQ',
+          type: 'STOP',
+        },
+      ]);
+
+      const bySymbol = await broker.getOpenOrders(new TradingPair('META', 'USD'));
+      const byTicker = await broker.getOpenOrders(new TradingPair('FB_US_EQ', 'USD'));
+
+      expect(bySymbol.map(order => order.id)).toEqual(['7']);
+      expect(byTicker.map(order => order.id)).toEqual(['7']);
     });
   });
 
