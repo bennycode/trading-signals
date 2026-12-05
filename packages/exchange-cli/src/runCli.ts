@@ -259,13 +259,15 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
 
 /**
  * The currency of an instrument named by its Trading212 ticker, or by its symbol, where the US listing
- * wins as it does when the broker translates the symbol. `--counter` picks any other listing.
+ * wins as it does when the broker translates the symbol. `--counter` picks any other listing, and has
+ * to where a symbol is listed several times abroad only.
  */
 function currencyOf(instruments: readonly Instrument[], name: string) {
   const bySymbol = instruments.filter(instrument => instrument.symbol === name);
   const found =
     instruments.find(instrument => instrument.ticker === name) ??
     bySymbol.find(instrument => instrument.ticker.endsWith('_US_EQ')) ??
-    bySymbol[0];
+    // Several listings abroad and none in the US: which one is meant is the user's to say, with --counter.
+    (bySymbol.length === 1 ? bySymbol[0] : undefined);
   return found?.currency;
 }

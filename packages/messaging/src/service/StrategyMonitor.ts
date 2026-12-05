@@ -16,7 +16,6 @@ import {SqliteOrderJournal, SqliteOwnershipStore} from '../database/models/Accou
 import {Strategy, type StrategyAttributes} from '../database/models/Strategy.js';
 import {logger} from '../logger.js';
 import type {PlatformDispatcher} from './PlatformDispatcher.js';
-import {renameAccountPairs, startingPair} from './renameSymbolPairs.js';
 import {errorMessage, fillMessage, finishMessage, strategyMessage, unconfirmedStop} from './strategyMessages.js';
 
 interface ActiveSession {
@@ -113,15 +112,6 @@ export class StrategyMonitor {
     }
 
     if (isAccountStrategy(row.strategyName)) {
-      try {
-        await renameAccountPairs(db, account.id, this.#servicesFor(account).broker);
-      } catch (error) {
-        await this.#tell(row, errorMessage(row, error, 'could not start'));
-        throw error;
-      }
-      if (this.#sessions.has(row.id)) {
-        return;
-      }
       this.#sessions.set(row.id, {
         ...this.#driveOnAccount(row, account),
         accountId: account.id,
@@ -147,8 +137,6 @@ export class StrategyMonitor {
   }
 
   async #subscribePair(row: StrategyAttributes, account: AccountAttributes): Promise<void> {
-    // Inside its start, so removing it meanwhile waits for the rename too. Its own pair it renames as it starts.
-    await renameAccountPairs(db, account.id, this.#servicesFor(account).broker);
     const config: unknown = JSON.parse(row.config);
 
     const strategy = createStrategy(row.strategyName, config);
@@ -309,7 +297,8 @@ export class StrategyMonitor {
       void this.#tell(row, strategyMessage(row, text));
     };
     const {broker, runtime} = this.#servicesFor(account);
-    const pair = await startingPair(db, account.id, row.pair, broker);
+    // A pair named by the broker's own ticker (Trading212's `FB_US_EQ`) runs under the name its position is reported by.
+    const pair = await broker.toSymbolPair(TradingPair.fromString(row.pair, ','));
     return runtime.addOnCandles(strategy, {id: String(row.id), pair});
   }
 

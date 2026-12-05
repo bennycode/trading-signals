@@ -64,10 +64,13 @@ export class Trading212Symbols {
     return symbol && this.#named.get(symbol) === instrument ? symbol : ticker;
   }
 
-  /** The pair under its one name, whichever way it was named. */
+  /**
+   * The pair under its one name, whichever way it was named. The currency stays as given, so a pair in
+   * the wrong one is still refused where trading rules are read instead of quietly traded in another.
+   */
   pairOf(pair: TradingPair): TradingPair {
     const instrument = this.instrumentOf(pair);
-    return instrument ? new TradingPair(this.symbolOf(instrument.ticker), instrument.currencyCode) : pair;
+    return instrument ? new TradingPair(this.symbolOf(instrument.ticker), pair.counter) : pair;
   }
 
   /**
@@ -79,15 +82,9 @@ export class Trading212Symbols {
   marketPairOf(pair: TradingPair): TradingPair {
     const instrument = this.instrumentOf(pair);
     const ticker = instrument?.ticker ?? pair.base;
-    if (ticker.endsWith('_US_EQ')) {
-      const symbol = this.symbolOf(ticker);
-      if (symbol !== ticker) {
-        return new TradingPair(symbol, pair.counter);
-      }
-      if (!instrument?.shortName) {
-        return new TradingPair(ticker.replace(/_US_EQ$/, '').replaceAll('_', '.'), pair.counter);
-      }
+    if (!ticker.endsWith('_US_EQ')) {
+      return new TradingPair(ticker, pair.counter);
     }
-    return new TradingPair(ticker, pair.counter);
+    return new TradingPair(instrument?.shortName ?? ticker.replace(/_US_EQ$/, '').replaceAll('_', '.'), pair.counter);
   }
 }

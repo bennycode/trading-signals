@@ -206,12 +206,17 @@ export class Trading212Broker extends Broker implements CandleFeed {
     return this.#instruments;
   }
 
+  /**
+   * The names of every instrument, or none where the list cannot be read, e.g. for a key without the
+   * `metadata` scope: pairs then go out under the names they were given, as Trading212 tickers.
+   */
   #getSymbols(): Promise<Trading212Symbols> {
     this.#symbols ??= this.listInstruments().then(
       instruments => new Trading212Symbols(instruments),
       (error: unknown) => {
         this.#symbols = undefined;
-        throw error;
+        console.warn(`Trading212 instrument names are unavailable: ${error instanceof Error ? error.message : error}`);
+        return new Trading212Symbols([]);
       }
     );
     return this.#symbols;
@@ -449,7 +454,8 @@ export class Trading212Broker extends Broker implements CandleFeed {
   }
 
   async getTradingRules(pair: TradingPair): Promise<TradingRules> {
-    const instrument = (await this.#getSymbols()).instrumentOf(pair);
+    // Read strictly: the rules of an instrument nobody can find are not guessed.
+    const instrument = new Trading212Symbols(await this.listInstruments()).instrumentOf(pair);
 
     if (!instrument) {
       throw new Error(`Could not find a Trading212 instrument for "${pair.asString('/')}".`);

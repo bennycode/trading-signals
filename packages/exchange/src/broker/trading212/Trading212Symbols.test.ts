@@ -69,6 +69,15 @@ describe('Trading212Symbols', () => {
     );
   });
 
+  it('keeps the currency a pair was given, so a pair in the wrong one is refused rather than traded', () => {
+    expect(symbols.pairOf(new TradingPair('FB_US_EQ', 'EUR')).asString('/')).toBe('META/EUR');
+  });
+
+  it('asks market data for a US listing by its symbol even where that is a currency', () => {
+    const withCash = new Trading212Symbols([listing('USD_US_EQ', 'USD', 'USD')]);
+    expect(withCash.marketPairOf(new TradingPair('USD_US_EQ', 'USD')).asString('/')).toBe('USD/USD');
+  });
+
   it('names an instrument by its ticker where its symbol is a currency, so it is not read as cash', () => {
     const withCash = new Trading212Symbols([listing('USD_US_EQ', 'USD', 'USD'), listing('SAPd_EQ', 'SAP', 'EUR')]);
     expect(withCash.symbolOf('USD_US_EQ')).toBe('USD_US_EQ');

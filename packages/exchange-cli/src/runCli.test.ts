@@ -368,6 +368,16 @@ describe('runCli', {concurrent: false}, () => {
     expect(broker.placeMarketOrder.mock.calls.map(([pair]) => pair.asString('/'))).toEqual(['VOD/USD', 'SHOP/CAD']);
   });
 
+  it('asks for --counter where a symbol is listed several times abroad and not in the US', async () => {
+    const {deps, listInstruments} = setup();
+    listInstruments.mockResolvedValue([
+      {currency: 'EUR', name: 'Airbus', symbol: 'AIR', ticker: 'AIRp_EQ'},
+      {currency: 'GBX', name: 'Airbus', symbol: 'AIR', ticker: 'AIRl_EQ'},
+    ]);
+
+    await expect(runCli(['buy', 'AIR', '1', '--broker', 'trading212'], deps)).rejects.toThrow('--counter');
+  });
+
   it('passes limit orders through and skips metadata with --counter', async () => {
     const {broker, listInstruments, run} = setup();
     await run(['sell', 'AAPL', '1.2', '--limit', '150', '--counter', 'USD']);

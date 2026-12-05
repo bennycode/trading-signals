@@ -3,7 +3,7 @@ import {OrderPosition, OrderSide} from '@typedtrader/exchange';
 import {AccountLedger, AccountRuntime} from 'trading-strategies';
 import {logger} from '../logger.js';
 import type * as Exchange from '@typedtrader/exchange';
-import type {Broker, Fill, getBrokerClient, TradingPair} from '@typedtrader/exchange';
+import type {Fill, getBrokerClient, TradingPair} from '@typedtrader/exchange';
 import type {Mock} from 'vitest';
 
 type ExchangeModule = typeof Exchange;
@@ -53,17 +53,6 @@ vi.mock(import('@typedtrader/exchange'), async importActual => {
     TradingPair: {fromString: vi.fn(() => ({base: 'BTC', counter: 'USD'}))} as unknown as typeof TradingPair,
   };
 });
-
-const renameAccountPairs = vi.hoisted(() => vi.fn(async () => {}));
-
-/** Renames nothing on the account, and asks the broker for the name a strategy's pair has now. */
-vi.mock(import('./renameSymbolPairs.js'), () => ({
-  renameAccountPairs,
-  startingPair: async (_db: unknown, _accountId: number, saved: string, broker: Pick<Broker, 'toSymbolPair'>) => {
-    const {TradingPair} = await import('@typedtrader/exchange');
-    return broker.toSymbolPair(TradingPair.fromString(saved, ','));
-  },
-}));
 
 vi.mock(import('trading-strategies'), async importActual => {
   const actual = await importActual();
@@ -253,21 +242,7 @@ describe('StrategyMonitor candle strategies', {concurrent: false}, () => {
     await monitor.stop();
   });
 
-  it("renames its account's saved pairs before it starts", async () => {
-    stubCandleRuns();
-    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
-
-    await monitor.subscribeToStrategy(createStrategyRow({id: 5}));
-
-    expect(renameAccountPairs, 'before the account reads who owns what').toHaveBeenCalledWith(
-      expect.anything(),
-      7,
-      expect.anything()
-    );
-    await monitor.stop();
-  });
-
-  it("renames a pair saved under the broker's own name before it runs on it", async () => {
+  it("runs a pair saved under the broker's own ticker under the name its position is reported by", async () => {
     const {addOnCandles} = stubCandleRuns();
     const {getBrokerClient} = await import('@typedtrader/exchange');
     const symbol = {base: 'META', counter: 'USD'};
