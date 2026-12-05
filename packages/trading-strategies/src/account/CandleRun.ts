@@ -81,6 +81,9 @@ export class CandleRun {
       if (ownedBefore === undefined && ledger.ownerOf(this.#pair) === this.#id) {
         const others = ledger.ownedBy(this.#id).filter(pair => pair.asString('/') !== this.#pair.asString('/'));
         await ledger.disown(this.#id, new Set(others.map(pair => pair.asString('/')))).catch(() => undefined);
+        if (ledger.ownerOf(this.#pair) === undefined) {
+          ledger.unfollow(this.#pair);
+        }
       }
       throw error;
     }
@@ -204,6 +207,8 @@ export class CandleRun {
 
   async #finish(options?: {cancelOpenOrders: boolean}): Promise<void> {
     await this.#host.settled();
+    // A fill still queued, because reading the account failed, is handed over before the run ends.
+    await this.#inTurn(() => this.#deliverFills());
     const {ledger, router} = this.#host;
     if (options?.cancelOpenOrders) {
       await this.#inTurn(async () => {

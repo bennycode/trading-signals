@@ -580,6 +580,75 @@ describe('AccountRuntime on candles, third review', {concurrent: false}, () => {
     broker.processCandle(candle(2, '80'));
     await vi.waitFor(() => expect(buyer.fills, 'its limit filled before the cancel landed').toHaveLength(1));
   });
+
+  it('does not buy again on a decision made before its lost buy turned out to have filled', async () => {
+    const {broker, decided, minute, runtime} = createAccount();
+    const buyer = strategy(decided, ({pair}) => {
+      if (decided.length === 2) {
+        broker.processCandle(candle(2, '80'));
+      }
+      return [{orders: [limitAt('90')], pair}];
+    });
+    await runtime.addOnCandles(buyer, {id: 'candles', pair: aapl});
+    const place = broker.placeLimitOrder.bind(broker);
+    vi.spyOn(broker, 'placeLimitOrder').mockImplementationOnce(async (...args) => {
+      await place(...args);
+      throw timedOut();
+    });
+    await minute(1, '100');
+    vi.spyOn(broker, 'getOpenOrders').mockResolvedValueOnce([]);
+
+    await minute(2, '100');
+
+    expect(await broker.getOpenOrders(aapl), 'its decision never saw the fill, so it decides again first').toEqual([]);
+  });
+
+  it('still tells the fill of a lost buy for its own after reading the account failed while taking it', async () => {
+    const {broker, decided, failures, minute, router, runtime} = createAccount();
+    const buyer = strategy(decided, ({pair}) => (decided.length === 1 ? [{orders: [limitAt('90')], pair}] : []));
+    await runtime.addOnCandles(buyer, {id: 'candles', pair: aapl});
+    const place = broker.placeLimitOrder.bind(broker);
+    vi.spyOn(broker, 'placeLimitOrder').mockImplementationOnce(async (...args) => {
+      await place(...args);
+      throw timedOut();
+    });
+    await minute(1, '100');
+    const list = broker.listBalances.bind(broker);
+    vi.spyOn(broker, 'listBalances').mockImplementationOnce(list).mockRejectedValueOnce(new Error('balances are down'));
+
+    await minute(2, '80');
+
+    expect(failures, 'the first try at handing it over').toContain('balances are down');
+    expect(buyer.fills, 'its journal entry was gone by the second try').toHaveLength(1);
+    expect(await router.placedBy('other', aapl, buyer.fills[0]?.order_id ?? ''), 'and no other strategy').toBe(false);
+  });
+
+  it('hands over a fill still queued before it reports a stop as done', async () => {
+    const {broker, decided, failures, minute, runtime} = createAccount();
+    const buyer = strategy(decided, ({pair}) => (decided.length === 1 ? [{orders: [limitAt('90')], pair}] : []));
+    const stop = await runtime.addOnCandles(buyer, {id: 'candles', pair: aapl});
+    await minute(1, '100');
+    vi.spyOn(broker, 'listBalances').mockRejectedValueOnce(new Error('balances are down'));
+    broker.processCandle(candle(2, '80'));
+    await runtime.settled('candles');
+
+    await stop();
+
+    expect(failures).toEqual(['balances are down']);
+    expect(buyer.fills, 'its last fill, though no candle came after it').toHaveLength(1);
+  });
+
+  it('stops reading the orders of a pair a failed start gave back', async () => {
+    const {decided, ledger, runtime} = createAccount();
+    const broken = strategy(decided, () => []);
+    broken.init = async () => {
+      throw new Error('no history');
+    };
+
+    await expect(runtime.addOnCandles(broken, {id: 'candles', pair: aapl})).rejects.toThrow('no history');
+
+    expect((await ledger.read()).openOrders.has('AAPL/USD')).toBe(false);
+  });
 });
 
 describe('OrdersAwaitingFill', () => {

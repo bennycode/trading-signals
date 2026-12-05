@@ -12,7 +12,7 @@ import type {AccountSnapshot} from './AccountLedger.js';
  */
 const FILL_REPORT_GRACE_IN_MS = 2 * ONE_MINUTE_IN_MS;
 /** An order gone from the book this long is forgotten: cancelled, or filled with its fill long heard. */
-const FORGOTTEN_AFTER_MS = 24 * 60 * ONE_MINUTE_IN_MS;
+export const FORGOTTEN_AFTER_MS = 24 * 60 * ONE_MINUTE_IN_MS;
 
 /**
  * The orders a candle strategy placed whose fill it has not heard yet. Only their fills reach it: an
