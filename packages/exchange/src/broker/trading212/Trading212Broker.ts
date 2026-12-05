@@ -232,7 +232,12 @@ export class Trading212Broker extends Broker implements CandleFeed {
   async watchOrders(intervalInMillis: number = Trading212Broker.ORDER_POLL_INTERVAL_MS) {
     const topicId = randomUUID();
 
-    const [accountInfo, baseline] = await Promise.all([this.#api.getAccountInfo(), this.#api.getHistoryOrdersPage()]);
+    // The names are read up front too, so a key that cannot read them fails here rather than on a later tick.
+    const [accountInfo, baseline] = await Promise.all([
+      this.#api.getAccountInfo(),
+      this.#api.getHistoryOrdersPage(),
+      this.#getSymbols(),
+    ]);
 
     let lastSeenId = latestFilledOrderId(baseline.items);
     let stopped = false;

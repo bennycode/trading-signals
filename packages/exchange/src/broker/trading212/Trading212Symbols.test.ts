@@ -81,7 +81,10 @@ describe('Trading212Symbols', () => {
     const twice = new Trading212Symbols([listing('ABCa_EQ', 'ABC', 'EUR'), listing('ABCd_EQ', 'ABC', 'EUR')]);
     expect(twice.symbolOf('ABCa_EQ')).toBe('ABCa_EQ');
     expect(twice.symbolOf('ABCd_EQ')).toBe('ABCd_EQ');
-    expect(twice.instrumentOf(new TradingPair('ABC', 'EUR')), 'which one is not guessed').toBeUndefined();
+    expect(() => twice.marketPairOf(new TradingPair('ABC', 'EUR')), 'which one is not guessed').toThrow(
+      'Trading212 ticker'
+    );
+    expect(twice.tickerOf(new TradingPair('ABCd_EQ', 'EUR'))).toBe('ABCd_EQ');
   });
 
   it('asks market data for a US listing by its symbol even where that is a currency', () => {

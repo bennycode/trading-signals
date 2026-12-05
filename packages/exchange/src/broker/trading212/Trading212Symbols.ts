@@ -50,9 +50,17 @@ export class Trading212Symbols {
     }
   }
 
-  /** The instrument a pair names, by its symbol, or by its Trading212 ticker as pairs were named before. */
+  /**
+   * The instrument a pair names, by its symbol, or by its Trading212 ticker as pairs were named before.
+   * Throws for a symbol several listings abroad share, which would otherwise be traded, or priced by a
+   * feed, as whatever else carries that symbol.
+   */
   instrumentOf(pair: TradingPair): Instrument | undefined {
-    return this.#byListing.get(keyOf(pair.base, pair.counter)) ?? this.#byTicker.get(pair.base) ?? undefined;
+    const listed = this.#byListing.get(keyOf(pair.base, pair.counter));
+    if (listed === null) {
+      throw new Error(`"${pair.asString('/')}" names several Trading212 listings. Name it by its Trading212 ticker.`);
+    }
+    return listed ?? this.#byTicker.get(pair.base);
   }
 
   /** The Trading212 ticker of a pair, or its base unchanged when no instrument is known by it. */

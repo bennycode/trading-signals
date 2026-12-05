@@ -188,6 +188,14 @@ describe('Trading212Broker', {concurrent: false}, () => {
       await expect(broker.cancelOpenOrders(new TradingPair('META', 'USD'))).rejects.toThrow('metadata');
     });
 
+    it('fails to watch fills with a key that cannot read instrument names, rather than on a later poll', async () => {
+      mockMethods.getInstruments.mockRejectedValue(new Error('403 Forbidden: missing scope metadata'));
+      mockMethods.getAccountInfo.mockResolvedValue({currencyCode: 'EUR', id: 1});
+      mockMethods.getHistoryOrdersPage.mockResolvedValue({items: [], nextPagePath: null});
+
+      await expect(broker.watchOrders(1_000)).rejects.toThrow('metadata');
+    });
+
     it('finds the open orders of a symbol, and still of the ticker pairs were named by before', async () => {
       mockMethods.getOrders.mockResolvedValue([
         {

@@ -41,7 +41,7 @@ const FILL: Fill = {
   side: OrderSide.BUY,
   size: '1',
 };
-const INSTRUMENTS = [{currency: 'GBX', isin: 'GB00B63H8491', name: 'Rolls-Royce', ticker: 'RRl_EQ'}];
+const INSTRUMENTS = [{currency: 'GBX', isin: 'GB00B63H8491', name: 'Rolls-Royce', symbol: 'RR.', ticker: 'RRl_EQ'}];
 const ONE_DAY_IN_MS = 86_400_000;
 /** A real calendar day, so a card asked for a date lands on a bar instead of on the epoch. */
 const DAY_ZERO = Date.parse('2026-01-01T00:00:00Z');
@@ -339,10 +339,13 @@ describe('runCli', {concurrent: false}, () => {
     expect(broker.verifyCredentials).toHaveBeenCalledOnce();
   });
 
-  it.each(['rolls', 'rRl_EQ', 'GB00B63H8491'])('searches instrument names, tickers and ISINs: %s', async query => {
-    const {run} = setup();
-    expect(await run(['instruments', query])).toEqual({json: INSTRUMENTS});
-  });
+  it.each(['rolls', 'rRl_EQ', 'rr.', 'GB00B63H8491'])(
+    'searches instrument names, tickers, symbols and ISINs: %s',
+    async query => {
+      const {run} = setup();
+      expect(await run(['instruments', query])).toEqual({json: INSTRUMENTS});
+    }
+  );
 
   it('resolves Trading212 currency before placing an order', async () => {
     const {broker, deps} = setup();

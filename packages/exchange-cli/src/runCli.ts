@@ -60,7 +60,7 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
         const query = search.toLowerCase();
         return {
           json: (await listInstruments(search)).filter(instrument =>
-            [instrument.ticker, instrument.name, instrument.isin ?? ''].some(field =>
+            [instrument.ticker, instrument.symbol ?? '', instrument.name, instrument.isin ?? ''].some(field =>
               field.toLowerCase().includes(query)
             )
           ),
