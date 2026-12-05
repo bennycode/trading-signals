@@ -241,7 +241,14 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
   /** Forgets a strategy removed for good, after any decision of it still under way. */
   async remove(strategyId: string): Promise<void> {
     await this.settled(strategyId);
+    const owned = this.#ledger.ownedBy(strategyId);
     await this.#router.forget(strategyId);
+    // Its pairs nobody owns now are no longer read on every snapshot.
+    for (const pair of owned) {
+      if (this.#ledger.ownerOf(pair) === undefined) {
+        this.#ledger.unfollow(pair);
+      }
+    }
   }
 
   /**

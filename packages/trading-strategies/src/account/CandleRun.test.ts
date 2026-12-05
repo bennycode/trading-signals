@@ -808,6 +808,18 @@ describe('AccountRuntime on candles, when it stops', {concurrent: false}, () => 
     expect(ledger.ownerOf(aapl), 'the pair it took is given back').toBeUndefined();
   });
 
+  it("stops reading the orders of a removed strategy's pairs nobody owns now", async () => {
+    const {broker, ledger, runtime} = createAccount();
+    await ledger.claim(aapl, 'gone');
+    ledger.follow(aapl);
+    const read = vi.spyOn(broker, 'getOpenOrders');
+
+    await runtime.remove('gone');
+    await ledger.read();
+
+    expect(read, 'its pair is no longer read').not.toHaveBeenCalledWith(aapl);
+  });
+
   it('tells at once about a strategy that is not running', async () => {
     const {runtime} = createAccount();
 

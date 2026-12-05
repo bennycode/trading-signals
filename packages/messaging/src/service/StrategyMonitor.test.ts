@@ -42,7 +42,7 @@ const {mockAccountModel, mockStrategy, mockStrategyModel} = vi.hoisted(() => {
       destroy: vi.fn(),
       findAllOrderedById: vi.fn((): StrategyAttributes[] => []),
       findByAccountIds: vi.fn(),
-      findByPk: vi.fn(),
+      findByPk: vi.fn<(id: number) => StrategyAttributes | undefined>(),
       updateConfig: vi.fn(),
       updateState: vi.fn(),
     },
@@ -604,7 +604,7 @@ describe('StrategyMonitor candle strategies', {concurrent: false}, () => {
     const stopping = Promise.withResolvers<void>();
     stop.mockImplementationOnce(() => stopping.promise);
     mockStrategyModel.findByAccountIds.mockReturnValue([row]);
-    mockStrategyModel.findByPk.mockReturnValue(row);
+    mockStrategyModel.findByPk.mockImplementation(id => createStrategyRow({id}));
 
     const restarting = monitor.restartForAccount(7);
     const adding = monitor.subscribeToStrategy(createStrategyRow({id: 6}));
@@ -637,6 +637,29 @@ describe('StrategyMonitor candle strategies', {concurrent: false}, () => {
     await restarting;
 
     expect(addOnCandles, 'started once, not again by the restart').toHaveBeenCalledTimes(1);
+    await monitor.stop();
+  });
+
+  it('does not start a strategy that was removed while it waited for its account to restart', async () => {
+    const {addOnCandles, stop} = stubCandleRuns();
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+    const row = createStrategyRow({id: 5});
+    await monitor.subscribeToStrategy(row);
+    const stopping = Promise.withResolvers<void>();
+    stop.mockImplementationOnce(() => stopping.promise);
+    mockStrategyModel.findByAccountIds.mockReturnValue([row]);
+    mockStrategyModel.findByPk.mockImplementation(id => (id === 5 ? row : undefined));
+
+    const restarting = monitor.restartForAccount(7);
+    const adding = monitor.subscribeToStrategy(createStrategyRow({id: 6}));
+    stopping.resolve();
+    await restarting;
+    await adding;
+
+    expect(
+      addOnCandles.mock.calls.map(([, run]) => run.id),
+      'strategy 6 has no row any more, so only 5 runs again'
+    ).toEqual(['5', '5']);
     await monitor.stop();
   });
 

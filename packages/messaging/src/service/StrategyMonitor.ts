@@ -93,8 +93,16 @@ export class StrategyMonitor {
    * Start a new TradingSession for a persisted strategy row.
    */
   async subscribeToStrategy(row: StrategyAttributes): Promise<void> {
-    await this.#restarting.get(row.accountId);
-    await this.#subscribe(row);
+    const restarting = this.#restarting.get(row.accountId);
+    if (!restarting) {
+      return this.#subscribe(row);
+    }
+    await restarting;
+    // Read again after the wait: it may have been removed, or changed, meanwhile.
+    const fresh = Strategy.findByPk(row.id);
+    if (fresh && !this.#removing.has(row.id)) {
+      await this.#subscribe(fresh);
+    }
   }
 
   async #subscribe(row: StrategyAttributes): Promise<void> {
