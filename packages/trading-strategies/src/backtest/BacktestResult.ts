@@ -49,6 +49,8 @@ export interface BacktestPerformanceSummary {
 }
 
 export interface BacktestResult {
+  /** Decisions that failed, so a strategy that threw is not mistaken for one that chose to wait. */
+  failures: BacktestFailure[];
   /** Final amount of the base asset after the backtest. */
   finalBaseBalance: Big;
   /** Final amount of the counter asset after the backtest. */
@@ -73,6 +75,13 @@ export interface BacktestResult {
    * strategy keeps deciding, as it does live.
    */
   skippedAdvices: BacktestSkippedAdvice[];
+}
+
+/** A decision that failed, e.g. a strategy that threw. The run goes on to the next candle, as live. */
+export interface BacktestFailure {
+  /** The ISO timestamp of the candle the failure happened on. */
+  openTimeInISO: string;
+  reason: string;
 }
 
 export interface BacktestSkippedAdvice {

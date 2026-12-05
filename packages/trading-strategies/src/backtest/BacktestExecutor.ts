@@ -1,6 +1,6 @@
 import Big from 'big.js';
 import {ONE_MINUTE_IN_MS} from '@typedtrader/exchange';
-import type {Candle, Fill} from '@typedtrader/exchange';
+import type {Candle, Fill, TradingPair} from '@typedtrader/exchange';
 import {AccountLedger} from '../account/AccountLedger.js';
 import {AccountRuntime, type CandleStrategy, type Decision, type DecisionOutcome} from '../account/AccountRuntime.js';
 import {InMemoryOrderJournal} from '../account/OrderJournal.js';
@@ -9,6 +9,7 @@ import {InMemoryOwnershipStore} from '../account/OwnershipStore.js';
 import type {OrderAdvice} from '../trader/TradingSessionTypes.js';
 import type {BacktestConfig} from './BacktestConfig.js';
 import type {
+  BacktestFailure,
   BacktestPerformanceSummary,
   BacktestResult,
   BacktestSkippedAdvice,
@@ -57,58 +58,46 @@ export class BacktestExecutor {
     const now = () => clock.now;
     const ledger = new AccountLedger({broker, store: new InMemoryOwnershipStore()});
     const router = new OrderRouter({broker, journal: new InMemoryOrderJournal(), ledger, now});
-    // A candle strategy reads only its own instrument's history.
     const market = {
       getRecentCandles: broker.getRecentCandles.bind(broker),
-      getRecentCandlesForPairs: async () => new Map(),
+      getRecentCandlesForPairs: async (pairs: readonly TradingPair[], count: number, intervalInMillis: number) => {
+        const byPair = new Map<string, Candle[]>();
+        for (const pair of pairs) {
+          byPair.set(pair.asString('/'), await broker.getRecentCandles(pair, count, intervalInMillis));
+        }
+        return byPair;
+      },
     };
     const runtime = new AccountRuntime({candles: broker, ledger, market, now, router});
 
     const trades: BacktestTrade[] = [];
     const skippedAdvices: BacktestSkippedAdvice[] = [];
-    let totalFees = new Big(0);
+    // As live, a failed decision is retried on the next candle; it is reported, not hidden.
+    const failures: BacktestFailure[] = [];
+    runtime.on('failure', (_id, error) =>
+      failures.push({openTimeInISO: new Date(clock.now).toISOString(), reason: error.message})
+    );
     const firstOpenPrice = first ? new Big(first.open) : new Big(0);
     const initialPortfolioValue = initialBaseBalance.mul(firstOpenPrice).plus(initialCounterBalance);
     const equityCurve = [initialPortfolioValue];
     const tracked = this.#tracking(strategy, skippedAdvices, () => new Date(clock.now).toISOString());
 
-    const stop = await runtime.addOnCandles(tracked, {id: RUN_ID, pair: tradingPair});
-    for (const candle of candles) {
-      clock.now = candle.openTimeInMillis;
-      /*
-       * Labelled with the pair being traded: a market-data feed can name the instrument differently
-       * from the broker (Trading212's AAPL_US_EQ is AAPL to the feed), and the broker only matches
-       * orders against, and streams, candles of their own pair. Strategies decide on one-minute
-       * candles, so an hourly or daily one is handed to them as one step of that length.
-       */
-      const fills = broker.processCandle({
-        ...candle,
-        base: tradingPair.base,
-        counter: tradingPair.counter,
-        sizeInMillis: ONE_MINUTE_IN_MS,
-      });
-      for (const fill of fills) {
-        trades.push(this.#trade(fill));
-        totalFees = totalFees.plus(fill.fee);
+    // However the replay ends, the strategy and the ledger let go of the caller's broker.
+    try {
+      const stop = await runtime.addOnCandles(tracked, {id: RUN_ID, pair: tradingPair});
+      try {
+        await this.#replay(candles, {broker, clock, equityCurve, runtime, skippedAdvices, trades, tradingPair});
+      } finally {
+        /*
+         * Orders never filled come off the book, as when a live strategy is stopped. That releases
+         * their held balances, so the final stats reflect what the portfolio actually holds.
+         */
+        await stop({cancelOpenOrders: true});
       }
-      // The run decides in turns; its turn settling means the candle and the fills before it are done.
-      await runtime.settled(RUN_ID);
-      equityCurve.push(await this.#calculatePortfolioValue(new Big(candle.close)));
-      /*
-       * A live monitor stops a strategy whose order was refused for good. Trading on past that point
-       * would measure a run that never happens.
-       */
-      if (skippedAdvices.length > 0) {
-        break;
-      }
+    } finally {
+      await ledger.stop();
     }
-
-    /*
-     * Orders never filled come off the book, as when a live strategy is stopped. That releases their
-     * held balances, so the final stats reflect what the portfolio actually holds.
-     */
-    await stop({cancelOpenOrders: true});
-    await ledger.stop();
+    const totalFees = trades.reduce((sum, trade) => sum.plus(trade.fee), new Big(0));
 
     const finalBalances = await broker.getAvailableBalances(tradingPair);
     const lastCandle = candles.at(-1);
@@ -126,6 +115,7 @@ export class BacktestExecutor {
     });
 
     return {
+      failures,
       finalBaseBalance: finalBalances.base,
       finalCounterBalance: finalBalances.counter,
       initialBaseBalance,
@@ -137,6 +127,49 @@ export class BacktestExecutor {
       totalFees,
       trades,
     };
+  }
+
+  async #replay(
+    candles: readonly Candle[],
+    run: {
+      broker: BacktestConfig['broker'];
+      clock: {now: number};
+      equityCurve: Big[];
+      runtime: AccountRuntime;
+      skippedAdvices: readonly BacktestSkippedAdvice[];
+      trades: BacktestTrade[];
+      tradingPair: TradingPair;
+    }
+  ): Promise<void> {
+    const {broker, clock, equityCurve, runtime, skippedAdvices, trades, tradingPair} = run;
+    for (const candle of candles) {
+      clock.now = candle.openTimeInMillis;
+      /*
+       * Labelled with the pair being traded: a market-data feed can name the instrument differently
+       * from the broker (Trading212's AAPL_US_EQ is AAPL to the feed), and the broker only matches
+       * orders against, and streams, candles of their own pair. Strategies decide on one-minute
+       * candles, so an hourly or daily one is handed to them as one step of that length.
+       */
+      const fills = broker.processCandle({
+        ...candle,
+        base: tradingPair.base,
+        counter: tradingPair.counter,
+        sizeInMillis: ONE_MINUTE_IN_MS,
+      });
+      for (const fill of fills) {
+        trades.push(this.#trade(fill));
+      }
+      // The run decides in turns; its turn settling means the candle and the fills before it are done.
+      await runtime.settled(RUN_ID);
+      equityCurve.push(await this.#calculatePortfolioValue(new Big(candle.close)));
+      /*
+       * A live monitor stops a strategy whose order was refused for good. Trading on past that point
+       * would measure a run that never happens.
+       */
+      if (skippedAdvices.length > 0) {
+        break;
+      }
+    }
   }
 
   /**
