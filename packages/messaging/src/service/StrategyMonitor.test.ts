@@ -3,7 +3,7 @@ import {OrderPosition, OrderSide} from '@typedtrader/exchange';
 import {AccountLedger, AccountRuntime} from 'trading-strategies';
 import {logger} from '../logger.js';
 import type * as Exchange from '@typedtrader/exchange';
-import type {Fill, getBrokerClient, TradingPair} from '@typedtrader/exchange';
+import type {Broker, Fill, getBrokerClient, TradingPair} from '@typedtrader/exchange';
 import type {Mock} from 'vitest';
 
 type ExchangeModule = typeof Exchange;
@@ -54,9 +54,15 @@ vi.mock(import('@typedtrader/exchange'), async importActual => {
   };
 });
 
+const renameAccountPairs = vi.hoisted(() => vi.fn(async () => {}));
+
+/** Renames nothing on the account, and asks the broker for the name a strategy's pair has now. */
 vi.mock(import('./renameSymbolPairs.js'), () => ({
-  renameSavedPair: vi.fn(),
-  renameSymbolPairs: vi.fn(async () => {}),
+  renameAccountPairs,
+  startingPair: async (_db: unknown, _accountId: number, saved: string, broker: Pick<Broker, 'toSymbolPair'>) => {
+    const {TradingPair} = await import('@typedtrader/exchange');
+    return broker.toSymbolPair(TradingPair.fromString(saved, ','));
+  },
 }));
 
 vi.mock(import('trading-strategies'), async importActual => {
@@ -247,20 +253,17 @@ describe('StrategyMonitor candle strategies', {concurrent: false}, () => {
     await monitor.stop();
   });
 
-  it('starts nothing, by command either, until the saved pairs are renamed', async () => {
-    const {addOnCandles} = stubCandleRuns();
+  it("renames its account's saved pairs before it starts", async () => {
+    stubCandleRuns();
     const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
-    const renamed = Promise.withResolvers<void>();
-    monitor.holdUntil(renamed.promise);
 
-    const started = monitor.subscribeToStrategy(createStrategyRow({id: 5}));
-    await new Promise(resolve => setTimeout(resolve, 0));
-    const before = addOnCandles.mock.calls.length;
-    renamed.resolve();
-    await started;
+    await monitor.subscribeToStrategy(createStrategyRow({id: 5}));
 
-    expect(before, 'an old owner may still hold its instrument under the old name').toBe(0);
-    expect(addOnCandles).toHaveBeenCalledOnce();
+    expect(renameAccountPairs, 'before the account reads who owns what').toHaveBeenCalledWith(
+      expect.anything(),
+      7,
+      expect.anything()
+    );
     await monitor.stop();
   });
 
@@ -271,12 +274,10 @@ describe('StrategyMonitor candle strategies', {concurrent: false}, () => {
     vi.mocked(getBrokerClient).mockReturnValueOnce({
       toSymbolPair: async () => symbol,
     } as unknown as ReturnType<typeof getBrokerClient>);
-    const {renameSavedPair} = await import('./renameSymbolPairs.js');
     const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
 
     await monitor.subscribeToStrategy(createStrategyRow({id: 5, pair: 'FB_US_EQ,USD'}));
 
-    expect(renameSavedPair).toHaveBeenCalledWith(expect.anything(), expect.any(Number), expect.anything(), symbol);
     expect(addOnCandles).toHaveBeenCalledWith(mockStrategy, {id: '5', pair: symbol});
     await monitor.stop();
   });

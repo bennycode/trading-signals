@@ -3,7 +3,7 @@ import {TradingPair} from '@typedtrader/exchange';
 import type {logger} from '../logger.js';
 import {db} from '../database/initializeDatabase.js';
 import {accounts, instrumentOwners, orderJournal, strategies, watches} from '../database/schema.js';
-import {renameSymbolPairs} from './renameSymbolPairs.js';
+import {renameAccountPairs, startingPair} from './renameSymbolPairs.js';
 
 vi.mock(import('../logger.js'), () => ({
   logger: {debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn()} as unknown as typeof logger,
@@ -23,12 +23,9 @@ vi.mock(import('../database/initializeDatabase.js'), async () => {
 /** Trading212's names for what the market calls META and AAPL. */
 const SYMBOLS: Record<string, string> = {AAPL_US_EQ: 'AAPL', FB_US_EQ: 'META'};
 
-function brokerOf() {
-  return {
-    disconnect: vi.fn(),
-    toSymbolPair: vi.fn(async (pair: TradingPair) => new TradingPair(SYMBOLS[pair.base] ?? pair.base, pair.counter)),
-  };
-}
+const broker = {
+  toSymbolPair: vi.fn(async (pair: TradingPair) => new TradingPair(SYMBOLS[pair.base] ?? pair.base, pair.counter)),
+};
 
 function account(name: string) {
   return db
@@ -38,8 +35,14 @@ function account(name: string) {
     .get().id;
 }
 
-describe('renameSymbolPairs', {concurrent: false}, () => {
-  it("renames a strategy's pair with the instrument it owns and the orders journaled there", async () => {
+function journal(accountId: number, instrument: string, strategyId: string) {
+  db.insert(orderJournal)
+    .values({accountId, clientOrderId: 'c', instrument, slot: 'stop', status: 'placed', strategyId, writtenAt: 1})
+    .run();
+}
+
+describe('renameAccountPairs', {concurrent: false}, () => {
+  it("renames a strategy's pair with its watches, the instrument it owns and the orders journaled there", async () => {
     const id = account('renamed');
     const strategy = db
       .insert(strategies)
@@ -61,85 +64,71 @@ describe('renameSymbolPairs', {concurrent: false}, () => {
     db.insert(instrumentOwners)
       .values({accountId: id, instrument: 'FB_US_EQ/USD', strategyId: `${strategy.id}`})
       .run();
-    db.insert(orderJournal)
-      .values({
-        accountId: id,
-        clientOrderId: 'c',
-        instrument: 'FB_US_EQ/USD',
-        slot: 'stop',
-        status: 'placed',
-        strategyId: `${strategy.id}`,
-        writtenAt: 1,
-      })
-      .run();
+    journal(id, 'FB_US_EQ/USD', `${strategy.id}`);
 
-    await renameSymbolPairs({brokerOf, db});
+    await renameAccountPairs(db, id, broker);
 
-    const [row] = db
-      .select()
-      .from(strategies)
-      .all()
-      .filter(entry => entry.accountId === id);
-    expect(row?.pair).toBe('META,USD');
-    expect(
-      db
-        .select()
-        .from(watches)
-        .all()
-        .find(entry => entry.accountId === id)?.pair
-    ).toBe('META,USD');
-    expect(
-      db
-        .select()
-        .from(instrumentOwners)
-        .all()
-        .find(entry => entry.accountId === id)?.instrument
-    ).toBe('META/USD');
-    expect(
-      db
-        .select()
-        .from(orderJournal)
-        .all()
-        .find(entry => entry.accountId === id)?.instrument
-    ).toBe('META/USD');
+    const of = <T extends {accountId: number}>(rows: T[]) => rows.find(row => row.accountId === id);
+    expect(of(db.select().from(strategies).all())?.pair).toBe('META,USD');
+    expect(of(db.select().from(watches).all())?.pair).toBe('META,USD');
+    expect(of(db.select().from(instrumentOwners).all())?.instrument).toBe('META/USD');
+    expect(of(db.select().from(orderJournal).all())?.instrument).toBe('META/USD');
+  });
+
+  it('renames what a removed strategy still owns, so a new one cannot claim it under the new name', async () => {
+    const id = account('removed');
+    db.insert(instrumentOwners).values({accountId: id, instrument: 'AAPL_US_EQ/USD', strategyId: '99'}).run();
+
+    await renameAccountPairs(db, id, broker);
+
+    const owners = db.select().from(instrumentOwners).all();
+    expect(owners.find(row => row.accountId === id)?.instrument).toBe('AAPL/USD');
   });
 
   it('asks no broker for an account whose pairs are already symbols', async () => {
     const id = account('plain');
     db.insert(strategies).values({accountId: id, config: '{}', pair: 'AAPL,USD', strategyName: 'x'}).run();
-    const asked = vi.fn(brokerOf);
+    const other = account('legacy');
+    db.insert(strategies).values({accountId: other, config: '{}', pair: 'FB_US_EQ,USD', strategyName: 'x'}).run();
+    const asking = {toSymbolPair: vi.fn(broker.toSymbolPair)};
 
-    await renameSymbolPairs({brokerOf: asked, db});
+    await renameAccountPairs(db, id, asking);
 
-    expect(asked, 'a pair without an underscore is no broker name').not.toHaveBeenCalledWith(
-      expect.objectContaining({id})
-    );
+    expect(asking.toSymbolPair, 'a pair without an underscore is no broker name').not.toHaveBeenCalled();
   });
 
-  it('keeps the pairs of an account whose broker cannot be asked, and renames the others', async () => {
-    const failing = account('failing');
-    const working = account('working');
-    for (const accountId of [failing, working]) {
+  it('leaves other accounts alone', async () => {
+    const renaming = account('renaming');
+    const other = account('other');
+    for (const accountId of [renaming, other]) {
       db.insert(strategies).values({accountId, config: '{}', pair: 'AAPL_US_EQ,USD', strategyName: 'x'}).run();
     }
 
-    await renameSymbolPairs({
-      brokerOf: target => {
-        if (target.id === failing) {
-          throw new Error('Trading212 did not answer');
-        }
-        return brokerOf();
-      },
-      db,
-    });
+    await renameAccountPairs(db, renaming, broker);
 
     const pairOf = (accountId: number) =>
       db
         .select()
         .from(strategies)
         .all()
-        .find(entry => entry.accountId === accountId)?.pair;
-    expect(pairOf(failing), 'renamed on the next start instead').toBe('AAPL_US_EQ,USD');
-    expect(pairOf(working)).toBe('AAPL,USD');
+        .find(row => row.accountId === accountId)?.pair;
+    expect(pairOf(renaming)).toBe('AAPL,USD');
+    expect(pairOf(other), 'renamed when its own first strategy starts').toBe('AAPL_US_EQ,USD');
+  });
+
+  it('renames a pair a strategy was saved under since, as it starts', async () => {
+    const id = account('added later');
+    db.insert(strategies).values({accountId: id, config: '{}', pair: 'FB_US_EQ,USD', strategyName: 'x'}).run();
+
+    const pair = await startingPair(db, id, 'FB_US_EQ,USD', broker);
+
+    expect(pair.asString(',')).toBe('META,USD');
+    expect(
+      db
+        .select()
+        .from(strategies)
+        .all()
+        .find(row => row.accountId === id)?.pair
+    ).toBe('META,USD');
   });
 });

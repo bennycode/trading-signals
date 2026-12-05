@@ -72,10 +72,13 @@ describe('Trading212Symbols', () => {
   it('names an instrument by its ticker where its symbol is a currency, so it is not read as cash', () => {
     const withCash = new Trading212Symbols([listing('USD_US_EQ', 'USD', 'USD'), listing('SAPd_EQ', 'SAP', 'EUR')]);
     expect(withCash.symbolOf('USD_US_EQ')).toBe('USD_US_EQ');
+    expect(withCash.tickerOf(new TradingPair('USD', 'USD')), 'still found by its symbol').toBe('USD_US_EQ');
   });
 
-  it('asks market data for a ticker missing from the list without its suffix', () => {
+  it('asks market data for a US ticker the list names no symbol for without its suffix', () => {
     expect(symbols.marketPairOf(new TradingPair('GONE_B_US_EQ', 'USD')).asString('/')).toBe('GONE.B/USD');
+    const unnamed = new Trading212Symbols([{...listing('AAPL_US_EQ', 'AAPL', 'USD'), shortName: undefined}]);
+    expect(unnamed.marketPairOf(new TradingPair('AAPL_US_EQ', 'USD')).asString('/')).toBe('AAPL/USD');
   });
 
   it('still takes a pair named by its Trading212 ticker, as pairs were named before', () => {

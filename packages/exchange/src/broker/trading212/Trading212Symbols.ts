@@ -29,14 +29,14 @@ export class Trading212Symbols {
     const currencies = new Set(instruments.map(instrument => instrument.currencyCode));
     for (const instrument of instruments) {
       const symbol = instrument.shortName;
-      if (!symbol || currencies.has(symbol)) {
+      if (!symbol) {
         continue;
       }
       const listing = keyOf(symbol, instrument.currencyCode);
       if (outranks(instrument, this.#byListing.get(listing))) {
         this.#byListing.set(listing, instrument);
       }
-      if (outranks(instrument, this.#named.get(symbol))) {
+      if (!currencies.has(symbol) && outranks(instrument, this.#named.get(symbol))) {
         this.#named.set(symbol, instrument);
       }
     }
@@ -73,18 +73,20 @@ export class Trading212Symbols {
   /**
    * The pair as a market-data feed knows it. Feeds know a symbol by its US listing, so only that one is
    * asked for by symbol: another listing would be sent the US prices, and is asked for by its ticker,
-   * which a feed that does not know it refuses. A US ticker missing from the list loses its suffix
-   * instead, so `BRK_B_US_EQ` asks for `BRK.B`.
+   * which a feed that does not know it refuses. A US ticker the list names no symbol for loses its
+   * suffix instead, so `BRK_B_US_EQ` asks for `BRK.B`.
    */
   marketPairOf(pair: TradingPair): TradingPair {
     const instrument = this.instrumentOf(pair);
     const ticker = instrument?.ticker ?? pair.base;
-    const symbol = this.symbolOf(ticker);
-    if (symbol !== ticker && ticker.endsWith('_US_EQ')) {
-      return new TradingPair(symbol, pair.counter);
-    }
-    if (!instrument && ticker.endsWith('_US_EQ')) {
-      return new TradingPair(ticker.replace(/_US_EQ$/, '').replaceAll('_', '.'), pair.counter);
+    if (ticker.endsWith('_US_EQ')) {
+      const symbol = this.symbolOf(ticker);
+      if (symbol !== ticker) {
+        return new TradingPair(symbol, pair.counter);
+      }
+      if (!instrument?.shortName) {
+        return new TradingPair(ticker.replace(/_US_EQ$/, '').replaceAll('_', '.'), pair.counter);
+      }
     }
     return new TradingPair(ticker, pair.counter);
   }
