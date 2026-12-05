@@ -13,7 +13,7 @@ import {
   type CandleFeed,
   type MarketDataSource,
 } from '@typedtrader/exchange';
-import {AlpacaAPI, Trading212API} from '@typedtrader/exchange';
+import {AlpacaAPI, Trading212API, Trading212Broker} from '@typedtrader/exchange';
 import {createCliBroker, readCredentials} from './cliBroker.js';
 import {runCli, type CliDeps} from './runCli.js';
 
@@ -833,6 +833,8 @@ describe('runCli', {concurrent: false}, () => {
     vi.spyOn(Trading212API.prototype, 'getExchanges').mockResolvedValue([
       {id: 1, name: 'London Stock Exchange', workingSchedules: [{id: 55}]},
     ]);
+    // Brokers share one list per process, so one cached by another test would answer instead.
+    Trading212Broker.forgetInstruments();
     vi.spyOn(Trading212API.prototype, 'getInstruments').mockResolvedValue([
       {
         addedOn: '2018-07-12T07:10:10.000+03:00',
@@ -864,6 +866,8 @@ describe('runCli', {concurrent: false}, () => {
   });
 
   it('supports Trading212 account composition without Alpaca credentials', async () => {
+    // Brokers share one list per process, so one cached by another test would answer instead.
+    Trading212Broker.forgetInstruments();
     vi.spyOn(Trading212API.prototype, 'getInstruments').mockResolvedValue([]);
     const {broker} = createCliBroker('trading212', false, {
       TRADING212_PAPER_API_KEY: 'test-key',
