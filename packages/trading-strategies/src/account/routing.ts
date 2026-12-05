@@ -1,8 +1,9 @@
 import Big from 'big.js';
-import {OrderPosition} from '@typedtrader/exchange';
+import {OrderPosition, OrderSide, OrderType} from '@typedtrader/exchange';
 import type {Broker, PendingOrder, TradingPair, TradingRules} from '@typedtrader/exchange';
 import {AdviceExecutor, type AdviceExecutorBroker} from '../trader/AdviceExecutor.js';
 import {OrderSizeBelowMinimumError} from '../trader/OrderSizeBelowMinimumError.js';
+import type {OrderAdvice} from '../trader/TradingSessionTypes.js';
 import type {AccountSnapshot} from './AccountLedger.js';
 import type {JournalEntry} from './OrderJournal.js';
 
@@ -29,6 +30,16 @@ function refusesUsedId(message: string): boolean {
   const text = message.toLowerCase();
   const namesTheId = text.includes('client_order_id') || text.includes('client order id');
   return namesTheId && ['unique', 'taken', 'exists', 'duplicate'].some(word => text.includes(word));
+}
+
+/** A market buy of a quantity with no expected price above zero, whose cost nothing can hold back. */
+export function namesNoPrice(advice: OrderAdvice): boolean {
+  return (
+    advice.side === OrderSide.BUY &&
+    advice.type === OrderType.MARKET &&
+    advice.amountIn === 'base' &&
+    !new Big(advice.expectedPrice ?? 0).gt(0)
+  );
 }
 
 export function mayHaveLanded(error: Error): boolean {

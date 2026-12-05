@@ -58,6 +58,17 @@ function createExecutor(options: {baseBalance?: string; counterBalance?: string}
 }
 
 describe('AdviceExecutor', () => {
+  it('holds the cost of a market buy of shares at its expected price, fee included, instead of all the cash', () => {
+    const {balances, executor} = createExecutor();
+
+    const needed = executor.counterNeeded(
+      {amount: '2', amountIn: 'base', expectedPrice: '100', side: OrderSide.BUY, type: OrderType.MARKET},
+      balances
+    );
+
+    expect(needed.toFixed()).toBe('200.5');
+  });
+
   it('sells the full base holding when a counter-denominated sell requests all available', async () => {
     const {balances, broker, executor} = createExecutor({baseBalance: '10'});
     const advice: OrderAdvice = {

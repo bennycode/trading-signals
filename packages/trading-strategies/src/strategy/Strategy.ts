@@ -1,5 +1,6 @@
 import Big from 'big.js';
 import type {MarketDataSource, OneMinuteBatchedCandle, TradingPair} from '@typedtrader/exchange';
+import type {CandleContext, CandleStrategy, Decision, DecisionOutcome} from '../account/AccountRuntime.js';
 import type {OrderAdvice, TradingSessionState, TradingSessionStrategy} from '../trader/index.js';
 import type {MarketType} from './MarketType.js';
 import type {StrategyTrigger, TriggerContext} from './StrategyTrigger.js';
@@ -14,7 +15,7 @@ function deepFreeze(value: unknown): unknown {
 }
 
 /** The state Proxy only persists top-level assignments, so nested writes have to go through {@link setState}. */
-export abstract class Strategy implements TradingSessionStrategy {
+export abstract class Strategy implements CandleStrategy, TradingSessionStrategy {
   static NAME: string;
 
   /**
@@ -108,6 +109,23 @@ export abstract class Strategy implements TradingSessionStrategy {
   }
 
   /**
+   * The order the candle advises, in the strategy's one slot. Advising nothing keeps whatever is
+   * working; an order already working for the same advice is kept rather than sent again.
+   */
+  async decide({candle, pair, state}: CandleContext): Promise<Decision> {
+    const advice = await this.onCandle(candle, state);
+    return advice ? [{orders: [{advice: withExpectedPrice(advice, candle.close), slot: 'order'}], pair}] : [];
+  }
+
+  /** Tells the user why an order went out, once it did. */
+  onOutcome(outcome: DecisionOutcome): void {
+    const placed = outcome.some(({outcomes}) => outcomes.some(result => result.status === 'placed'));
+    if (placed && this.latestAdvice?.reason) {
+      this.onMessage?.(this.latestAdvice.reason);
+    }
+  }
+
+  /**
    * Adopts a persisted snapshot, e.g. after a restart. Restoring is not a change worth
    * persisting again, so it deliberately does not trigger a save.
    */
@@ -194,4 +212,16 @@ export abstract class Strategy implements TradingSessionStrategy {
     candle: OneMinuteBatchedCandle,
     state: TradingSessionState
   ): Promise<OrderAdvice | void>;
+}
+
+/**
+ * A market buy of a quantity names no price, so the router could not hold its cost back from other
+ * strategies. It keeps its quantity, which is all a venue without cash-sized orders like Trading212
+ * accepts, and carries the latest close as the price its cost is held at.
+ */
+function withExpectedPrice(advice: OrderAdvice, close: Big): OrderAdvice {
+  if (advice.type !== 'MARKET' || advice.side !== 'BUY' || advice.amountIn !== 'base') {
+    return advice;
+  }
+  return {...advice, expectedPrice: advice.expectedPrice ?? close};
 }

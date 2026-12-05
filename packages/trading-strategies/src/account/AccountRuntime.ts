@@ -1,6 +1,8 @@
 import {EventEmitter} from 'node:events';
-import type {CandleFeed, TradingPair} from '@typedtrader/exchange';
+import type {Broker, CandleFeed, Fill, OneMinuteBatchedCandle, TradingPair} from '@typedtrader/exchange';
+import type {TradingSessionState} from '../trader/TradingSessionTypes.js';
 import type {AccountLedger, AccountSnapshot} from './AccountLedger.js';
+import {CandleRun} from './CandleRun.js';
 import type {DesiredOrder, OrderRouter, RouteOutcome} from './OrderRouter.js';
 
 /** What a strategy decides from: one reading of the account, and the market. */
@@ -33,12 +35,37 @@ export type AccountStrategy = {
   onOutcome?(outcome: DecisionOutcome): Promise<void> | void;
 };
 
+/** What a candle strategy decides from: its instrument's newest minute, and what it holds there. */
+export type CandleContext = StrategyContext & {
+  readonly candle: OneMinuteBatchedCandle;
+  readonly pair: TradingPair;
+  readonly state: TradingSessionState;
+};
+
+/**
+ * A strategy that trades one instrument and decides on each closed minute of it. It hears the fills of
+ * its own orders, which is how it learns what a position cost.
+ */
+export type CandleStrategy = {
+  /** Runs once before the first candle, with the history the strategy warms up on. */
+  init?(market: StrategyContext['market'], pair: TradingPair): Promise<void>;
+  decide(context: CandleContext): Promise<Decision>;
+  onFill?(fill: Fill, state: TradingSessionState): Promise<void>;
+  onOutcome?(outcome: DecisionOutcome): Promise<void> | void;
+};
+
+/** Where a candle strategy's minutes come from, and the rules and fees of its instrument. */
+export type CandleSource = Pick<Broker, 'getFeeRates' | 'getTradingRules' | 'off' | 'on'> &
+  Pick<CandleFeed, 'unwatchCandles' | 'watchCandles'>;
+
 type RuntimeEvents = {
   /**
    * A decision failed, an instrument could not be routed, or an order was refused in a way no retry
    * will fix. The strategy keeps running. Not named `error`, which Node throws when nobody listens.
    */
   failure: [strategyId: string, error: Error];
+  /** A candle strategy heard the fill of one of its orders. */
+  fill: [strategyId: string, fill: Fill];
 };
 
 /**
@@ -51,18 +78,22 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
   readonly #ledger: AccountLedger;
   readonly #router: OrderRouter;
   readonly #market: StrategyContext['market'];
+  readonly #candles: CandleSource | undefined;
   readonly #now: () => number;
   readonly #running = new Set<string>();
   /** Each strategy's decisions, one after the other, whether scheduled or asked for directly. */
   readonly #turns = new Map<string, Promise<unknown>>();
 
   constructor(options: {
+    /** Needed only to run candle strategies. */
+    candles?: CandleSource;
     ledger: AccountLedger;
     market: StrategyContext['market'];
     now?: () => number;
     router: OrderRouter;
   }) {
     super();
+    this.#candles = options.candles;
     this.#ledger = options.ledger;
     this.#market = options.market;
     this.#now = options.now ?? Date.now;
@@ -79,7 +110,13 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
       // A decision still queued when the run is stopped is not asked for.
-      await this.#inTurn(strategy, () => this.#decide(strategy, () => stopped)).catch(() => undefined);
+      await this.#inTurn(strategy.id, () =>
+        this.#decide(
+          strategy,
+          context => strategy.decide(context),
+          () => stopped
+        )
+      ).catch(() => undefined);
       if (!stopped) {
         timer = setTimeout(() => void tick(), strategy.everyMs);
       }
@@ -94,6 +131,57 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
       clearTimeout(timer);
       this.#running.delete(strategy.id);
     };
+  }
+
+  /**
+   * Starts deciding for the strategy on each closed minute of its instrument. Resolves once it is
+   * warmed up and listening, and throws when it cannot get there. Returns the call that stops it,
+   * which with `cancelOpenOrders` also takes the strategy's orders off the book.
+   */
+  async addOnCandles(
+    strategy: CandleStrategy,
+    run: {
+      /** Unique on the account: it names the strategy in the journal and as an instrument's owner. */
+      id: string;
+      pair: TradingPair;
+    }
+  ): Promise<(options?: {cancelOpenOrders: boolean}) => Promise<void>> {
+    const {id, pair} = run;
+    const source = this.#candles;
+    if (!source) {
+      throw new Error(`Strategy "${id}" decides on candles, and this runtime was given no candle source.`);
+    }
+    if (this.#running.has(id)) {
+      throw new Error(`A strategy "${id}" is already running on this account.`);
+    }
+    this.#running.add(id);
+    const candleRun = new CandleRun({
+      host: {
+        decide: (decide, stopped) =>
+          this.#decide({id, onOutcome: outcome => strategy.onOutcome?.(outcome)}, decide, stopped, {keepOwned: true}),
+        fail: error => this.#fail(id, error),
+        heard: fill => this.emit('fill', id, fill),
+        inTurn: step => this.#inTurn(id, step),
+        ledger: this.#ledger,
+        market: this.#market,
+        now: this.#now,
+        released: () => this.#running.delete(id),
+        router: this.#router,
+        settled: () => this.settled(id),
+      },
+      id,
+      pair,
+      source,
+      strategy,
+    });
+    try {
+      await candleRun.start();
+    } catch (error) {
+      this.#running.delete(id);
+      throw error;
+    }
+    // The id stays taken until the run has stopped for good, and a stopped run's handle does nothing.
+    return options => candleRun.stop(options);
   }
 
   /** Resolves once no decision of the strategy is under way, so a stopped one has truly stopped. */
@@ -113,25 +201,36 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
    * decision never stops the clock.
    */
   decideOnce(strategy: AccountStrategy): Promise<DecisionOutcome> {
-    return this.#inTurn(strategy, () => this.#decide(strategy, () => false));
+    return this.#inTurn(strategy.id, () =>
+      this.#decide(
+        strategy,
+        context => strategy.decide(context),
+        () => false
+      )
+    );
   }
 
-  #inTurn(strategy: AccountStrategy, step: () => Promise<DecisionOutcome>): Promise<DecisionOutcome> {
-    const previous = this.#turns.get(strategy.id) ?? Promise.resolve();
+  #inTurn(strategyId: string, step: () => Promise<DecisionOutcome>): Promise<DecisionOutcome> {
+    const previous = this.#turns.get(strategyId) ?? Promise.resolve();
     const next = previous.then(step, step);
     // The queue goes on after a turn that failed, so one failure never silences the strategy.
     const tail = next.catch(() => undefined);
-    this.#turns.set(strategy.id, tail);
+    this.#turns.set(strategyId, tail);
     void tail.then(() => {
-      if (this.#turns.get(strategy.id) === tail) {
-        this.#turns.delete(strategy.id);
+      if (this.#turns.get(strategyId) === tail) {
+        this.#turns.delete(strategyId);
       }
     });
     return next;
   }
 
   /** `stopped` is asked right before the strategy decides, so a stop during the reading is honoured. */
-  async #decide(strategy: AccountStrategy, stopped: () => boolean): Promise<DecisionOutcome> {
+  async #decide(
+    strategy: Pick<AccountStrategy, 'id' | 'onOutcome'>,
+    decide: (context: StrategyContext) => Promise<Decision> | Decision,
+    stopped: () => boolean,
+    options: {keepOwned?: boolean} = {}
+  ): Promise<DecisionOutcome> {
     if (stopped()) {
       return [];
     }
@@ -145,7 +244,7 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
       if (stopped()) {
         return [];
       }
-      const decision = await strategy.decide({market: this.#market, now: this.#now(), owned, snapshot});
+      const decision = await decide({market: this.#market, now: this.#now(), owned, snapshot});
       // Routed twice from one reading, the second route could not tell a fill it saw from one it did not.
       const instruments = decision.map(({pair}) => pair.asString('/'));
       if (new Set(instruments).size !== instruments.length) {
@@ -166,7 +265,7 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
           continue;
         }
         try {
-          outcome.push({outcomes: await this.#route(strategy.id, pair, orders, stopped, snapshot), pair});
+          outcome.push({outcomes: await this.#route(strategy.id, pair, orders, stopped, snapshot, options), pair});
         } catch (error) {
           this.#fail(strategy.id, error);
         }
@@ -189,7 +288,8 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
     pair: TradingPair,
     orders: readonly DesiredOrder[],
     stopped: () => boolean,
-    decidedOn: AccountSnapshot
+    decidedOn: AccountSnapshot,
+    options: {keepOwned?: boolean}
   ): Promise<RouteOutcome[]> {
     let outcomes: RouteOutcome[];
     try {
@@ -209,7 +309,8 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
         this.#fail(strategyId, result.reason);
       }
     }
-    if (orders.length === 0) {
+    // A candle strategy wanting nothing on its pair for now still has it; it gives it up when it stops.
+    if (orders.length === 0 && !options.keepOwned) {
       // A failed release is reported on its own, so the cancels the route did are still heard about.
       try {
         await this.#router.releaseIfIdle(strategyId, pair);
