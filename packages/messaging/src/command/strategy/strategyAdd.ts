@@ -1,4 +1,5 @@
-import {AlpacaBroker, TradingPair} from '@typedtrader/exchange';
+import {Trading212Broker, TradingPair} from '@typedtrader/exchange';
+import type {AccountAttributes} from '../../database/models/Account.js';
 import {
   createAccountStrategy,
   createStrategy,
@@ -6,7 +7,6 @@ import {
   getStrategyNames,
   isAccountStrategy,
 } from 'trading-strategies';
-import type {AccountAttributes} from '../../database/models/Account.js';
 import {Strategy, type StrategyAttributes} from '../../database/models/Strategy.js';
 import {assertId} from '../../validation/assertId.js';
 import {getAccountOrError} from '../../validation/getAccountOrError.js';
@@ -82,15 +82,20 @@ export const strategyAdd = async (request: string, userId: string): Promise<Stra
   }
 };
 
-/** Throws, with a message for the user, unless the account strategy can run on the account with this config. */
+/**
+ * Throws, with a message for the user, unless the account strategy can run on the account with this
+ * config. Any broker will do: each names instruments by their market symbols (`AAPL/USD`), whatever its
+ * own names are. One without market data of its own needs the account it borrows them from.
+ */
 export function assertAccountStrategyFits(
   strategyName: string,
-  account: Pick<AccountAttributes, 'exchange' | 'name'>,
+  account: Pick<AccountAttributes, 'exchange' | 'marketDataAccountId' | 'name'>,
   config: unknown
 ): void {
-  // Other brokers name instruments their own way (Trading212's AAPL_US_EQ), which the strategy cannot map yet.
-  if (account.exchange !== AlpacaBroker.NAME) {
-    throw new Error(`${strategyName} runs on Alpaca accounts only, and "${account.name}" is ${account.exchange}.`);
+  if (account.exchange === Trading212Broker.NAME && account.marketDataAccountId === null) {
+    throw new Error(
+      `"${account.name}" has no market-data account any more. Add it again with /accountAdd to link one.`
+    );
   }
   // Validates the config the same way it will be read when the strategy starts.
   createAccountStrategy(strategyName, {config, id: 'new'});
