@@ -1,4 +1,5 @@
-import {TradingPair} from '@typedtrader/exchange';
+import {Trading212Broker, TradingPair} from '@typedtrader/exchange';
+import type {AccountAttributes} from '../../database/models/Account.js';
 import {
   createAccountStrategy,
   createStrategy,
@@ -82,10 +83,20 @@ export const strategyAdd = async (request: string, userId: string): Promise<Stra
 };
 
 /**
- * Throws, with a message for the user, unless the account strategy accepts this config. Any broker
- * will do: each names instruments by their market symbols (`AAPL/USD`), whatever its own names are.
+ * Throws, with a message for the user, unless the account strategy can run on the account with this
+ * config. Any broker will do: each names instruments by their market symbols (`AAPL/USD`), whatever its
+ * own names are. One without market data of its own needs the account it borrows them from.
  */
-export function assertAccountStrategyConfig(strategyName: string, config: unknown): void {
+export function assertAccountStrategyFits(
+  strategyName: string,
+  account: Pick<AccountAttributes, 'exchange' | 'marketDataAccountId' | 'name'>,
+  config: unknown
+): void {
+  if (account.exchange === Trading212Broker.NAME && account.marketDataAccountId === null) {
+    throw new Error(
+      `"${account.name}" has no market-data account any more. Add it again with /accountAdd to link one.`
+    );
+  }
   // Validates the config the same way it will be read when the strategy starts.
   createAccountStrategy(strategyName, {config, id: 'new'});
 }
@@ -97,7 +108,7 @@ function addAccountStrategy(parts: string[], userId: string): StrategyAddResult 
   try {
     const config: unknown = JSON.parse(configJson);
     const account = getAccountOrError(userId, assertId(accountIdStr));
-    assertAccountStrategyConfig(strategyName, config);
+    assertAccountStrategyFits(strategyName, account, config);
     const row = Strategy.create({accountId: account.id, config: configJson, pair: ACCOUNT_WIDE, strategyName});
     return {
       message: `Strategy created (ID: ${row.id})\nStrategy: ${strategyName}\nAccount: ${account.name}`,

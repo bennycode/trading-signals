@@ -1,6 +1,6 @@
 import {TradingPair} from '@typedtrader/exchange';
 import {createStrategy, getAccountStrategyNames, getStrategyNames, isAccountStrategy} from 'trading-strategies';
-import {ACCOUNT_WIDE, assertAccountStrategyConfig} from '../../command/strategy/strategyAdd.js';
+import {ACCOUNT_WIDE, assertAccountStrategyFits} from '../../command/strategy/strategyAdd.js';
 import {Account} from '../../database/models/Account.js';
 import {Strategy} from '../../database/models/Strategy.js';
 import {logger} from '../../logger.js';
@@ -111,7 +111,7 @@ export function makeStrategyAddWizard(deps: {strategyMonitor: () => StrategyMoni
           return {error: 'Account not found.', ok: false as const};
         }
         if (accountWide) {
-          assertAccountStrategyConfig(strategyName, config);
+          assertAccountStrategyFits(strategyName, account, config);
         } else {
           createStrategy(strategyName, config);
         }

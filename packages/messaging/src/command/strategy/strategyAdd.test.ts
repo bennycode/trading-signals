@@ -26,7 +26,7 @@ function accountOn(exchange: string): AccountAttributes {
     exchange,
     id: 3,
     isPaper: true,
-    marketDataAccountId: null,
+    marketDataAccountId: exchange === 'Trading212' ? 1 : null,
     name: exchange,
     updatedAt: null,
     userId: 'telegram:42',
@@ -49,6 +49,15 @@ describe('strategyAdd', {concurrent: false}, () => {
       expect(mockStrategyModel.create).toHaveBeenCalledOnce();
     }
   );
+
+  it('refuses an account strategy on a Trading212 account that lost its market-data account', async () => {
+    account.mockReturnValue({...accountOn('Trading212'), marketDataAccountId: null});
+
+    const result = await strategyAdd('@typedtrader/strategy-atr-trail 3 {"symbols":["META"]}', 'telegram:42');
+
+    expect(result.message).toContain('/accountAdd');
+    expect(mockStrategyModel.create).not.toHaveBeenCalled();
+  });
 
   it('refuses an account strategy whose config it would not start with', async () => {
     account.mockReturnValue(accountOn('Trading212'));
