@@ -1,39 +1,6 @@
 import type Big from 'big.js';
 import type {BigSource} from 'big.js';
-import type {EventEmitter} from 'node:events';
-import type {
-  BatchedCandle,
-  Candle,
-  Balance,
-  ExchangeAvailableBalance,
-  FeeRate,
-  Fill,
-  LimitOrderOptions,
-  MarketDataSource,
-  MarketOrderOptions,
-  OneMinuteBatchedCandle,
-  OrderSide,
-  PendingLimitOrder,
-  PendingMarketOrder,
-  PendingOrder,
-  PendingStopOrder,
-  StopOrderOptions,
-  TradingPair,
-  TradingRules,
-} from '@typedtrader/exchange';
-
-export interface TradingSessionStrategy {
-  init?(market: Pick<MarketDataSource, 'getRecentCandles'>, pair: TradingPair): Promise<void>;
-  onCandle(candle: OneMinuteBatchedCandle, state: TradingSessionState): Promise<OrderAdvice | void>;
-  onFill?(fill: Fill, state: TradingSessionState): Promise<void>;
-  /**
-   * Set by the `TradingSession` when the strategy is attached. Strategies call it to
-   * surface a user-facing message (re-emitted as a `'message'` event by the session,
-   * which downstream consumers like `StrategyMonitor` forward to the user). Strategies
-   * are responsible for not being chatty — every call reaches the user.
-   */
-  onMessage?: ((text: string) => void) | undefined;
-}
+import type {FeeRate, OrderSide, TradingRules} from '@typedtrader/exchange';
 
 /** Use as `amount` in an `OrderAdvice` to use the full available balance. */
 export const AllAvailableAmount = 'ALL_AVAILABLE_AMOUNT' as const;
@@ -118,50 +85,6 @@ export interface TradingSessionState {
   readonly hasOutstandingSell: boolean;
   /** Base currency held short, which the long-only rules refuse to act on. See `sessionBalances`. */
   readonly shortBase: Big;
-  readonly lastOrderSide?: OrderSide | undefined;
   readonly tradingRules: TradingRules;
   readonly feeRates: FeeRate;
 }
-
-export interface TradingSessionBroker extends Pick<EventEmitter, 'on'> {
-  cancelOpenOrders(pair: TradingPair): Promise<string[]>;
-  getAvailableBalances(pair: TradingPair): Promise<ExchangeAvailableBalance>;
-  getFeeRates(pair: TradingPair): Promise<FeeRate>;
-  getFills(pair: TradingPair): Promise<Fill[]>;
-  getOpenOrders(pair: TradingPair): Promise<PendingOrder[]>;
-  getRecentCandles(pair: TradingPair, count: number, intervalInMillis: number): Promise<Candle[]>;
-  getTradingRules(pair: TradingPair): Promise<TradingRules>;
-  /** Read for what an unfilled order is holding, which `getAvailableBalances` leaves out. */
-  listBalances(): Promise<Balance[]>;
-  placeLimitOrder(
-    pair: TradingPair,
-    options: Omit<LimitOrderOptions, 'type' | 'sizeInCounter'>
-  ): Promise<PendingLimitOrder>;
-  placeMarketOrder(pair: TradingPair, options: Omit<MarketOrderOptions, 'type'>): Promise<PendingMarketOrder>;
-  placeStopOrder(
-    pair: TradingPair,
-    options: Omit<StopOrderOptions, 'type' | 'sizeInCounter'>
-  ): Promise<PendingStopOrder>;
-  unwatchCandles(topicId: string): void;
-  unwatchOrders(topicId: string): void;
-  watchCandles(pair: TradingPair, intervalInMillis: number, openTimeInISO: string): Promise<string>;
-  watchOrders(): Promise<string>;
-}
-
-export interface TradingSessionOptions {
-  broker: TradingSessionBroker;
-  pair: TradingPair;
-  strategy: TradingSessionStrategy;
-}
-
-export type TradingSessionEventMap = {
-  advice: [OrderAdvice];
-  candle: [BatchedCandle];
-  error: [Error];
-  fill: [Fill];
-  message: [string];
-  order: [PendingOrder];
-  orderFilled: [PendingOrder];
-  started: [];
-  stopped: [];
-};

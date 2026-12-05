@@ -408,7 +408,7 @@ describe('BacktestExecutor', () => {
       const result = await new BacktestExecutor(config).execute();
 
       /*
-       * A live TradingSession cancels outstanding orders before acting on new advice. Without
+       * A strategy's new advice replaces the order it has working, live and here. Without
        * that, the buy@90 from candle 1 would survive and fill on candle 3 (low=88) — a trade
        * a live session would never make.
        */
@@ -997,7 +997,7 @@ describe('BacktestExecutor', () => {
       }
     }
 
-    it('calls init once before the first candle with the broker and pair, like a live TradingSession', async () => {
+    it('calls init once before the first candle with the broker and pair, as live', async () => {
       const broker = createMockExchange();
       const strategy = new InitProbeStrategy();
       const candles = [createCandle({close: '105', open: '100'}), createCandle({close: '110', open: '105'})];

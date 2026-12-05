@@ -52,8 +52,8 @@ At the foundation, **trading-signals** provides technical indicators like SMA, E
 graph TD
     messaging["@typedtrader/messaging (Chatbot)"]
 
-    messaging --> session["TradingSession (online: pairs a strategy with a broker)"]
-    website["typedtrader.com (Visual Backtester)"] --> backtest["BacktestExecutor (offline: replays historical candles)"]
+    messaging --> session["AccountRuntime (online: runs strategies on a broker account)"]
+    website["typedtrader.com (Visual Backtester)"] --> backtest["BacktestExecutor (offline: replays historical candles on an AccountRuntime)"]
 
     session --> strategies["trading-strategies"]
     session --> exchange["@typedtrader/exchange"]

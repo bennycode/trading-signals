@@ -16,8 +16,8 @@ And this documentation site is not just documentation. It offers full [backtesti
 graph TD
     messaging["@typedtrader/messaging (Chatbot)"]
 
-    messaging --> session["TradingSession (online: pairs a strategy with a broker)"]
-    website["Visual Backtester (this site)"] --> backtest["BacktestExecutor (offline: replays historical candles)"]
+    messaging --> session["AccountRuntime (online: runs strategies on a broker account)"]
+    website["Visual Backtester (this site)"] --> backtest["BacktestExecutor (offline: replays historical candles on an AccountRuntime)"]
 
     session --> strategies["trading-strategies"]
     session --> exchange["@typedtrader/exchange"]
