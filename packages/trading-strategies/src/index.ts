@@ -1,4 +1,5 @@
 export * from './account/index.js';
+export * from './strategy-atr-trail/index.js';
 export * from './strategy-momentum-portfolio/index.js';
 export {
   createAccountStrategy,

@@ -1,4 +1,5 @@
 import type {AccountStrategy} from '../account/AccountRuntime.js';
+import {AtrTrail, AtrTrailSchema} from '../strategy-atr-trail/AtrTrail.js';
 import {MomentumPortfolio, MomentumPortfolioSchema} from '../strategy-momentum-portfolio/MomentumPortfolio.js';
 
 /** An account strategy as a host runs it: it reports to its user, and asks for its `state` to be kept. */
@@ -11,6 +12,7 @@ export type HostedAccountStrategy = AccountStrategy & {
 type AccountStrategyOptions = {config: unknown; id: string; state?: unknown};
 
 const registry: Record<string, (options: AccountStrategyOptions) => HostedAccountStrategy> = {
+  [AtrTrail.NAME]: ({config, id, state}) => new AtrTrail({config: AtrTrailSchema.parse(config ?? {}), id, state}),
   [MomentumPortfolio.NAME]: ({config, id, state}) =>
     new MomentumPortfolio({config: MomentumPortfolioSchema.parse(config ?? {}), id, state}),
 };

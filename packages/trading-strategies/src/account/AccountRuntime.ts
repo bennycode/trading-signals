@@ -30,6 +30,12 @@ export type AccountStrategy = {
   readonly id: string;
   /** How long after one decision the next is asked for. */
   readonly everyMs: number;
+  /**
+   * Instruments the user gave the strategy, positions held by hand included, as adding a candle
+   * strategy on a pair gives it that pair. Each is claimed before a decision while nobody owns it and
+   * nothing is working on it: an order placed by hand would sell or buy beside the strategy's own.
+   */
+  readonly takes?: readonly TradingPair[];
   decide(context: StrategyContext): Promise<Decision>;
   /** Hears what became of a decision, so it can tell its user or remember what is done. */
   onOutcome?(outcome: DecisionOutcome): Promise<void> | void;
@@ -282,7 +288,7 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
 
   /** `stopped` is asked right before the strategy decides, so a stop during the reading is honoured. */
   async #decide(
-    strategy: Pick<AccountStrategy, 'id' | 'onOutcome'>,
+    strategy: Pick<AccountStrategy, 'id' | 'onOutcome' | 'takes'>,
     decide: (context: StrategyContext) => Promise<Decision> | Decision,
     stopped: () => boolean,
     options: {keepOwned?: boolean} = {}
@@ -292,6 +298,13 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
     }
     try {
       await this.#ledger.start();
+      for (const pair of strategy.takes ?? []) {
+        if (stopped()) {
+          return [];
+        }
+        // One instrument that cannot be read keeps only itself from being taken, not the decision.
+        await this.#take(strategy.id, pair).catch(error => this.#fail(strategy.id, error));
+      }
       const owned = this.#ledger.ownedBy(strategy.id);
       for (const pair of owned) {
         this.#ledger.follow(pair);
@@ -337,6 +350,20 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
       this.#fail(strategy.id, error);
       return [];
     }
+  }
+
+  async #take(strategyId: string, pair: TradingPair): Promise<void> {
+    if (this.#ledger.ownerOf(pair) !== undefined) {
+      return;
+    }
+    // What works on it is read in the turn that claims it, so nothing is placed on it meanwhile.
+    await this.#ledger.withInstrument(pair, async turn => {
+      const reading = await turn.read();
+      const instrument = pair.asString('/');
+      if (!reading.unread.has(instrument) && (reading.openOrders.get(instrument) ?? []).length === 0) {
+        await turn.claim(strategyId);
+      }
+    });
   }
 
   async #route(
