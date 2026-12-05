@@ -27,6 +27,7 @@ import {
 import {TradingPair} from '../TradingPair.js';
 import type {CandleFeed, MarketDataSource} from '../MarketDataSource.js';
 import {Trading212API} from './api/Trading212API.js';
+import type {Instrument} from './api/schema/InstrumentSchema.js';
 import {Trading212OrderStatus, Trading212StopTimeValidity, Trading212TimeValidity} from './api/schema/OrderSchema.js';
 import {Trading212BrokerMapper} from './Trading212BrokerMapper.js';
 import {fetchFilledOrdersSince, latestFilledOrderId} from './newFilledOrders.js';
@@ -75,6 +76,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
   static readonly ORDER_POLL_INTERVAL_MS = 60_000;
 
   readonly #api: Trading212API;
+  #instruments?: Promise<Instrument[]> | undefined;
   #symbols?: Promise<Trading212Symbols> | undefined;
   readonly #orderWatchers = new Map<string, NodeJS.Timeout>();
   readonly #orderStoppers = new Map<string, () => void>();
@@ -130,21 +132,24 @@ export class Trading212Broker extends Broker implements CandleFeed {
     await this.#api.getAccountCash();
   }
 
-  /** Market data knows an instrument by its symbol too, so every candle request goes through this. */
   override async toSymbolPair(pair: TradingPair): Promise<TradingPair> {
     return (await this.#getSymbols()).pairOf(pair);
   }
 
+  async #marketPair(pair: TradingPair): Promise<TradingPair> {
+    return (await this.#getSymbols()).marketPairOf(pair);
+  }
+
   async getCandles(pair: TradingPair, request: CandleImportRequest): Promise<Candle[]> {
-    return this.#marketData.getCandles(await this.toSymbolPair(pair), request);
+    return this.#marketData.getCandles(await this.#marketPair(pair), request);
   }
 
   async getLatestCandle(pair: TradingPair, intervalInMillis: number): Promise<Candle> {
-    return this.#marketData.getLatestCandle(await this.toSymbolPair(pair), intervalInMillis);
+    return this.#marketData.getLatestCandle(await this.#marketPair(pair), intervalInMillis);
   }
 
   async getRecentCandles(pair: TradingPair, count: number, intervalInMillis: number): Promise<Candle[]> {
-    return this.#marketData.getRecentCandles(await this.toSymbolPair(pair), count, intervalInMillis);
+    return this.#marketData.getRecentCandles(await this.#marketPair(pair), count, intervalInMillis);
   }
 
   /** Keyed by the pairs asked for, not by the tickers the data source was asked with. */
@@ -154,7 +159,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
     intervalInMillis: number
   ): Promise<Map<string, Candle[]>> {
     const symbols = await this.#getSymbols();
-    const asked = pairs.map(pair => ({pair, ticker: symbols.pairOf(pair)}));
+    const asked = pairs.map(pair => ({pair, ticker: symbols.marketPairOf(pair)}));
     const byTicker = await this.#marketData.getRecentCandlesForPairs(
       asked.map(({ticker}) => ticker),
       count,
@@ -171,7 +176,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
   }
 
   async watchCandles(pair: TradingPair, intervalInMillis: number, openTimeInISO: string) {
-    const topicId = await this.#marketData.watchCandles(await this.toSymbolPair(pair), intervalInMillis, openTimeInISO);
+    const topicId = await this.#marketData.watchCandles(await this.#marketPair(pair), intervalInMillis, openTimeInISO);
     const forwarder = (candle: unknown) => this.emit(topicId, candle);
     this.#marketData.on(topicId, forwarder);
     this.#candleListenerByTopic.set(topicId, forwarder);
@@ -189,17 +194,26 @@ export class Trading212Broker extends Broker implements CandleFeed {
   }
 
   /**
-   * The instrument list is several megabytes and Trading212 allows one request per 50 seconds, so
-   * it is fetched once and reused. A failed fetch is dropped, so the next caller tries again.
+   * Every instrument Trading212 lists. The list is several megabytes and Trading212 allows one request
+   * for it per 50 seconds, so it is fetched once and reused; a failed fetch is dropped, so the next
+   * caller tries again.
    */
-  async #getSymbols(): Promise<Trading212Symbols> {
-    this.#symbols ??= this.#api
-      .getInstruments()
-      .then(instruments => new Trading212Symbols(instruments))
-      .catch((error: unknown) => {
+  listInstruments(): Promise<Instrument[]> {
+    this.#instruments ??= this.#api.getInstruments().catch((error: unknown) => {
+      this.#instruments = undefined;
+      throw error;
+    });
+    return this.#instruments;
+  }
+
+  #getSymbols(): Promise<Trading212Symbols> {
+    this.#symbols ??= this.listInstruments().then(
+      instruments => new Trading212Symbols(instruments),
+      (error: unknown) => {
         this.#symbols = undefined;
         throw error;
-      });
+      }
+    );
     return this.#symbols;
   }
 

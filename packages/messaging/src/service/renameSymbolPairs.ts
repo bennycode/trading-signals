@@ -17,8 +17,8 @@ type SymbolBroker = Pick<Broker, 'disconnect' | 'toSymbolPair'>;
  * symbols strategies use (`META,USD`), together with the instruments their strategies own and the
  * orders journaled there, so a renamed strategy still finds its position and its orders.
  *
- * Runs before any strategy starts. An account whose broker cannot be asked keeps its pairs until the
- * next start; the broker still accepts them, but the strategy would not see its position.
+ * Runs before any strategy starts, while no account has read its owners yet. An account whose broker
+ * cannot be asked keeps its pairs until the strategy starts, which renames its own pair then.
  */
 export async function renameSymbolPairs(
   options: {brokerOf?: (account: AccountAttributes) => SymbolBroker; db?: Db} = {}
@@ -39,7 +39,7 @@ export async function renameSymbolPairs(
       for (const pair of new Set(saved.map(row => row.pair))) {
         const renamed = await broker.toSymbolPair(TradingPair.fromString(pair, ','));
         if (renamed.asString(',') !== pair) {
-          rename(db, account.id, TradingPair.fromString(pair, ','), renamed);
+          renameSavedPair(db, account.id, TradingPair.fromString(pair, ','), renamed);
           logger.info({accountId: account.id, from: pair, to: renamed.asString(',')}, 'Renamed a saved pair');
         }
       }
@@ -51,7 +51,8 @@ export async function renameSymbolPairs(
   }
 }
 
-function rename(db: Db, accountId: number, from: TradingPair, to: TradingPair): void {
+/** Renames one pair everywhere the account keeps it, at once. */
+export function renameSavedPair(db: Db, accountId: number, from: TradingPair, to: TradingPair): void {
   const [fromPair, toPair] = [from.asString(','), to.asString(',')];
   const [fromInstrument, toInstrument] = [from.asString('/'), to.asString('/')];
   db.transaction(tx => {

@@ -49,10 +49,15 @@ vi.mock(import('@typedtrader/exchange'), async importActual => {
   const actual = await importActual();
   return {
     ...actual,
-    getBrokerClient: vi.fn(() => ({})) as unknown as typeof getBrokerClient,
+    getBrokerClient: vi.fn(() => ({toSymbolPair: async (pair: unknown) => pair})) as unknown as typeof getBrokerClient,
     TradingPair: {fromString: vi.fn(() => ({base: 'BTC', counter: 'USD'}))} as unknown as typeof TradingPair,
   };
 });
+
+vi.mock(import('./renameSymbolPairs.js'), () => ({
+  renameSavedPair: vi.fn(),
+  renameSymbolPairs: vi.fn(async () => {}),
+}));
 
 vi.mock(import('trading-strategies'), async importActual => {
   const actual = await importActual();
@@ -239,6 +244,23 @@ describe('StrategyMonitor candle strategies', {concurrent: false}, () => {
     await monitor.subscribeToStrategy(createStrategyRow({id: 5}));
 
     expect(addOnCandles).toHaveBeenCalledWith(mockStrategy, expect.objectContaining({id: '5'}));
+    await monitor.stop();
+  });
+
+  it("renames a pair saved under the broker's own name before it runs on it", async () => {
+    const {addOnCandles} = stubCandleRuns();
+    const {getBrokerClient} = await import('@typedtrader/exchange');
+    const symbol = {base: 'META', counter: 'USD'};
+    vi.mocked(getBrokerClient).mockReturnValueOnce({
+      toSymbolPair: async () => symbol,
+    } as unknown as ReturnType<typeof getBrokerClient>);
+    const {renameSavedPair} = await import('./renameSymbolPairs.js');
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+
+    await monitor.subscribeToStrategy(createStrategyRow({id: 5, pair: 'FB_US_EQ,USD'}));
+
+    expect(renameSavedPair).toHaveBeenCalledWith(expect.anything(), expect.any(Number), expect.anything(), symbol);
+    expect(addOnCandles).toHaveBeenCalledWith(mockStrategy, {id: '5', pair: symbol});
     await monitor.stop();
   });
 

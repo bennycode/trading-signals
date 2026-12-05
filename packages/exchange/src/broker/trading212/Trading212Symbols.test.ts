@@ -45,6 +45,21 @@ describe('Trading212Symbols', () => {
     expect(symbols.tickerOf(new TradingPair('SHOP', 'USD'))).toBe('SHOP_US_EQ');
   });
 
+  it('gives each listing its own name, so two positions are never reported as one', () => {
+    expect(symbols.symbolOf('SHOP_US_EQ')).toBe('SHOP');
+    expect(symbols.symbolOf('SHOP_CA_EQ'), 'Toronto would otherwise be reported as SHOP too').toBe('SHOP_CA_EQ');
+    expect(symbols.pairOf(new TradingPair('SHOP', 'CAD')).asString('/')).toBe('SHOP_CA_EQ/CAD');
+  });
+
+  it('asks market data for the symbol of whichever listing a pair names', () => {
+    expect(symbols.marketPairOf(new TradingPair('SHOP_CA_EQ', 'CAD')).asString('/')).toBe('SHOP/CAD');
+    expect(symbols.marketPairOf(new TradingPair('META', 'USD')).asString('/')).toBe('META/USD');
+  });
+
+  it('asks market data for a ticker missing from the list without its suffix', () => {
+    expect(symbols.marketPairOf(new TradingPair('GONE_B_US_EQ', 'USD')).asString('/')).toBe('GONE.B/USD');
+  });
+
   it('still takes a pair named by its Trading212 ticker, as pairs were named before', () => {
     expect(symbols.pairOf(new TradingPair('FB_US_EQ', 'USD')).asString('/')).toBe('META/USD');
   });

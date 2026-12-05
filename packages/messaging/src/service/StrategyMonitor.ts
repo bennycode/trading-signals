@@ -1,4 +1,4 @@
-import {TradingPair} from '@typedtrader/exchange';
+import {TradingPair, type Broker} from '@typedtrader/exchange';
 import {
   AccountLedger,
   AccountRuntime,
@@ -16,6 +16,7 @@ import {SqliteOrderJournal, SqliteOwnershipStore} from '../database/models/Accou
 import {Strategy, type StrategyAttributes} from '../database/models/Strategy.js';
 import {logger} from '../logger.js';
 import type {PlatformDispatcher} from './PlatformDispatcher.js';
+import {renameSavedPair} from './renameSymbolPairs.js';
 import {errorMessage, fillMessage, finishMessage, strategyMessage, unconfirmedStop} from './strategyMessages.js';
 
 interface ActiveSession {
@@ -31,6 +32,7 @@ interface ActiveSession {
 
 /** Everything the strategies on one account share: one reader and one writer of the broker. */
 interface AccountServices {
+  broker: Pick<Broker, 'toSymbolPair'>;
   ledger: AccountLedger;
   runtime: AccountRuntime;
 }
@@ -272,7 +274,7 @@ export class StrategyMonitor {
         report(strategyId, error);
       }
     });
-    const services = {ledger, runtime};
+    const services = {broker, ledger, runtime};
     this.#accounts.set(account.id, services);
     return services;
   }
@@ -295,8 +297,14 @@ export class StrategyMonitor {
     strategy.onMessage = text => {
       void this.#tell(row, strategyMessage(row, text));
     };
-    const {runtime} = this.#servicesFor(account);
-    return runtime.addOnCandles(strategy, {id: String(row.id), pair: TradingPair.fromString(row.pair, ',')});
+    const {broker, runtime} = this.#servicesFor(account);
+    // Saved under the broker's own name (Trading212's `FB_US_EQ`), it is renamed to the one positions are reported by.
+    const saved = TradingPair.fromString(row.pair, ',');
+    const pair = await broker.toSymbolPair(saved);
+    if (pair.base !== saved.base || pair.counter !== saved.counter) {
+      renameSavedPair(db, account.id, saved, pair);
+    }
+    return runtime.addOnCandles(strategy, {id: String(row.id), pair});
   }
 
   /**

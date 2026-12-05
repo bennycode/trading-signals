@@ -168,7 +168,7 @@ export function createCliBroker(key: BrokerKey, live: boolean, env: NodeJS.Proce
         ticker: contract.symbol ?? '',
       }));
     }
-    if (key === 'trading212') {
+    if (broker instanceof Trading212Broker) {
       const api = new Trading212API(options);
       /*
        * An instrument names a working schedule rather than a venue, and the schedule belongs to an
@@ -181,7 +181,8 @@ export function createCliBroker(key: BrokerKey, live: boolean, env: NodeJS.Proce
           venues.set(schedule.id, exchange.name);
         }
       }
-      return (await api.getInstruments()).map(instrument => ({
+      // The broker's own copy, so translating the pair later does not download the list a second time.
+      return (await broker.listInstruments()).map(instrument => ({
         currency: instrument.currencyCode,
         exchange: instrument.workingScheduleId === null ? undefined : venues.get(instrument.workingScheduleId ?? -1),
         extendedHours: instrument.extendedHours ?? undefined,
