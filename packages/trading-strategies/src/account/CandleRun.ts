@@ -1,3 +1,4 @@
+import {AsyncLocalStorage} from 'node:async_hooks';
 import {CandleBatcher, ONE_MINUTE_IN_MS} from '@typedtrader/exchange';
 import type {Candle, Fill, OneMinuteBatchedCandle, TradingPair} from '@typedtrader/exchange';
 import type {TradingSessionState} from '../trader/TradingSessionTypes.js';
@@ -16,9 +17,14 @@ export type RunHost = {
   ledger: AccountLedger;
   market: StrategyContext['market'];
   now: () => number;
+  /** Called once the run has stopped for good, which frees its id for another run. */
+  released(): void;
   router: OrderRouter;
   settled(): Promise<void>;
 };
+
+/** The run whose turn the code is in, so a stop asked for from inside that turn does not wait on it. */
+const inTurnOf = new AsyncLocalStorage<CandleRun>();
 
 /** One candle strategy on one pair: warmed up, listening to the pair's minutes, and hearing its fills. */
 export class CandleRun {
@@ -30,9 +36,13 @@ export class CandleRun {
   readonly #awaiting = new OrdersAwaitingFill([]);
   /** Fills on the pair not yet handed to the strategy, kept until one is, so none is ever dropped. */
   readonly #undelivered: Fill[] = [];
-  readonly #cleanup: (() => void)[] = [];
+  /** Undoes the candle subscription; the fill subscription outlives it until the run is done. */
+  readonly #stopCandles: (() => void)[] = [];
+  #stopFills: (() => void) | undefined;
   #stateOf: ((snapshot: AccountSnapshot) => TradingSessionState) | undefined;
   #stopped = false;
+  #done = false;
+  #finishing: Promise<void> | undefined;
 
   constructor(options: {host: RunHost; id: string; pair: TradingPair; source: CandleSource; strategy: CandleStrategy}) {
     this.#host = options.host;
@@ -47,25 +57,29 @@ export class CandleRun {
     const {ledger} = this.#host;
     await ledger.start();
     // Listening first, so a fill that lands while it starts is kept for it rather than lost.
-    this.#cleanup.push(
-      ledger.onFill(fill => {
-        if (fill.pair.asString('/') === this.#pair.asString('/')) {
-          this.#undelivered.push(fill);
-          void this.#host.inTurn(() => this.#deliverFills()).catch(error => this.#host.fail(error));
-        }
-      })
-    );
+    this.#stopFills = ledger.onFill(fill => {
+      if (fill.pair.asString('/') === this.#pair.asString('/')) {
+        this.#undelivered.push(fill);
+        void this.#inTurn(() => this.#deliverFills()).catch(error => this.#host.fail(error));
+      }
+    });
     const ownedBefore = ledger.ownerOf(this.#pair);
     try {
       await this.#prepare();
     } catch (error) {
       await this.stop();
-      // A pair it only just took goes back, whatever is held there; one it owned from an earlier run stays.
-      if (ownedBefore === undefined) {
-        await ledger.disown(this.#id).catch(() => undefined);
+      // A pair this start took goes back, whatever is held there; one it owned from an earlier run stays.
+      if (ownedBefore === undefined && ledger.ownerOf(this.#pair) === this.#id) {
+        const others = ledger.ownedBy(this.#id).filter(pair => pair.asString('/') !== this.#pair.asString('/'));
+        await ledger.disown(this.#id, new Set(others.map(pair => pair.asString('/')))).catch(() => undefined);
       }
       throw error;
     }
+  }
+
+  /** Runs the step in the strategy's turn, known as this run's while it runs. */
+  #inTurn(step: () => Promise<DecisionOutcome>): Promise<DecisionOutcome> {
+    return this.#host.inTurn(() => inTurnOf.run(this, step));
   }
 
   async #prepare(): Promise<void> {
@@ -86,7 +100,7 @@ export class CandleRun {
         this.#awaiting.note([order]);
       }
     }
-    await this.#host.inTurn(async () => {
+    await this.#inTurn(async () => {
       await this.#strategy.init?.(this.#host.market, this.#pair);
       this.#stateOf = snapshot =>
         sessionStateOf({awaiting: this.#awaiting, feeRates, now: this.#host.now(), pair: this.#pair, rules, snapshot});
@@ -100,10 +114,10 @@ export class CandleRun {
       new Date(this.#host.now()).toISOString()
     );
     const onCandle = (raw: Candle) => {
-      void this.#host.inTurn(() => this.#onCandle(raw)).catch(error => this.#host.fail(error));
+      void this.#inTurn(() => this.#onCandle(raw)).catch(error => this.#host.fail(error));
     };
     this.#source.on(topic, onCandle);
-    this.#cleanup.push(() => {
+    this.#stopCandles.push(() => {
       this.#source.off(topic, onCandle);
       this.#source.unwatchCandles(topic);
     });
@@ -141,31 +155,49 @@ export class CandleRun {
       const fill = this.#undelivered[0];
       // A placement whose answer was lost was never noted; the journal still knows it as the strategy's.
       const ours = this.#awaiting.has(fill) || (await this.#host.router.placedBy(this.#id, this.#pair, fill.order_id));
-      if (ours) {
-        const state = stateOf(await this.#host.ledger.read());
+      const state = ours ? stateOf(await this.#host.ledger.read()) : undefined;
+      // Taken off the queue before the strategy has it: a fill it may have counted is never handed over twice.
+      this.#undelivered.shift();
+      if (state) {
+        this.#awaiting.claim(fill);
         this.#host.heard(fill);
         await this.#strategy.onFill?.(fill, state);
-        this.#awaiting.claim(fill);
       }
-      this.#undelivered.shift();
     }
     return [];
   }
 
   /**
-   * Stops listening. With `cancelOpenOrders` it also takes the strategy's orders off the book and gives
+   * Stops deciding. With `cancelOpenOrders` it also takes the strategy's orders off the book and gives
    * the pair up, and throws while anything is left there, since a cancel the broker has not confirmed
-   * may still fill: asked again, it cancels again.
+   * may still fill: asked again, it cancels again. Fills are heard until then.
+   *
+   * Asked from inside the strategy's own turn, by a strategy ending itself on a fill, it returns at once
+   * and finishes once that turn is over: waiting for it there would wait forever.
    */
-  async stop(options?: {cancelOpenOrders: boolean}): Promise<void> {
+  stop(options?: {cancelOpenOrders: boolean}): Promise<void> {
+    if (this.#done) {
+      return Promise.resolve();
+    }
     if (!this.#stopped) {
       this.#stopped = true;
-      this.#cleanup.forEach(step => step());
+      this.#stopCandles.forEach(step => step());
     }
+    this.#finishing ??= this.#finish(options).finally(() => {
+      this.#finishing = undefined;
+    });
+    if (inTurnOf.getStore() === this) {
+      void this.#finishing.catch(error => this.#host.fail(error));
+      return Promise.resolve();
+    }
+    return this.#finishing;
+  }
+
+  async #finish(options?: {cancelOpenOrders: boolean}): Promise<void> {
     await this.#host.settled();
     const {ledger, router} = this.#host;
     if (options?.cancelOpenOrders) {
-      await this.#host.inTurn(async () => {
+      await this.#inTurn(async () => {
         const outcomes = await router.route(this.#id, this.#pair, [], {decidedOn: await ledger.read()});
         if (outcomes.some(result => result.status !== 'cancelled')) {
           throw new Error(`Orders of strategy "${this.#id}" on ${this.#pair.asString('/')} are still being cancelled.`);
@@ -174,9 +206,12 @@ export class CandleRun {
         return [];
       });
     }
+    this.#stopFills?.();
     if (ledger.ownerOf(this.#pair) === undefined) {
       ledger.unfollow(this.#pair);
     }
+    this.#done = true;
+    this.#host.released();
   }
 }
 

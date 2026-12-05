@@ -165,6 +165,7 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
         ledger: this.#ledger,
         market: this.#market,
         now: this.#now,
+        released: () => this.#running.delete(id),
         router: this.#router,
         settled: () => this.settled(id),
       },
@@ -179,16 +180,8 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
       this.#running.delete(id);
       throw error;
     }
-    // The id stays taken until the run has stopped for good, so an old handle never stops a new run.
-    let finished = false;
-    return async options => {
-      if (finished) {
-        return;
-      }
-      await candleRun.stop(options);
-      finished = true;
-      this.#running.delete(id);
-    };
+    // The id stays taken until the run has stopped for good, and a stopped run's handle does nothing.
+    return options => candleRun.stop(options);
   }
 
   /** Resolves once no decision of the strategy is under way, so a stopped one has truly stopped. */

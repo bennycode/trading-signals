@@ -32,13 +32,13 @@ function refusesUsedId(message: string): boolean {
   return namesTheId && ['unique', 'taken', 'exists', 'duplicate'].some(word => text.includes(word));
 }
 
-/** A market buy of a quantity with no expected price, whose cost nothing can hold back. */
+/** A market buy of a quantity with no expected price above zero, whose cost nothing can hold back. */
 export function namesNoPrice(advice: OrderAdvice): boolean {
   return (
     advice.side === OrderSide.BUY &&
     advice.type === OrderType.MARKET &&
     advice.amountIn === 'base' &&
-    advice.expectedPrice === undefined
+    !new Big(advice.expectedPrice ?? 0).gt(0)
   );
 }
 

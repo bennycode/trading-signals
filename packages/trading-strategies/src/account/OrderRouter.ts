@@ -136,9 +136,15 @@ export class OrderRouter {
     await this.#ledger.disown(strategyId, unresolved);
   }
 
-  /** {@link Reconciler.placedBy}. */
+  /**
+   * Whether the strategy placed the order. The journal is squared with the broker first, so a placement
+   * whose answer was lost is found by its client order id, and the cash held for it is let go once it
+   * turns out to have filled.
+   */
   placedBy(strategyId: string, pair: TradingPair, orderId: string): Promise<boolean> {
-    return this.#reconciler.placedBy(strategyId, pair, orderId);
+    return this.#ledger.withInstrument(pair, async turn =>
+      this.#reconciler.placed(strategyId, pair, await turn.read(), orderId)
+    );
   }
 
   releaseIfIdle(strategyId: string, pair: TradingPair): Promise<void> {

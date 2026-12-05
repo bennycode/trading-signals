@@ -362,8 +362,11 @@ describe('OrderRouter', () => {
     const [tooDear] = await router.route('buyOnce', aapl, [{advice: shares('300'), slot: 'entry'}]);
     const [placed] = await router.route('buyOnce', aapl, [{advice: shares('100'), slot: 'entry'}]);
 
+    const [free] = await router.route('buyOnce', msft, [{advice: shares('0'), slot: 'entry'}]);
+
     expect(tooDear?.status, '5 shares at 300 cost more than the 1000 there is').toBe('waiting');
     expect(placed?.status, 'a venue like Trading212 takes shares, not cash').toBe('placed');
+    expect(free?.status, 'a price of 0 holds back nothing').toBe('refused');
   });
 
   it('keeps a withdrawn placement it cannot find yet, so it can be cancelled once it turns up', async () => {

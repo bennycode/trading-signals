@@ -11,6 +11,8 @@ import type {AccountSnapshot} from './AccountLedger.js';
  * position that fill is about to explain.
  */
 const FILL_REPORT_GRACE_IN_MS = 2 * ONE_MINUTE_IN_MS;
+/** An order gone from the book this long is forgotten: cancelled, or filled with its fill long heard. */
+const FORGOTTEN_AFTER_MS = 24 * 60 * ONE_MINUTE_IN_MS;
 
 /**
  * The orders a candle strategy placed whose fill it has not heard yet. Only their fills reach it: an
@@ -57,6 +59,10 @@ export class OrdersAwaitingFill {
         delete order.goneSince;
       } else {
         order.goneSince ??= now;
+        if (now - order.goneSince >= FORGOTTEN_AFTER_MS) {
+          this.#orders.delete(id);
+          continue;
+        }
       }
       if (order.goneSince === undefined || now - order.goneSince < FILL_REPORT_GRACE_IN_MS) {
         sides.add(order.side);

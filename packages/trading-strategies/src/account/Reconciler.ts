@@ -39,26 +39,10 @@ export class Reconciler {
     this.#promises = options.promises;
   }
 
-  /**
-   * Whether the strategy placed the order, by its journal. A placement whose answer was lost has no
-   * order id there yet, so the broker is asked about it by client order id: the order is the one it
-   * found working, or one that finished having filled.
-   */
-  async placedBy(strategyId: string, pair: TradingPair, orderId: string): Promise<boolean> {
-    const entries = (await this.#journal.entries(pair.asString('/'))).filter(entry => entry.strategyId === strategyId);
-    if (entries.some(entry => entry.orderId === orderId)) {
-      return true;
-    }
-    if (!this.#broker.supportsClientOrderIds) {
-      return false;
-    }
-    for (const entry of entries.filter(({status}) => status === 'placing')) {
-      const found = await this.#broker.findOrderByClientId(pair, entry.clientOrderId);
-      if ((found?.kind === 'open' ? found.order.id : found?.orderId) === orderId) {
-        return true;
-      }
-    }
-    return false;
+  /** Whether the order is one of the strategy's, working or ended, once its journal is squared with the broker. */
+  async placed(strategyId: string, pair: TradingPair, snapshot: AccountSnapshot, orderId: string): Promise<boolean> {
+    const {ended, slots} = await this.reconcile(strategyId, pair, snapshot);
+    return [...slots.values()].some(slot => slot.order?.id === orderId) || [...ended.values()].includes(orderId);
   }
 
   /** Squares every journal entry of the strategy on the instrument with what the broker has. */
@@ -130,7 +114,8 @@ export class Reconciler {
         this.#promises.settle(entry.clientOrderId);
         state.slots.set(entry.slot, {entry, order: found.order});
       } else if (found?.kind === 'closed') {
-        await this.#end(entry, state);
+        // Its broker id is what the fills it had name, so the strategy can still tell them for its own.
+        await this.#end({...entry, orderId: found.orderId}, state);
       } else if (expired) {
         // Not found in all that time: taken never to have arrived, and the strategy decides again.
         await this.#end(entry, state);

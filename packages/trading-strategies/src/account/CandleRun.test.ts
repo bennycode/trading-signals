@@ -486,6 +486,102 @@ describe('AccountRuntime on candles, second review', {concurrent: false}, () => 
   });
 });
 
+describe('AccountRuntime on candles, third review', {concurrent: false}, () => {
+  const limitAt = (price: string, amount = '1') =>
+    ({
+      advice: {amount, amountIn: 'base', price, side: OrderSide.BUY, type: OrderType.LIMIT},
+      slot: 'order',
+    }) as const;
+  const timedOut = () => Object.assign(new Error('timeout of 30000ms exceeded'), {status: 0});
+
+  it('stops without waiting on itself when a strategy ends itself on a fill', async () => {
+    const {broker, decided, minute, runtime} = createAccount();
+    const ender = strategy(decided, ({pair}) => [{orders: [limitAt('90')], pair}]);
+    const handle: {stop?: (options?: {cancelOpenOrders: boolean}) => Promise<void>} = {};
+    ender.onFill = async () => {
+      await handle.stop?.({cancelOpenOrders: true});
+    };
+    handle.stop = await runtime.addOnCandles(ender, {id: 'candles', pair: aapl});
+    await minute(1, '100');
+
+    await minute(2, '80');
+    await vi.waitFor(async () =>
+      expect(
+        await runtime.addOnCandles(
+          strategy(decided, () => []),
+          {id: 'candles', pair: aapl}
+        )
+      ).toBeTypeOf('function')
+    );
+
+    expect(await broker.getOpenOrders(aapl), 'stopped and cleared, its id free again').toEqual([]);
+  });
+
+  it('lets go of the cash it held for a lost placement once its fill shows it went through', async () => {
+    const {broker, decided, minute, router, runtime} = createAccount();
+    const buyer = strategy(decided, ({pair}) => (decided.length === 1 ? [{orders: [limitAt('90', '100')], pair}] : []));
+    await runtime.addOnCandles(buyer, {id: 'candles', pair: aapl});
+    const place = broker.placeLimitOrder.bind(broker);
+    vi.spyOn(broker, 'placeLimitOrder').mockImplementationOnce(async (...args) => {
+      await place(...args);
+      throw timedOut();
+    });
+    await minute(1, '100');
+    await minute(2, '80');
+    const msft = new TradingPair('MSFT', 'USD');
+    broker.processCandle({...candle(2, '10'), base: 'MSFT'});
+
+    const [other] = await router.route('other', msft, [{advice: limitAt('10', '150').advice, slot: 'entry'}]);
+
+    expect(buyer.fills, 'its 100 shares at 90 or better').toHaveLength(1);
+    expect(other?.status, 'the 2000 left after paying 8000 is free again for 1500 of MSFT').toBe('placed');
+  });
+
+  it('gives back only the pair a failed start took, not one it already owned', async () => {
+    const {decided, ledger, runtime} = createAccount();
+    const msft = new TradingPair('MSFT', 'USD');
+    await ledger.claim(msft, 'candles');
+    const broken = strategy(decided, () => []);
+    broken.init = async () => {
+      throw new Error('no history');
+    };
+
+    await expect(runtime.addOnCandles(broken, {id: 'candles', pair: aapl})).rejects.toThrow('no history');
+
+    expect([ledger.ownerOf(aapl), ledger.ownerOf(msft)]).toEqual([undefined, 'candles']);
+  });
+
+  it('does not hand a fill over twice when the strategy failed while taking it', async () => {
+    const {decided, failures, minute, runtime} = createAccount();
+    const buyer = strategy(decided, ({pair}) => (decided.length === 1 ? [{orders: [limitAt('90')], pair}] : []));
+    const heard = buyer.onFill;
+    buyer.onFill = async (fill, state) => {
+      await heard?.(fill, state);
+      throw new Error('could not save');
+    };
+    await runtime.addOnCandles(buyer, {id: 'candles', pair: aapl});
+    await minute(1, '100');
+
+    await minute(2, '80');
+    await minute(3, '80');
+
+    expect(buyer.fills, 'counted once, even though it said it failed').toHaveLength(1);
+    expect(failures).toEqual(['could not save']);
+  });
+
+  it('still hears its fills while a cancel on stop is unconfirmed', async () => {
+    const {broker, decided, minute, runtime} = createAccount();
+    const buyer = strategy(decided, ({pair}) => [{orders: [limitAt('90')], pair}]);
+    const stop = await runtime.addOnCandles(buyer, {id: 'candles', pair: aapl});
+    await minute(1, '100');
+    vi.spyOn(broker, 'cancelOrderById').mockResolvedValueOnce(undefined);
+    await expect(stop({cancelOpenOrders: true})).rejects.toThrow(/still being cancelled/);
+
+    broker.processCandle(candle(2, '80'));
+    await vi.waitFor(() => expect(buyer.fills, 'its limit filled before the cancel landed').toHaveLength(1));
+  });
+});
+
 describe('OrdersAwaitingFill', () => {
   const order = {id: 'buy-1', side: OrderSide.BUY} as const satisfies Pick<PendingOrder, 'id' | 'side'>;
 
@@ -498,6 +594,20 @@ describe('OrdersAwaitingFill', () => {
     expect(awaiting.sidesWorking([], START + 120_000).has(OrderSide.BUY), 'its fill would have come by now').toBe(
       false
     );
+  });
+
+  it('forgets an order a day after it left the book, since no fill report is that late', () => {
+    const awaiting = new OrdersAwaitingFill([]);
+    const placed = {...order, pair: aapl, size: '1', type: OrderType.MARKET} as const;
+    awaiting.note([placed]);
+    awaiting.sidesWorking([], START);
+
+    awaiting.sidesWorking([], START + 24 * 60 * 60_000 - 1);
+    const kept = awaiting.has(fillOf(placed));
+    awaiting.sidesWorking([], START + 24 * 60 * 60_000);
+
+    expect(kept, 'still waited for just short of a day').toBe(true);
+    expect(awaiting.has(fillOf(placed))).toBe(false);
   });
 
   it('counts only its own orders, not one placed by hand on the instrument', () => {
