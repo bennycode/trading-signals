@@ -20,6 +20,12 @@ export function finishMessage(row: StrategyAttributes): string {
 }
 
 /** Why a strategy stopped, or never started, with what the user can do about it. */
-export function errorMessage(row: StrategyAttributes, error: Error, what = 'stopped due to an error'): string {
-  return `Strategy ${what}.\n\nID: ${row.id}\nStrategy: ${row.strategyName}\nPair: ${row.pair}\nError: ${error.message}\n\nFix the cause and restart it when ready.`;
+export function errorMessage(row: StrategyAttributes, error: unknown, what = 'stopped due to an error'): string {
+  const reason = error instanceof Error ? error.message : String(error);
+  return `Strategy ${what}.\n\nID: ${row.id}\nStrategy: ${row.strategyName}\nPair: ${row.pair}\nError: ${reason}\n\nFix the cause and restart it when ready.`;
+}
+
+/** A strategy stopped on an error whose orders may still be live, since their cancel was not confirmed. */
+export function unconfirmedStop(row: StrategyAttributes, stopError: unknown): string {
+  return `stopped due to an error, but its orders could not be confirmed cancelled (${String(stopError)}). Check the open orders at the broker, then remove it with /strategyRemove ${row.id}`;
 }

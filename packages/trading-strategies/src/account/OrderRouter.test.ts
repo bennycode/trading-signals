@@ -468,4 +468,12 @@ describe('OrderRouter', () => {
       'nothing left once the first took it all'
     ).toEqual(['waiting']);
   });
+
+  it('tells whether the journal names an order of the strategy, not of another', async () => {
+    const {router} = createAccount();
+    await router.route('buyOnce', aapl, [{advice: limitBuy('100'), slot: 'entry'}]);
+
+    expect(await router.journals('buyOnce', aapl)).toBe(true);
+    expect(await router.journals('other', aapl)).toBe(false);
+  });
 });

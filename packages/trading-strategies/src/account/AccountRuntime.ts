@@ -222,9 +222,12 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
    */
   async clear(strategyId: string, pair: TradingPair): Promise<void> {
     await this.#ledger.start();
-    // A pair another strategy owns holds nothing of this one: there is nothing to cancel, only to forget.
+    /*
+     * With no order of its own there, or on a pair another strategy owns, there is nothing to cancel,
+     * only to forget: no broker is asked, so a pair it could never trade does not keep it from going.
+     */
     const owner = this.#ledger.ownerOf(pair);
-    if (owner !== undefined && owner !== strategyId) {
+    if ((owner !== undefined && owner !== strategyId) || !(await this.#router.journals(strategyId, pair))) {
       await this.remove(strategyId);
       return;
     }

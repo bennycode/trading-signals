@@ -516,6 +516,10 @@ describe('StrategyMonitor candle strategies', {concurrent: false}, () => {
     runtime.emit('refused', '5', new Error('not tradable'));
 
     await vi.waitFor(() => expect(sendToAccount).toHaveBeenCalledWith(7, expect.stringContaining('not tradable')));
+    expect(sendToAccount, 'it may still have an order live').toHaveBeenCalledWith(
+      7,
+      expect.stringMatching(/could not be confirmed cancelled[\s\S]*\/strategyRemove 5/)
+    );
     await monitor.unsubscribeFromStrategy(5);
     expect(stop, 'still there to be removed').toHaveBeenCalledTimes(2);
   });
@@ -556,6 +560,40 @@ describe('StrategyMonitor candle strategies', {concurrent: false}, () => {
     expect(stop, 'the old run is stopped').toHaveBeenCalledWith({cancelOpenOrders: false});
     expect(addOnCandles, 'and started again').toHaveBeenCalledTimes(2);
     await monitor.stop();
+  });
+
+  it('does not start again, in a restart of its account, a strategy that is being removed', async () => {
+    const {addOnCandles, stop} = stubCandleRuns();
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+    const row = createStrategyRow({id: 5});
+    await monitor.subscribeToStrategy(row);
+    const removal = Promise.withResolvers<void>();
+    stop.mockImplementationOnce(() => removal.promise);
+    mockStrategyModel.findByAccountIds.mockReturnValue([row]);
+    mockStrategyModel.findByPk.mockReturnValue(row);
+
+    const removing = monitor.unsubscribeFromStrategy(5);
+    const restarting = monitor.restartForAccount(7);
+    removal.resolve();
+    await Promise.allSettled([removing, restarting]);
+
+    expect(addOnCandles, 'started once, not again by the restart').toHaveBeenCalledTimes(1);
+    await monitor.stop();
+  });
+
+  it('tells whoever added a strategy that it could not start', async () => {
+    const {addOnCandles} = stubCandleRuns();
+    addOnCandles.mockRejectedValueOnce(new Error('orders it did not place'));
+    const dispatcher = new PlatformDispatcher(new Map());
+    const sendToAccount = vi.spyOn(dispatcher, 'sendToAccount').mockResolvedValue(true);
+    const monitor = new StrategyMonitor(dispatcher);
+
+    await expect(monitor.subscribeToStrategy(createStrategyRow({id: 5}))).rejects.toThrow('orders it did not place');
+
+    expect(sendToAccount).toHaveBeenCalledWith(
+      7,
+      expect.stringMatching(/could not start[\s\S]*orders it did not place/)
+    );
   });
 
   it('stops a candle strategy whose order was refused for good, keeping its row', async () => {

@@ -16,7 +16,7 @@ import {SqliteOrderJournal, SqliteOwnershipStore} from '../database/models/Accou
 import {Strategy, type StrategyAttributes} from '../database/models/Strategy.js';
 import {logger} from '../logger.js';
 import type {PlatformDispatcher} from './PlatformDispatcher.js';
-import {errorMessage, fillMessage, finishMessage, strategyMessage} from './strategyMessages.js';
+import {errorMessage, fillMessage, finishMessage, strategyMessage, unconfirmedStop} from './strategyMessages.js';
 
 interface ActiveSession {
   accountId: number;
@@ -47,6 +47,8 @@ export class StrategyMonitor {
   readonly #dispatcher: PlatformDispatcher;
   readonly #sessions: Map<number, ActiveSession> = new Map();
   readonly #accounts: Map<number, AccountServices> = new Map();
+  /** Strategies being removed, which a restart of their account must not start again. */
+  readonly #removing: Set<number> = new Set();
   /** Strategies being stopped after an error, so an error that repeats stops them only once. */
   readonly #failing: Set<number> = new Set();
   /** Strategies still starting, by id, with their account: its runtime is in use while they start. */
@@ -67,12 +69,6 @@ export class StrategyMonitor {
         await this.#dispatcher.sendToAccount(row.accountId, `Strategy "${row.id}" started.`);
       } catch (error) {
         logger.error({err: error, strategyId: row.id, strategyName: row.strategyName}, 'Failed to start strategy');
-        await this.#send(
-          row,
-          errorMessage(row, error instanceof Error ? error : new Error(String(error)), 'could not start')
-        ).catch((notifyError: unknown) => {
-          logger.error({err: notifyError, strategyId: row.id}, 'Error notifying user of strategy failure');
-        });
       }
     }
   }
@@ -122,6 +118,8 @@ export class StrategyMonitor {
     } catch (error) {
       this.#starting.delete(row.id);
       await this.#closeAccountIfIdle(account.id);
+      // Told whoever added it, at start-up or by a command, since a row that does not run looks like one that does.
+      await this.#tell(row, errorMessage(row, error, 'could not start'));
       throw error;
     }
     this.#starting.delete(row.id);
@@ -201,7 +199,7 @@ export class StrategyMonitor {
       this.#sessions.delete(row.id);
       Strategy.destroy(row.id);
       await this.#closeAccountIfIdle(account.id);
-      await this.#send(row, finishMessage(row));
+      await this.#tell(row, finishMessage(row));
     } catch (error) {
       logger.error({err: error, strategyId: row.id}, 'Error auto-removing finished strategy');
     }
@@ -216,9 +214,7 @@ export class StrategyMonitor {
     const state: unknown = row.state === null ? undefined : JSON.parse(row.state);
     const strategy = createAccountStrategy(row.strategyName, {config, id: String(row.id), state});
     strategy.onMessage = text => {
-      void this.#send(row, strategyMessage(row, text)).catch((error: unknown) => {
-        logger.error({err: error, strategyId: row.id}, 'Error handling strategy message');
-      });
+      void this.#tell(row, strategyMessage(row, text));
     };
     const persist = () => Strategy.updateState(row.id, JSON.stringify(strategy.state));
     strategy.onSave = persist;
@@ -246,9 +242,7 @@ export class StrategyMonitor {
     runtime.on('fill', (strategyId, fill) => {
       const row = Strategy.findByPk(Number(strategyId));
       if (row) {
-        void this.#send(row, fillMessage(row, fill)).catch((error: unknown) => {
-          logger.error({err: error, strategyId}, 'Error handling fill');
-        });
+        void this.#tell(row, fillMessage(row, fill));
       }
     });
     // A failure is reported and the strategy keeps running: the next decision may well succeed.
@@ -256,9 +250,7 @@ export class StrategyMonitor {
       logger.error({err: error, strategyId}, STRATEGY_ERROR_LOG_MESSAGE);
       const row = Strategy.findByPk(Number(strategyId));
       if (row) {
-        void this.#send(row, strategyMessage(row, `Failed: ${error.message}`)).catch((notifyError: unknown) => {
-          logger.error({err: notifyError, strategyId}, 'Error notifying user of strategy failure');
-        });
+        void this.#tell(row, strategyMessage(row, `Failed: ${error.message}`));
       }
     };
     runtime.on('failure', report);
@@ -292,9 +284,7 @@ export class StrategyMonitor {
     strategy: TradingStrategy
   ): Promise<ActiveSession['stop']> {
     strategy.onMessage = text => {
-      void this.#send(row, strategyMessage(row, text)).catch((error: unknown) => {
-        logger.error({err: error, strategyId: row.id}, 'Error handling strategy message');
-      });
+      void this.#tell(row, strategyMessage(row, text));
     };
     const {runtime} = this.#servicesFor(account);
     return runtime.addOnCandles(strategy, {id: String(row.id), pair: TradingPair.fromString(row.pair, ',')});
@@ -323,9 +313,7 @@ export class StrategyMonitor {
     let stopped = false;
 
     strategy.onMessage = text => {
-      void this.#send(row, strategyMessage(row, text)).catch((error: unknown) => {
-        logger.error({err: error, strategyId: row.id}, 'Error handling strategy message');
-      });
+      void this.#tell(row, strategyMessage(row, text));
     };
 
     const tick = async (): Promise<void> => {
@@ -358,6 +346,15 @@ export class StrategyMonitor {
    * Stop and remove a strategy session.
    */
   async unsubscribeFromStrategy(strategyId: number): Promise<void> {
+    this.#removing.add(strategyId);
+    try {
+      await this.#unsubscribe(strategyId);
+    } finally {
+      this.#removing.delete(strategyId);
+    }
+  }
+
+  async #unsubscribe(strategyId: number): Promise<void> {
     // One still starting is stopped once it runs, so it cannot start trading after its row is gone.
     await this.#starting.get(strategyId)?.done;
     const active = this.#sessions.get(strategyId);
@@ -443,7 +440,7 @@ export class StrategyMonitor {
     for (const row of rows) {
       try {
         const freshRow = Strategy.findByPk(row.id);
-        if (freshRow) {
+        if (freshRow && !this.#removing.has(row.id)) {
           await this.subscribeToStrategy(freshRow);
         }
         logger.info({accountId, strategyId: row.id}, 'Restarted strategy after account update');
@@ -472,6 +469,7 @@ export class StrategyMonitor {
      * Kept until its orders are confirmed cancelled: an error heard in its own turn stops it after the
      * turn, and a cancel that does not land leaves it to be removed again.
      */
+    let what = 'stopped due to an error';
     try {
       await active.stop({cancelOpenOrders: true});
       await this.#accounts.get(active.accountId)?.runtime.stopped(String(row.id));
@@ -479,15 +477,12 @@ export class StrategyMonitor {
       await this.#closeAccountIfIdle(active.accountId);
     } catch (stopError) {
       logger.error({err: stopError, strategyId: row.id}, 'Error stopping strategy after failure');
+      what = unconfirmedStop(row, stopError);
     } finally {
       this.#failing.delete(row.id);
     }
 
-    try {
-      await this.#send(row, errorMessage(row, error));
-    } catch (notifyError) {
-      logger.error({err: notifyError, strategyId: row.id}, 'Error notifying user of strategy failure');
-    }
+    await this.#tell(row, errorMessage(row, error, what));
 
     logger.info({strategyId: row.id, strategyName: row.strategyName}, 'Stopped strategy after error');
   }
@@ -504,5 +499,12 @@ export class StrategyMonitor {
   /** Sends one message to the account the strategy runs on. */
   async #send(row: StrategyAttributes, message: string): Promise<void> {
     await this.#dispatcher.sendToAccount(row.accountId, message);
+  }
+
+  /** Sends one message, and only logs a failure to: what it reports is never held up by it. */
+  async #tell(row: StrategyAttributes, message: string): Promise<void> {
+    await this.#send(row, message).catch((error: unknown) => {
+      logger.error({err: error, strategyId: row.id}, 'Error sending a strategy message');
+    });
   }
 }

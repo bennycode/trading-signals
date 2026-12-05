@@ -777,6 +777,17 @@ describe('AccountRuntime on candles, when it stops', {concurrent: false}, () => 
     expect(ledger.ownerOf(aapl)).toBe('owner');
   });
 
+  it('clears a strategy that never placed an order without asking the broker about its pair', async () => {
+    const {broker, ledger, runtime} = createAccount();
+    await ledger.claim(aapl, 'gone');
+    const rules = vi.spyOn(broker, 'getTradingRules').mockRejectedValue(new Error('unknown symbol'));
+
+    await runtime.clear('gone', aapl);
+
+    expect(rules, 'a pair it could never trade does not keep it from going').not.toHaveBeenCalled();
+    expect(ledger.ownerOf(aapl)).toBeUndefined();
+  });
+
   it('tells at once about a strategy that is not running', async () => {
     const {runtime} = createAccount();
 
