@@ -7,8 +7,15 @@ export interface StrategyRemoveResult {
   strategyId?: number;
 }
 
-// Request Example: "5"
-export const strategyRemove = async (request: string, userId: string): Promise<StrategyRemoveResult> => {
+/**
+ * Stops the strategy, its orders cancelled, before its row goes: a stop that fails keeps the row, so
+ * the strategy can be removed again. Request Example: "5"
+ */
+export const strategyRemove = async (
+  request: string,
+  userId: string,
+  stop: (strategyId: number) => Promise<void>
+): Promise<StrategyRemoveResult> => {
   try {
     const strategyId = assertId(request);
     const row = Strategy.findByPk(strategyId);
@@ -20,6 +27,7 @@ export const strategyRemove = async (request: string, userId: string): Promise<S
     // Security: verify the strategy's account belongs to the user
     getAccountOrError(userId, row.accountId);
 
+    await stop(strategyId);
     Strategy.destroy(strategyId);
 
     return {

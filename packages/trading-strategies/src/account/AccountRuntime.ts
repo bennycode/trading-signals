@@ -60,10 +60,12 @@ export type CandleSource = Pick<Broker, 'getFeeRates' | 'getTradingRules' | 'off
 
 type RuntimeEvents = {
   /**
-   * A decision failed, an instrument could not be routed, or an order was refused in a way no retry
-   * will fix. The strategy keeps running. Not named `error`, which Node throws when nobody listens.
+   * A decision failed or an instrument could not be routed. The strategy keeps running, since the
+   * next decision may succeed. Not named `error`, which Node throws when nobody listens.
    */
   failure: [strategyId: string, error: Error];
+  /** An order was refused in a way no retry will fix. The strategy keeps running unless told to stop. */
+  refused: [strategyId: string, error: Error];
   /** A candle strategy heard the fill of one of its orders. */
   fill: [strategyId: string, fill: Fill];
 };
@@ -81,6 +83,8 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
   readonly #candles: CandleSource | undefined;
   readonly #now: () => number;
   readonly #running = new Set<string>();
+  /** Who waits for a candle run to have stopped for good, by its strategy id. */
+  readonly #stopping = new Map<string, (() => void)[]>();
   /** Each strategy's decisions, one after the other, whether scheduled or asked for directly. */
   readonly #turns = new Map<string, Promise<unknown>>();
 
@@ -165,7 +169,11 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
         ledger: this.#ledger,
         market: this.#market,
         now: this.#now,
-        released: () => this.#running.delete(id),
+        released: () => {
+          this.#running.delete(id);
+          this.#stopping.get(id)?.forEach(resolve => resolve());
+          this.#stopping.delete(id);
+        },
         router: this.#router,
         settled: () => this.settled(id),
       },
@@ -182,6 +190,19 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
     }
     // The id stays taken until the run has stopped for good, and a stopped run's handle does nothing.
     return options => candleRun.stop(options);
+  }
+
+  /**
+   * Resolves once the candle run of the strategy has stopped for good, its orders cancelled if it was
+   * asked to cancel them. A stop asked for from inside the strategy's own turn returns before then.
+   */
+  stopped(strategyId: string): Promise<void> {
+    if (!this.#running.has(strategyId)) {
+      return Promise.resolve();
+    }
+    return new Promise(resolve => {
+      this.#stopping.set(strategyId, [...(this.#stopping.get(strategyId) ?? []), resolve]);
+    });
   }
 
   /** Resolves once no decision of the strategy is under way, so a stopped one has truly stopped. */
@@ -306,7 +327,7 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
     }
     for (const result of outcomes) {
       if (result.status === 'refused') {
-        this.#fail(strategyId, result.reason);
+        this.#report('refused', strategyId, result.reason);
       }
     }
     // A candle strategy wanting nothing on its pair for now still has it; it gives it up when it stops.
@@ -325,9 +346,13 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
   }
 
   #fail(strategyId: string, error: unknown): void {
+    this.#report('failure', strategyId, error);
+  }
+
+  #report(event: 'failure' | 'refused', strategyId: string, error: unknown): void {
     // A listener that throws must not take the decision, or the clock, down with it.
     try {
-      this.emit('failure', strategyId, error instanceof Error ? error : new Error(String(error)));
+      this.emit(event, strategyId, error instanceof Error ? error : new Error(String(error)));
     } catch {
       /* The failure was reported; what the listener did with it is its own concern. */
     }

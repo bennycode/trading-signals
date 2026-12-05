@@ -74,7 +74,7 @@ export class CandleRun {
     });
     const ownedBefore = ledger.ownerOf(this.#pair);
     try {
-      await this.#prepare();
+      await this.#prepare(ownedBefore !== undefined);
     } catch (error) {
       await this.stop();
       // A pair this start took goes back, whatever is held there; one it owned from an earlier run stays.
@@ -94,7 +94,7 @@ export class CandleRun {
     return this.#host.inTurn(() => turns().run(this, step));
   }
 
-  async #prepare(): Promise<void> {
+  async #prepare(ownedBefore: boolean): Promise<void> {
     const {ledger, router} = this.#host;
     const [rules, feeRates] = await Promise.all([
       this.#source.getTradingRules(this.#pair),
@@ -107,10 +107,23 @@ export class CandleRun {
     await ledger.claim(this.#pair, this.#id);
     // Followed from the start, so the orders it left working before a restart are its own again.
     ledger.follow(this.#pair);
+    const unknown: string[] = [];
     for (const order of (await ledger.read()).openOrders.get(this.#pair.asString('/')) ?? []) {
       if (await router.placedBy(this.#id, this.#pair, order.id)) {
         this.#awaiting.note([order]);
+      } else {
+        unknown.push(order.id);
       }
+    }
+    /*
+     * On a pair it did not own, orders it did not place may be its own from before it ran on the
+     * runtime, which kept no journal. Working beside them, it could buy twice; cancelling them could
+     * take an order placed by hand. Whoever added it decides.
+     */
+    if (!ownedBefore && unknown.length > 0) {
+      throw new Error(
+        `${this.#pair.asString('/')} has open orders strategy "${this.#id}" did not place (${unknown.join(', ')}). Cancel them, or wait until they are done, then start it again.`
+      );
     }
     await this.#inTurn(async () => {
       await this.#strategy.init?.(this.#host.market, this.#pair);

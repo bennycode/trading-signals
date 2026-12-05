@@ -1,5 +1,5 @@
 import {describe, it, expect, vi, beforeEach, onTestFinished} from 'vitest';
-import {OrderSide} from '@typedtrader/exchange';
+import {OrderPosition, OrderSide} from '@typedtrader/exchange';
 import {AccountLedger, AccountRuntime} from 'trading-strategies';
 import {logger} from '../logger.js';
 import type * as Exchange from '@typedtrader/exchange';
@@ -305,6 +305,7 @@ describe('StrategyMonitor candle strategies', {concurrent: false}, () => {
       feeAsset: 'USD',
       order_id: 'order-1',
       pair: new RealTradingPair('BTC', 'USD'),
+      position: OrderPosition.LONG,
       price: '100',
       side: OrderSide.BUY,
       size: '1',
@@ -317,6 +318,8 @@ describe('StrategyMonitor candle strategies', {concurrent: false}, () => {
 
   it('forgets the strategy and lets go of its account once the strategy says it is done', async () => {
     const {stop} = stubCandleRuns();
+    const remove = vi.spyOn(AccountRuntime.prototype, 'remove').mockResolvedValue(undefined);
+    onTestFinished(() => remove.mockRestore());
     const dispatcher = new PlatformDispatcher(new Map());
     vi.spyOn(dispatcher, 'sendToAccount').mockResolvedValue(true);
     const monitor = new StrategyMonitor(dispatcher);
@@ -324,8 +327,119 @@ describe('StrategyMonitor candle strategies', {concurrent: false}, () => {
 
     await mockStrategy.onFinish?.();
 
+    await vi.waitFor(() => expect(mockStrategyModel.destroy).toHaveBeenCalledWith(5));
     expect(stop, 'its orders are taken off the book').toHaveBeenCalledWith({cancelOpenOrders: true});
-    expect(mockStrategyModel.destroy).toHaveBeenCalledWith(5);
+    expect(remove, 'its pair is free for a strategy added later').toHaveBeenCalledWith('5');
+  });
+
+  it('keeps the row of a finished strategy whose orders could not be cancelled, to be removed again', async () => {
+    const {stop} = stubCandleRuns();
+    stop.mockRejectedValueOnce(new Error('still being cancelled'));
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+    await monitor.subscribeToStrategy(createStrategyRow({id: 5}));
+
+    await mockStrategy.onFinish?.();
+
+    await vi.waitFor(() =>
+      expect(logger.error).toHaveBeenCalledWith(expect.anything(), 'Error auto-removing finished strategy')
+    );
+    expect(mockStrategyModel.destroy).not.toHaveBeenCalled();
+    await monitor.stop();
+  });
+
+  it('waits for a run stopped from inside its own turn before it removes the row', async () => {
+    stubCandleRuns();
+    const stopped = Promise.withResolvers<void>();
+    const wait = vi.spyOn(AccountRuntime.prototype, 'stopped').mockReturnValue(stopped.promise);
+    onTestFinished(() => wait.mockRestore());
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+    await monitor.subscribeToStrategy(createStrategyRow({id: 5}));
+
+    await mockStrategy.onFinish?.();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const early = mockStrategyModel.destroy.mock.calls.length;
+    stopped.resolve();
+
+    expect(early, 'its cancel has not landed yet').toBe(0);
+    await vi.waitFor(() => expect(mockStrategyModel.destroy).toHaveBeenCalledWith(5));
+  });
+
+  it('is removed when it says it is done while it still starts', async () => {
+    const {addOnCandles} = stubCandleRuns();
+    const run = Promise.withResolvers<(options?: {cancelOpenOrders: boolean}) => Promise<void>>();
+    addOnCandles.mockReturnValueOnce(run.promise);
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+    const starting = monitor.subscribeToStrategy(createStrategyRow({id: 5}));
+    await vi.waitFor(() => expect(addOnCandles).toHaveBeenCalled());
+
+    await mockStrategy.onFinish?.();
+    const stop = vi.fn<(options?: {cancelOpenOrders: boolean}) => Promise<void>>().mockResolvedValue(undefined);
+    run.resolve(stop);
+    await starting;
+
+    await vi.waitFor(() => expect(mockStrategyModel.destroy).toHaveBeenCalledWith(5));
+    expect(stop).toHaveBeenCalledWith({cancelOpenOrders: true});
+  });
+
+  it('keeps its account open while a strategy on it still starts', async () => {
+    const {addOnCandles} = stubCandleRuns();
+    const close = vi.spyOn(AccountLedger.prototype, 'stop');
+    onTestFinished(() => close.mockRestore());
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+    await monitor.subscribeToStrategy(createStrategyRow({id: 5}));
+    const run = Promise.withResolvers<(options?: {cancelOpenOrders: boolean}) => Promise<void>>();
+    addOnCandles.mockReturnValueOnce(run.promise);
+    const starting = monitor.subscribeToStrategy(createStrategyRow({id: 6}));
+    await vi.waitFor(() => expect(addOnCandles).toHaveBeenCalledTimes(2));
+
+    await monitor.unsubscribeFromStrategy(5);
+    run.resolve(vi.fn<(options?: {cancelOpenOrders: boolean}) => Promise<void>>().mockResolvedValue(undefined));
+    await starting;
+
+    expect(close, 'strategy 6 is about to run on it').not.toHaveBeenCalled();
+    await monitor.stop();
+  });
+
+  it('forgets what it owned when it is removed for good', async () => {
+    stubCandleRuns();
+    const remove = vi.spyOn(AccountRuntime.prototype, 'remove');
+    onTestFinished(() => remove.mockRestore());
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+    await monitor.subscribeToStrategy(createStrategyRow({id: 5}));
+
+    await monitor.unsubscribeFromStrategy(5);
+
+    expect(remove, 'a new strategy on its pair can claim it').toHaveBeenCalledWith('5');
+  });
+
+  it('stays removable while its orders are still being cancelled', async () => {
+    const {stop} = stubCandleRuns();
+    stop.mockRejectedValueOnce(new Error('still being cancelled'));
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+    await monitor.subscribeToStrategy(createStrategyRow({id: 5}));
+
+    await expect(monitor.unsubscribeFromStrategy(5)).rejects.toThrow('still being cancelled');
+    await monitor.unsubscribeFromStrategy(5);
+
+    expect(stop, 'asked again').toHaveBeenCalledTimes(2);
+  });
+
+  it('stops a candle strategy whose order was refused for good, keeping its row', async () => {
+    const {runtimes, stop} = stubCandleRuns();
+    const dispatcher = new PlatformDispatcher(new Map());
+    const sendToAccount = vi.spyOn(dispatcher, 'sendToAccount').mockResolvedValue(true);
+    const monitor = new StrategyMonitor(dispatcher);
+    const row = createStrategyRow({id: 5});
+    mockStrategyModel.findByPk.mockReturnValue(row);
+    await monitor.subscribeToStrategy(row);
+    const [runtime] = runtimes;
+    expectDefined(runtime);
+
+    runtime.emit('refused', '5', new Error('not tradable'));
+
+    await vi.waitFor(() => expect(sendToAccount).toHaveBeenCalledWith(7, expect.stringContaining('not tradable')));
+    expect(stop).toHaveBeenCalledWith({cancelOpenOrders: true});
+    expect(mockStrategyModel.destroy).not.toHaveBeenCalled();
   });
 });
 

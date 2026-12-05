@@ -52,6 +52,8 @@ export class StrategyMonitor {
   readonly #dispatcher: PlatformDispatcher;
   readonly #sessions: Map<number, ActiveSession> = new Map();
   readonly #accounts: Map<number, AccountServices> = new Map();
+  /** Strategies still starting, by id, with their account: its runtime is in use while they start. */
+  readonly #starting: Map<number, number> = new Map();
 
   constructor(dispatcher: PlatformDispatcher) {
     this.#dispatcher = dispatcher;
@@ -110,7 +112,12 @@ export class StrategyMonitor {
       return;
     }
 
-    await this.#subscribePair(row, account);
+    this.#starting.set(row.id, account.id);
+    try {
+      await this.#subscribePair(row, account);
+    } finally {
+      this.#starting.delete(row.id);
+    }
   }
 
   async #subscribePair(row: StrategyAttributes, account: AccountAttributes): Promise<void> {
@@ -138,27 +145,26 @@ export class StrategyMonitor {
     };
 
     const trigger = strategy.trigger;
-    const stop =
-      trigger.kind === 'interval'
-        ? this.#driveOnInterval(row, account, strategy, trigger.intervalMs)
-        : await this.#driveOnCandles(row, account, strategy);
-
     /*
-     * Auto-remove when the strategy signals it is terminally done (e.g. the kill-switch
-     * sell has fully filled). Cancel any still-open orders on the way out so we don't
-     * leave stray limit orders (e.g. a retried kill-switch order) behind on the exchange.
+     * Removed once it says it is done (e.g. the kill-switch sell has fully filled), with its orders
+     * cancelled. Wired before it starts, since a fill heard while it warms up may be its last.
      */
-    strategy.onFinish = async () => {
-      try {
-        await stop({cancelOpenOrders: true});
-        this.#sessions.delete(row.id);
-        Strategy.destroy(row.id);
-        await this.#closeAccountIfIdle(account.id);
-        await this.#sendFinishNotification(row);
-      } catch (error) {
-        logger.error({err: error, strategyId: row.id}, 'Error auto-removing finished strategy');
-      }
+    const started = Promise.withResolvers<ActiveSession['stop']>();
+    strategy.onFinish = () => {
+      void this.#finish(row, account, started.promise);
     };
+    try {
+      started.resolve(
+        trigger.kind === 'interval'
+          ? this.#driveOnInterval(row, account, strategy, trigger.intervalMs)
+          : await this.#driveOnCandles(row, account, strategy)
+      );
+    } catch (error) {
+      started.reject(error);
+      started.promise.catch(() => undefined);
+      throw error;
+    }
+    const stop = await started.promise;
 
     this.#sessions.set(row.id, {
       accountId: account.id,
@@ -171,6 +177,27 @@ export class StrategyMonitor {
       {pair: row.pair, strategyId: row.id, strategyName: row.strategyName, trigger: trigger.kind},
       'Started strategy'
     );
+  }
+
+  /**
+   * Removes a strategy that is done. It says so from inside its own turn, so it returns at once and
+   * the rest runs after: the row goes only once its orders are confirmed cancelled, so a cancel that
+   * did not land leaves it in place to be removed again.
+   */
+  async #finish(row: StrategyAttributes, account: AccountAttributes, started: Promise<ActiveSession['stop']>) {
+    try {
+      const stop = await started;
+      await stop({cancelOpenOrders: true});
+      const services = this.#accounts.get(account.id);
+      await services?.runtime.stopped(String(row.id));
+      await this.#forget(row.id, account.id);
+      this.#sessions.delete(row.id);
+      Strategy.destroy(row.id);
+      await this.#closeAccountIfIdle(account.id);
+      await this.#sendFinishNotification(row);
+    } catch (error) {
+      logger.error({err: error, strategyId: row.id}, 'Error auto-removing finished strategy');
+    }
   }
 
   /**
@@ -218,13 +245,23 @@ export class StrategyMonitor {
       }
     });
     // A failure is reported and the strategy keeps running: the next decision may well succeed.
-    runtime.on('failure', (strategyId, error) => {
+    const report = (strategyId: string, error: Error) => {
       logger.error({err: error, strategyId}, STRATEGY_ERROR_LOG_MESSAGE);
       const row = Strategy.findByPk(Number(strategyId));
       if (row) {
         void this.#sendStrategyMessage(row, `Failed: ${error.message}`).catch((notifyError: unknown) => {
           logger.error({err: notifyError, strategyId}, 'Error notifying user of strategy failure');
         });
+      }
+    };
+    runtime.on('failure', report);
+    // A refused order no retry will fix stops a candle strategy, which trades nothing else.
+    runtime.on('refused', (strategyId, error) => {
+      const row = Strategy.findByPk(Number(strategyId));
+      if (row && this.#sessions.get(row.id)?.kind === 'candles') {
+        void this.#handleSessionError(row, error);
+      } else {
+        report(strategyId, error);
       }
     });
     const services = {ledger, runtime};
@@ -316,26 +353,32 @@ export class StrategyMonitor {
   async unsubscribeFromStrategy(strategyId: number): Promise<void> {
     const active = this.#sessions.get(strategyId);
     if (active) {
+      // Throws while an order is still being cancelled, keeping the strategy so it can be removed again.
       await active.stop({cancelOpenOrders: true});
       this.#sessions.delete(strategyId);
-      if (active.kind === 'account') {
-        // An unreachable broker must not keep the strategy from being removed; its instruments stay owned then.
-        try {
-          await this.#accounts.get(active.accountId)?.runtime.remove(String(strategyId));
-        } catch (error) {
-          logger.error({err: error, strategyId}, 'Failed to release the instruments of a removed strategy');
-        }
+      if (active.kind !== 'interval') {
+        await this.#forget(strategyId, active.accountId);
       }
       await this.#closeAccountIfIdle(active.accountId);
       logger.info({strategyId}, 'Stopped strategy');
     }
   }
 
+  /** Lets a removed strategy's instruments go, so a strategy added later can claim them. */
+  async #forget(strategyId: number, accountId: number): Promise<void> {
+    // An unreachable broker must not keep the strategy from being removed; its instruments stay owned then.
+    try {
+      await this.#accounts.get(accountId)?.runtime.remove(String(strategyId));
+    } catch (error) {
+      logger.error({err: error, strategyId}, 'Failed to release the instruments of a removed strategy');
+    }
+  }
+
   /** Lets go of the account's broker once no strategy runs on its runtime any more. */
   async #closeAccountIfIdle(accountId: number): Promise<void> {
-    const inUse = [...this.#sessions.values()].some(
-      session => session.accountId === accountId && session.kind !== 'interval'
-    );
+    const inUse =
+      [...this.#starting.values()].includes(accountId) ||
+      [...this.#sessions.values()].some(session => session.accountId === accountId && session.kind !== 'interval');
     if (!inUse) {
       await this.#closeAccount(accountId);
     }
@@ -398,6 +441,8 @@ export class StrategyMonitor {
     } catch (stopError) {
       logger.error({err: stopError, strategyId: row.id}, 'Error stopping strategy after failure');
     }
+
+    await this.#closeAccountIfIdle(active.accountId);
 
     try {
       await this.#sendErrorNotification(row, error);

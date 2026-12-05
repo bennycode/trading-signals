@@ -186,8 +186,23 @@ describe('AccountRuntime on candles, when things go wrong', {concurrent: false},
     expect(await broker.getOpenOrders(aapl)).toEqual([]);
   });
 
-  it('does not take an order resting by hand for its own when it starts', async () => {
-    const {broker, decided, minute, runtime} = createAccount();
+  it('does not start on a pair it did not own while orders it did not place rest there', async () => {
+    const {broker, decided, ledger, runtime} = createAccount();
+    const resting = await broker.placeLimitOrder(aapl, {price: '90', side: OrderSide.BUY, size: '1'});
+
+    await expect(
+      runtime.addOnCandles(
+        strategy(decided, () => []),
+        {id: 'candles', pair: aapl}
+      )
+    ).rejects.toThrow(resting.id);
+
+    expect(ledger.ownerOf(aapl), 'the pair is given back').toBeUndefined();
+  });
+
+  it('does not take an order resting by hand for its own when it starts again on its pair', async () => {
+    const {broker, decided, ledger, minute, runtime} = createAccount();
+    await ledger.claim(aapl, 'candles');
     await broker.placeLimitOrder(aapl, {price: '200', side: OrderSide.BUY, size: '1'});
     const watcher = strategy(decided, () => []);
     await runtime.addOnCandles(watcher, {id: 'candles', pair: aapl});
@@ -648,6 +663,56 @@ describe('AccountRuntime on candles, third review', {concurrent: false}, () => {
     await expect(runtime.addOnCandles(broken, {id: 'candles', pair: aapl})).rejects.toThrow('no history');
 
     expect((await ledger.read()).openOrders.has('AAPL/USD')).toBe(false);
+  });
+});
+
+describe('AccountRuntime on candles, when it stops', {concurrent: false}, () => {
+  it('tells when a run asked to stop from inside its own turn has stopped for good', async () => {
+    const {broker, decided, minute, runtime} = createAccount();
+    const limit = {
+      advice: {amount: '1', amountIn: 'base', price: '90', side: OrderSide.BUY, type: OrderType.LIMIT},
+      slot: 'order',
+    } as const;
+    const ender = strategy(decided, ({pair}) => [{orders: [limit], pair}]);
+    const handle: {stop?: (options?: {cancelOpenOrders: boolean}) => Promise<void>} = {};
+    const stopped: string[] = [];
+    ender.onFill = async () => {
+      await handle.stop?.({cancelOpenOrders: true});
+      void runtime.stopped('candles').then(() => stopped.push('done'));
+    };
+    handle.stop = await runtime.addOnCandles(ender, {id: 'candles', pair: aapl});
+    await minute(1, '100');
+    vi.spyOn(broker, 'cancelOrderById').mockResolvedValueOnce(undefined);
+
+    await minute(2, '80');
+    await runtime.settled('candles');
+
+    expect(stopped, 'its cancel was not confirmed, so it has not stopped').toEqual([]);
+    await handle.stop({cancelOpenOrders: true});
+    await vi.waitFor(() => expect(stopped).toEqual(['done']));
+  });
+
+  it('tells at once about a strategy that is not running', async () => {
+    const {runtime} = createAccount();
+
+    await expect(runtime.stopped('nobody')).resolves.toBeUndefined();
+  });
+
+  it('reports a refused order apart from a failure', async () => {
+    const {decided, minute, runtime} = createAccount();
+    const refused: string[] = [];
+    runtime.on('refused', (_id, error) => refused.push(error.message));
+    const buyer = strategy(decided, ({pair}) => [
+      {
+        orders: [{advice: {amount: '1', amountIn: 'base', side: OrderSide.BUY, type: OrderType.MARKET}, slot: 'order'}],
+        pair,
+      },
+    ]);
+    await runtime.addOnCandles(buyer, {id: 'candles', pair: aapl});
+
+    await minute(1, '100');
+
+    expect(refused, 'a buy of shares at market that names no price').toHaveLength(1);
   });
 });
 
