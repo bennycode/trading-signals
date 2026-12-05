@@ -49,6 +49,8 @@ export interface BacktestPerformanceSummary {
 }
 
 export interface BacktestResult {
+  /** Decisions that failed, so a strategy that threw is not mistaken for one that chose to wait. */
+  failures: BacktestFailure[];
   /** Final amount of the base asset after the backtest. */
   finalBaseBalance: Big;
   /** Final amount of the counter asset after the backtest. */
@@ -68,11 +70,18 @@ export interface BacktestResult {
   /** All trades executed during the backtest. */
   trades: BacktestTrade[];
   /**
-   * Advice the executor could not turn into an order (below minimum size, insufficient
-   * balance, rule violations). A live session surfaces these as `error` events; a backtest
-   * that hid them would report results a live run could never reproduce.
+   * Advice refused for good, e.g. an order the instrument's rules can never allow. It ends the run,
+   * as it stops a live strategy. Advice that only has to wait, e.g. for cash, is not listed: the
+   * strategy keeps deciding, as it does live.
    */
   skippedAdvices: BacktestSkippedAdvice[];
+}
+
+/** A decision that failed, e.g. a strategy that threw. The run goes on to the next candle, as live. */
+export interface BacktestFailure {
+  /** The ISO timestamp of the candle the failure happened on. */
+  openTimeInISO: string;
+  reason: string;
 }
 
 export interface BacktestSkippedAdvice {

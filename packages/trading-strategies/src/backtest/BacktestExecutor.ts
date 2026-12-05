@@ -1,11 +1,15 @@
 import Big from 'big.js';
-import {CandleBatcher, OrderSide} from '@typedtrader/exchange';
-import type {Candle, FeeRate, TradingRules, TradingPair} from '@typedtrader/exchange';
-import {AdviceExecutor} from '../trader/AdviceExecutor.js';
-import {sessionBalances} from '../trader/sessionBalances.js';
-import type {OrderAdvice, TradingSessionState} from '../trader/TradingSessionTypes.js';
+import {ONE_MINUTE_IN_MS} from '@typedtrader/exchange';
+import type {Candle, Fill, TradingPair} from '@typedtrader/exchange';
+import {AccountLedger} from '../account/AccountLedger.js';
+import {AccountRuntime, type CandleStrategy, type Decision, type DecisionOutcome} from '../account/AccountRuntime.js';
+import {InMemoryOrderJournal} from '../account/OrderJournal.js';
+import {OrderRouter} from '../account/OrderRouter.js';
+import {InMemoryOwnershipStore} from '../account/OwnershipStore.js';
+import type {OrderAdvice} from '../trader/TradingSessionTypes.js';
 import type {BacktestConfig} from './BacktestConfig.js';
 import type {
+  BacktestFailure,
   BacktestPerformanceSummary,
   BacktestResult,
   BacktestSkippedAdvice,
@@ -22,6 +26,15 @@ interface PerformanceSummaryConfig {
   trades: BacktestTrade[];
 }
 
+/** The name the strategy runs under on the simulated account. */
+const RUN_ID = 'backtest';
+
+/**
+ * Runs a strategy over past candles exactly as it runs live: on an {@link AccountRuntime}, deciding
+ * from the account's ledger and having its orders carried out by the router, against a mock broker
+ * that fills them. Only the clock and the market are simulated, so a backtest measures the run a live
+ * session would make.
+ */
 export class BacktestExecutor {
   readonly #config: BacktestConfig;
 
@@ -30,110 +43,67 @@ export class BacktestExecutor {
   }
 
   async execute(): Promise<BacktestResult> {
-    const {broker: exchange, candles, strategy, tradingPair} = this.#config;
+    const {broker, candles, strategy, tradingPair} = this.#config;
 
-    const initialBalances = await exchange.getAvailableBalances(tradingPair);
+    const initialBalances = await broker.getAvailableBalances(tradingPair);
     const initialBaseBalance = initialBalances.base;
     const initialCounterBalance = initialBalances.counter;
 
-    // Fetch static values once before the loop
-    const [tradingRules, feeRates] = await Promise.all([
-      exchange.getTradingRules(tradingPair),
-      exchange.getFeeRates(tradingPair),
-    ]);
-
-    // The exact same advice→order translation a live TradingSession uses
-    const adviceExecutor = new AdviceExecutor({broker: exchange, feeRates, pair: tradingPair, tradingRules});
-
-    /*
-     * Same call TradingSession.start() makes before the first candle, with the broker as market.
-     * A live session starts "now"; a backtest starts when its first candle opens.
-     */
-    if (candles[0]) {
-      exchange.setStartTime(candles[0].openTimeInISO);
+    // A live session starts "now"; a backtest starts when its first candle opens, warm-up included.
+    const first = candles[0];
+    if (first) {
+      broker.setStartTime(first.openTimeInISO);
     }
-    await strategy.init?.(exchange, tradingPair);
+    const clock = {now: first?.openTimeInMillis ?? Date.now()};
+    const now = () => clock.now;
+    const ledger = new AccountLedger({broker, store: new InMemoryOwnershipStore()});
+    const router = new OrderRouter({broker, journal: new InMemoryOrderJournal(), ledger, now});
+    const market = {
+      getRecentCandles: broker.getRecentCandles.bind(broker),
+      getRecentCandlesForPairs: async (pairs: readonly TradingPair[], count: number, intervalInMillis: number) => {
+        const byPair = new Map<string, Candle[]>();
+        // As live, an instrument whose history cannot be read is left out rather than failing the rest.
+        for (const pair of pairs) {
+          await broker
+            .getRecentCandles(pair, count, intervalInMillis)
+            .then(candles => byPair.set(pair.asString('/'), candles))
+            .catch(() => undefined);
+        }
+        return byPair;
+      },
+    };
+    const runtime = new AccountRuntime({candles: broker, ledger, market, now, router});
 
     const trades: BacktestTrade[] = [];
     const skippedAdvices: BacktestSkippedAdvice[] = [];
-    let totalFees = new Big(0);
-    const firstOpenPrice = candles[0] ? new Big(candles[0].open) : new Big(0);
+    // As live, a failed decision is retried on the next candle; it is reported, not hidden.
+    const failures: BacktestFailure[] = [];
+    runtime.on('failure', (_id, error) =>
+      failures.push({openTimeInISO: new Date(clock.now).toISOString(), reason: error.message})
+    );
+    const firstOpenPrice = first ? new Big(first.open) : new Big(0);
     const initialPortfolioValue = initialBaseBalance.mul(firstOpenPrice).plus(initialCounterBalance);
     const equityCurve = [initialPortfolioValue];
+    const tracked = this.#tracking(strategy, skippedAdvices, () => new Date(clock.now).toISOString());
 
-    for (const candle of candles) {
-      // Step 1: Match pending orders from previous iteration against this candle
-      /*
-       * Labelled with the pair being traded: a market-data feed can name the instrument differently
-       * from the broker (Trading212's AAPL_US_EQ is AAPL to the feed), and the broker only matches
-       * orders against candles of their own pair.
-       */
-      const fills = exchange.processCandle({...candle, base: tradingPair.base, counter: tradingPair.counter});
-
-      if (fills.length > 0) {
-        for (const fill of fills) {
-          trades.push({
-            advice: this.#findAdviceForFill(fill.order_id),
-            fee: new Big(fill.fee),
-            openTimeInISO: fill.created_at,
-            price: new Big(fill.price),
-            side: fill.side,
-            size: new Big(fill.size),
-          });
-          totalFees = totalFees.plus(fill.fee);
-
-          // Notify strategy of fill so it can update internal state
-          if (strategy.onFill) {
-            const fillState = await this.#buildState(tradingPair, tradingRules, feeRates);
-            await strategy.onFill(fill, fillState);
-          }
-        }
+    // However the replay ends, the strategy and the ledger let go of the caller's broker.
+    try {
+      const stop = await runtime.addOnCandles(tracked, {id: RUN_ID, pair: tradingPair});
+      try {
+        await this.#replay(candles, {broker, clock, equityCurve, runtime, skippedAdvices, trades, tradingPair});
+      } finally {
+        /*
+         * Orders never filled come off the book, as when a live strategy is stopped. That releases
+         * their held balances, so the final stats reflect what the portfolio actually holds.
+         */
+        await stop({cancelOpenOrders: true});
       }
-
-      // Step 2: Run strategy to get advice (strategies always receive 1-minute candles)
-      const batchedCandle = CandleBatcher.createOneMinuteBatchedCandle([candle]);
-      const state = await this.#buildState(tradingPair, tradingRules, feeRates);
-      const advice = await strategy.onCandle(batchedCandle, state);
-      equityCurve.push(await this.#calculatePortfolioValue(new Big(candle.close)));
-
-      if (!advice) {
-        continue;
-      }
-
-      // Step 3: Replace outstanding orders with the newest advice, mirroring TradingSession
-      const openOrders = await exchange.getOpenOrders(tradingPair);
-      if (openOrders.length > 0) {
-        await exchange.cancelOpenOrders(tradingPair);
-      }
-
-      const outcome = await adviceExecutor.execute(advice, await exchange.getAvailableBalances(tradingPair));
-
-      if (outcome.status === 'PLACED') {
-        this.#orderAdviceMap.set(outcome.order.id, advice);
-        continue;
-      }
-
-      /*
-       * A live session reports advice it could not place as an error, and the monitor running it
-       * stops the strategy and cancels its orders. Trading on past that point would measure a run
-       * that never happens.
-       */
-      skippedAdvices.push({
-        advice,
-        openTimeInISO: candle.openTimeInISO,
-        reason: outcome.error.message,
-      });
-      break;
+    } finally {
+      await ledger.stop();
     }
+    const totalFees = trades.reduce((sum, trade) => sum.plus(trade.fee), new Big(0));
 
-    /*
-     * Cancel any orders placed on the last candle that were never filled.
-     * This releases their held balances back to available so the final stats
-     * correctly reflect what the portfolio actually holds.
-     */
-    await exchange.cancelOpenOrders(tradingPair);
-
-    const finalBalances = await exchange.getAvailableBalances(tradingPair);
+    const finalBalances = await broker.getAvailableBalances(tradingPair);
     const lastCandle = candles.at(-1);
     const lastClosePrice = lastCandle ? new Big(lastCandle.close) : new Big(0);
 
@@ -149,6 +119,7 @@ export class BacktestExecutor {
     });
 
     return {
+      failures,
       finalBaseBalance: finalBalances.base,
       finalCounterBalance: finalBalances.counter,
       initialBaseBalance,
@@ -162,6 +133,92 @@ export class BacktestExecutor {
     };
   }
 
+  async #replay(
+    candles: readonly Candle[],
+    run: {
+      broker: BacktestConfig['broker'];
+      clock: {now: number};
+      equityCurve: Big[];
+      runtime: AccountRuntime;
+      skippedAdvices: readonly BacktestSkippedAdvice[];
+      trades: BacktestTrade[];
+      tradingPair: TradingPair;
+    }
+  ): Promise<void> {
+    const {broker, clock, equityCurve, runtime, skippedAdvices, trades, tradingPair} = run;
+    for (const candle of candles) {
+      clock.now = candle.openTimeInMillis;
+      /*
+       * Labelled with the pair being traded: a market-data feed can name the instrument differently
+       * from the broker (Trading212's AAPL_US_EQ is AAPL to the feed), and the broker only matches
+       * orders against, and streams, candles of their own pair. Strategies decide on one-minute
+       * candles, so an hourly or daily one is handed to them as one step of that length.
+       */
+      const fills = broker.processCandle({
+        ...candle,
+        base: tradingPair.base,
+        counter: tradingPair.counter,
+        sizeInMillis: ONE_MINUTE_IN_MS,
+      });
+      for (const fill of fills) {
+        trades.push(this.#trade(fill));
+      }
+      // The run decides in turns; its turn settling means the candle and the fills before it are done.
+      await runtime.settled(RUN_ID);
+      equityCurve.push(await this.#calculatePortfolioValue(new Big(candle.close)));
+      /*
+       * A live monitor stops a strategy whose order was refused for good. Trading on past that point
+       * would measure a run that never happens.
+       */
+      if (skippedAdvices.length > 0) {
+        break;
+      }
+    }
+  }
+
+  /**
+   * The strategy as it is, with each of its decisions remembered, so the advice behind every placed
+   * order and every refusal can be named in the result.
+   */
+  #tracking(strategy: CandleStrategy, skipped: BacktestSkippedAdvice[], at: () => string): CandleStrategy {
+    let decided: Decision = [];
+    const adviceFor = (pair: string, slot: string) =>
+      decided.find(entry => entry.pair.asString('/') === pair)?.orders.find(order => order.slot === slot)?.advice;
+    return {
+      decide: async context => {
+        decided = await strategy.decide(context);
+        return decided;
+      },
+      init: async (market, pair) => strategy.init?.(market, pair),
+      onFill: async (fill, state) => strategy.onFill?.(fill, state),
+      onOutcome: (outcome: DecisionOutcome) => {
+        for (const {outcomes, pair} of outcome) {
+          for (const result of outcomes) {
+            const advice = adviceFor(pair.asString('/'), result.slot);
+            if (advice && result.status === 'placed') {
+              this.#orderAdviceMap.set(result.order.id, advice);
+            }
+            if (advice && result.status === 'refused') {
+              skipped.push({advice, openTimeInISO: at(), reason: result.reason.message});
+            }
+          }
+        }
+        return strategy.onOutcome?.(outcome);
+      },
+    };
+  }
+
+  #trade(fill: Fill): BacktestTrade {
+    return {
+      advice: this.#findAdviceForFill(fill.order_id),
+      fee: new Big(fill.fee),
+      openTimeInISO: fill.created_at,
+      price: new Big(fill.price),
+      side: fill.side,
+      size: new Big(fill.size),
+    };
+  }
+
   /** Map to track which order_id corresponds to which advice */
   readonly #orderAdviceMap = new Map<string, OrderAdvice>();
 
@@ -172,29 +229,6 @@ export class BacktestExecutor {
       throw new Error(`No advice recorded for filled order "${orderId}"`);
     }
     return advice;
-  }
-
-  async #buildState(pair: TradingPair, tradingRules: TradingRules, feeRates: FeeRate): Promise<TradingSessionState> {
-    const {broker: exchange} = this.#config;
-    const [rawBalances, fills, openOrders] = await Promise.all([
-      exchange.listBalances(),
-      exchange.getFills(pair),
-      exchange.getOpenOrders(pair),
-    ]);
-    const balances = sessionBalances(rawBalances, pair);
-    const lastOrderSide = fills[0]?.side;
-
-    return {
-      baseBalance: balances.base,
-      baseBalanceOnHold: balances.baseOnHold,
-      counterBalance: balances.counter,
-      feeRates,
-      hasOutstandingBuy: openOrders.some(order => order.side === OrderSide.BUY),
-      hasOutstandingSell: openOrders.some(order => order.side === OrderSide.SELL),
-      lastOrderSide,
-      shortBase: balances.shortBase,
-      tradingRules,
-    };
   }
 
   async #calculatePortfolioValue(price: Big): Promise<Big> {
