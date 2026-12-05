@@ -394,8 +394,11 @@ describe('Trading212Broker', {concurrent: false}, () => {
       expect(warn).toHaveBeenCalledWith(expect.stringMatching(/no rate to convert/));
 
       mockMethods.getEquityPositions.mockResolvedValue([nvidia]);
-      const next = await broker.getAvailableBalances(msft);
-      expect(next.counter.gt(0), 'a failed lookup is asked again, not kept for a minute').toBe(true);
+      const soon = await broker.getAvailableBalances(msft);
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+      const later = await broker.getAvailableBalances(msft);
+      expect(soon.counter.toFixed(), 'a miss is kept for a minute, sparing the history quota').toBe('0');
+      expect(later.counter.gt(0), 'and asked again after it').toBe(true);
     });
 
     it('skips a fill more than a week old, whose rate may be far off', async () => {
@@ -424,6 +427,11 @@ describe('Trading212Broker', {concurrent: false}, () => {
 
       expect([base.toFixed(), counter.toFixed()], 'a sell of its 3 shares goes ahead').toEqual(['3', '0']);
       expect(warn).toHaveBeenCalledWith(expect.stringMatching(/too long/));
+
+      mockMethods.getEquityPositions.mockResolvedValue([nvidia]);
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 120_000);
+      const next = await broker.getAvailableBalances(msft);
+      expect(next.counter.gt(0), 'the hung lookup is given up, not waited on by every later read').toBe(true);
     });
 
     it('asks for the rate once for reads at the same time', async () => {

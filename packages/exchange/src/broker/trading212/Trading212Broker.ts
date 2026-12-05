@@ -330,39 +330,37 @@ export class Trading212Broker extends Broker implements CandleFeed {
       return {base, counter: cash};
     }
     // A rate that is missing or slow leaves buys without cash, never sells without their shares.
-    let timer: NodeJS.Timeout | undefined;
-    const slow = new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () => reject(new Error(`Trading212 took too long to tell the rate into ${pair.counter}.`)),
-        Trading212Broker.FX_RATE_WAIT_MS
-      );
+    const rate = await this.#rate(pair.counter, currency).catch((error: unknown) => {
+      console.warn(error instanceof Error ? error.message : error);
+      return new Big(0);
     });
-    const rate = await Promise.race([this.#rate(pair.counter, currency), slow])
-      .catch((error: unknown) => {
-        console.warn(error instanceof Error ? error.message : error);
-        return new Big(0);
-      })
-      .finally(() => clearTimeout(timer));
     return {base, counter: cash.times(rate).div(Trading212Broker.CURRENCY_CONVERSION_FEE_RATE.plus(1))};
   }
 
+  /**
+   * The rate into the currency, shared while it is looked up and then kept for a minute, found or not:
+   * a lookup that finds nothing reads several pages of history, whose quota the fill watcher needs.
+   */
   #rate(currency: string, accountCurrency: string): Promise<Big> {
     const known = this.#rates.get(currency);
     if (known && (known.at === undefined || Date.now() - known.at < Trading212Broker.FX_RATE_TTL_MS)) {
       return known.rate;
     }
-    const entry: {at?: number; rate: Promise<Big>} = {rate: this.#rateTo(currency, accountCurrency)};
+    let timer: NodeJS.Timeout | undefined;
+    const slow = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`Trading212 took too long to tell the rate into ${currency}.`)),
+        Trading212Broker.FX_RATE_WAIT_MS
+      );
+    });
+    const entry: {at?: number; rate: Promise<Big>} = {
+      rate: Promise.race([this.#rateTo(currency, accountCurrency), slow]).finally(() => clearTimeout(timer)),
+    };
     this.#rates.set(currency, entry);
-    entry.rate.then(
-      () => {
-        entry.at = Date.now();
-      },
-      () => {
-        if (this.#rates.get(currency) === entry) {
-          this.#rates.delete(currency);
-        }
-      }
-    );
+    const settled = () => {
+      entry.at = Date.now();
+    };
+    entry.rate.then(settled, settled);
     return entry.rate;
   }
 
