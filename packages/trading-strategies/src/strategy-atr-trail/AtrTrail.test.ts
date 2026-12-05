@@ -1,0 +1,153 @@
+import Big from 'big.js';
+import {describe, expect, it} from 'vitest';
+import {AlpacaBrokerMock, OrderSide, OrderType, TradingPair} from '@typedtrader/exchange';
+import type {Candle, PendingOrder} from '@typedtrader/exchange';
+import {AccountLedger} from '../account/AccountLedger.js';
+import {AccountRuntime} from '../account/AccountRuntime.js';
+import {InMemoryOrderJournal} from '../account/OrderJournal.js';
+import {InMemoryOwnershipStore} from '../account/OwnershipStore.js';
+import {OrderRouter} from '../account/OrderRouter.js';
+import {AtrTrail} from './AtrTrail.js';
+
+const ONE_DAY = 86_400_000;
+const START = Date.UTC(2026, 0, 1);
+const AAA = new TradingPair('AAA', 'USD');
+
+/** Daily bars around `close`, each with a true range of exactly 2, so the ATR settles at 2. */
+function days(closes: readonly number[]): Candle[] {
+  return closes.map((close, index) => {
+    const openTimeInMillis = START + index * ONE_DAY;
+    return {
+      base: 'AAA',
+      close: `${close}`,
+      counter: 'USD',
+      high: `${close + 1}`,
+      low: `${close - 1}`,
+      open: `${close}`,
+      openTimeInISO: new Date(openTimeInMillis).toISOString(),
+      openTimeInMillis,
+      sizeInMillis: ONE_DAY,
+      volume: '1000',
+    };
+  });
+}
+
+function createAccount(shares = '10') {
+  const broker = new AlpacaBrokerMock({
+    balances: new Map([
+      ['AAA', {available: new Big(shares), hold: new Big(0)}],
+      ['USD', {available: new Big(1000), hold: new Big(0)}],
+    ]),
+    feeRates: {[OrderType.LIMIT]: new Big(0), [OrderType.MARKET]: new Big(0)},
+    tradingRules: {
+      base_increment: '0.0001',
+      base_max_size: '1000000',
+      base_min_size: '0.0001',
+      counter_increment: '0.01',
+      counter_min_size: '1',
+    },
+  });
+  const market = {
+    getRecentCandles: broker.getRecentCandles.bind(broker),
+    async getRecentCandlesForPairs(pairs: readonly TradingPair[], count: number) {
+      return new Map(pairs.map((pair): [string, Candle[]] => [pair.asString('/'), market.series.slice(-count)]));
+    },
+    /** The daily history the next look reads; its last close is also the latest price. */
+    series: days(Array.from({length: 30}, () => 100)),
+  };
+  const ledger = new AccountLedger({broker, store: new InMemoryOwnershipStore()});
+  const router = new OrderRouter({broker, journal: new InMemoryOrderJournal(), ledger});
+  const runtime = new AccountRuntime({ledger, market, router});
+  const trail = new AtrTrail({config: {symbols: ['AAA']}, id: 'trail'});
+  const messages: string[] = [];
+  trail.onMessage = text => messages.push(text);
+  const stopOf = async (): Promise<PendingOrder | undefined> => (await broker.getOpenOrders(AAA))[0];
+  return {broker, ledger, market, messages, runtime, stopOf, trail};
+}
+
+describe('AtrTrail', () => {
+  it('rests a stop three average ranges below the latest daily high', async () => {
+    const {runtime, stopOf, trail} = createAccount();
+
+    await runtime.decideOnce(trail);
+
+    const stop = await stopOf();
+    expect(stop?.type).toBe(OrderType.STOP);
+    expect(stop && 'stopPrice' in stop ? stop.stopPrice : undefined, 'high 101 less 3 x ATR 2').toBe('95');
+    expect(stop?.size, 'guards the whole holding').toBe('10');
+    expect(trail.state.stops).toEqual({AAA: '95'});
+  });
+
+  it('raises the stop behind a new high and keeps it while nothing is higher', async () => {
+    const {market, runtime, stopOf, trail} = createAccount();
+    await runtime.decideOnce(trail);
+
+    market.series = days([...Array.from({length: 30}, () => 100), 110]);
+    await runtime.decideOnce(trail);
+    const raised = await stopOf();
+    const again = await runtime.decideOnce(trail);
+
+    expect(raised && 'stopPrice' in raised ? new Big(raised.stopPrice).gt(95) : false, 'it rose').toBe(true);
+    expect(
+      again[0]?.outcomes.map(outcome => outcome.status),
+      'an unchanged stop is not re-placed'
+    ).toEqual(['kept']);
+    expect((await stopOf())?.id).toBe(raised?.id);
+  });
+
+  it('never moves the stop down when the price falls or the range widens', async () => {
+    const {market, runtime, stopOf, trail} = createAccount();
+    await runtime.decideOnce(trail);
+
+    market.series = days([...Array.from({length: 30}, () => 100), 97, 96]);
+    await runtime.decideOnce(trail);
+
+    const stop = await stopOf();
+    expect(stop && 'stopPrice' in stop ? stop.stopPrice : undefined).toBe('95');
+  });
+
+  it('places no stop at or above the price, since it would sell at once', async () => {
+    const {market, messages, runtime, stopOf, trail} = createAccount();
+    // A session that gave back more than three ranges from its own high.
+    market.series = days(Array.from({length: 30}, () => 100)).map((candle, index, all) =>
+      index === all.length - 1 ? {...candle, close: '94', high: '110'} : candle
+    );
+
+    await runtime.decideOnce(trail);
+
+    expect(await stopOf()).toBeUndefined();
+    expect(messages.join('\n')).toMatch(/would sell at 94 at once/);
+  });
+
+  it('forgets the stop of a holding that is gone', async () => {
+    const {runtime, trail} = createAccount('0');
+    const seeded = new AtrTrail({config: {symbols: ['AAA']}, id: 'trail', state: {stops: {AAA: '95'}}});
+
+    await runtime.decideOnce(seeded);
+    await runtime.decideOnce(trail);
+
+    expect(seeded.state.stops).toEqual({});
+    expect(trail.state.stops).toEqual({});
+  });
+
+  it('waits while a stop placed by hand still works on the holding, rather than selling beside it', async () => {
+    const {broker, messages, runtime, trail} = createAccount();
+    const byHand = await broker.placeStopOrder(AAA, {side: OrderSide.SELL, size: '10', stopPrice: '90'});
+
+    await runtime.decideOnce(trail);
+    await runtime.decideOnce(trail);
+
+    expect((await broker.getOpenOrders(AAA)).map(order => order.id)).toEqual([byHand.id]);
+    expect(messages, 'told once, not on every look').toEqual(['AAA: stop waiting: AAA/USD is traded by hand.']);
+  });
+
+  it('leaves a holding another strategy owns alone', async () => {
+    const {broker, ledger, runtime, trail} = createAccount();
+    await ledger.claim(AAA, 'momentum');
+
+    await runtime.decideOnce(trail);
+
+    expect(await broker.getOpenOrders(AAA)).toEqual([]);
+    expect(ledger.ownerOf(AAA)).toBe('momentum');
+  });
+});
