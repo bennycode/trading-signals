@@ -1,5 +1,5 @@
 import Big from 'big.js';
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import {AlpacaBrokerMock, OrderSide, OrderType, TradingPair} from '@typedtrader/exchange';
 import type {Candle, PendingOrder} from '@typedtrader/exchange';
 import {AccountLedger} from '../account/AccountLedger.js';
@@ -32,7 +32,7 @@ function days(closes: readonly number[]): Candle[] {
   });
 }
 
-function createAccount(shares = '10') {
+function createAccount(shares = '10', symbols = ['AAA']) {
   const broker = new AlpacaBrokerMock({
     balances: new Map([
       ['AAA', {available: new Big(shares), hold: new Big(0)}],
@@ -49,16 +49,20 @@ function createAccount(shares = '10') {
   });
   const market = {
     getRecentCandles: broker.getRecentCandles.bind(broker),
-    async getRecentCandlesForPairs(pairs: readonly TradingPair[], count: number) {
-      return new Map(pairs.map((pair): [string, Candle[]] => [pair.asString('/'), market.series.slice(-count)]));
+    async getRecentCandlesForPairs(pairs: readonly TradingPair[], count: number, interval: number) {
+      const candles = interval === ONE_DAY ? market.series.slice(-count) : market.minutesOrLastDay();
+      return new Map(pairs.map((pair): [string, Candle[]] => [pair.asString('/'), candles]));
     },
-    /** The daily history the next look reads; its last close is also the latest price. */
+    /** Today's minutes so far; without any, the latest price is the last daily close. */
+    minutes: new Array<Candle>(),
+    minutesOrLastDay: () => (market.minutes.length > 0 ? market.minutes : market.series.slice(-1)),
+    /** The closed days the next look reads. */
     series: days(Array.from({length: 30}, () => 100)),
   };
   const ledger = new AccountLedger({broker, store: new InMemoryOwnershipStore()});
   const router = new OrderRouter({broker, journal: new InMemoryOrderJournal(), ledger});
   const runtime = new AccountRuntime({ledger, market, router});
-  const trail = new AtrTrail({config: {symbols: ['AAA']}, id: 'trail'});
+  const trail = new AtrTrail({config: {symbols}, id: 'trail'});
   const messages: string[] = [];
   trail.onMessage = text => messages.push(text);
   const stopOf = async (): Promise<PendingOrder | undefined> => (await broker.getOpenOrders(AAA))[0];
@@ -139,6 +143,7 @@ describe('AtrTrail', () => {
 
     expect((await broker.getOpenOrders(AAA)).map(order => order.id)).toEqual([byHand.id]);
     expect(messages, 'told once, not on every look').toEqual(['AAA: stop waiting: AAA/USD is traded by hand.']);
+    expect(trail.state.stops, 'a stop that never rested is no floor').toEqual({});
   });
 
   it('leaves a holding another strategy owns alone', async () => {
@@ -149,5 +154,55 @@ describe('AtrTrail', () => {
 
     expect(await broker.getOpenOrders(AAA)).toEqual([]);
     expect(ledger.ownerOf(AAA)).toBe('momentum');
+  });
+
+  it("trails today's high from its minutes before the daily bar has closed", async () => {
+    const {market, runtime, stopOf, trail} = createAccount();
+    const [today] = days(Array.from({length: 31}, () => 100)).slice(-1);
+    market.minutes = today ? [{...today, close: '108', high: '110', sizeInMillis: 60_000}] : [];
+
+    await runtime.decideOnce(trail);
+
+    const stop = await stopOf();
+    expect(stop && 'stopPrice' in stop ? stop.stopPrice : undefined, "today's high 110 less 3 x ATR 2").toBe('104');
+  });
+
+  it('leaves its stop alone while a stop placed by hand rests beside it', async () => {
+    const {broker, market, runtime, stopOf, trail} = createAccount();
+    await runtime.decideOnce(trail);
+    const own = await stopOf();
+    // More shares bought by hand, with a stop of their own.
+    await broker.placeMarketOrder(AAA, {side: OrderSide.BUY, size: '1', sizeInCounter: false});
+    const [day] = market.series.slice(-1);
+    if (day) {
+      broker.processCandle(day);
+    }
+    await broker.placeStopOrder(AAA, {side: OrderSide.SELL, size: '1', stopPrice: '80'});
+
+    market.series = days([...Array.from({length: 30}, () => 100), 110]);
+    await runtime.decideOnce(trail);
+
+    const open = await broker.getOpenOrders(AAA);
+    expect(
+      open.map(order => order.id),
+      'a raise would need the shares the hand stop holds'
+    ).toContain(own?.id);
+    expect(open).toHaveLength(2);
+  });
+
+  it('still guards the other holdings when one instrument cannot be read', async () => {
+    const {broker, runtime, stopOf, trail} = createAccount('10', ['BBB', 'AAA']);
+    const read = broker.getOpenOrders.bind(broker);
+    vi.spyOn(broker, 'getOpenOrders').mockImplementation(async pair =>
+      pair.base === 'BBB' ? Promise.reject(new Error('BBB did not answer')) : read(pair)
+    );
+
+    await runtime.decideOnce(trail);
+
+    expect((await stopOf())?.type).toBe(OrderType.STOP);
+  });
+
+  it('refuses a symbol named twice, which would name its instrument twice in one decision', () => {
+    expect(() => new AtrTrail({config: {symbols: ['AAA', 'AAA']}, id: 'trail'})).toThrow(/once/);
   });
 });

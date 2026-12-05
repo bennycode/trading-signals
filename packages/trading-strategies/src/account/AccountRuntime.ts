@@ -299,7 +299,8 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
     try {
       await this.#ledger.start();
       for (const pair of strategy.takes ?? []) {
-        await this.#take(strategy.id, pair);
+        // One instrument that cannot be read keeps only itself from being taken, not the decision.
+        await this.#take(strategy.id, pair).catch(error => this.#fail(strategy.id, error));
       }
       const owned = this.#ledger.ownedBy(strategy.id);
       for (const pair of owned) {
@@ -352,11 +353,11 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
     if (this.#ledger.ownerOf(pair) !== undefined) {
       return;
     }
-    // Whose it is and what works on it are read in the turn that claims it, so neither changes meanwhile.
+    // What works on it is read in the turn that claims it, so nothing is placed on it meanwhile.
     await this.#ledger.withInstrument(pair, async turn => {
       const reading = await turn.read();
-      const free = this.#ledger.ownerOf(pair) === undefined && !reading.unread.has(pair.asString('/'));
-      if (free && (reading.openOrders.get(pair.asString('/')) ?? []).length === 0) {
+      const instrument = pair.asString('/');
+      if (!reading.unread.has(instrument) && (reading.openOrders.get(instrument) ?? []).length === 0) {
         await turn.claim(strategyId);
       }
     });

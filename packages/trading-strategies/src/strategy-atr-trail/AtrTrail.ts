@@ -15,6 +15,8 @@ const ONE_HOUR_IN_MS = 3_600_000;
 const TRUE_RANGE_PERIOD = 14;
 /** Enough daily bars for Wilder's smoothing to settle rather than the bare minimum to produce a number. */
 const WARM_UP_BARS = 60;
+/** A whole day of minutes, extended hours included, so today's high is seen before its daily bar closes. */
+const SESSION_MINUTES = 960;
 
 export const AtrTrailSchema = z
   .object({
@@ -23,7 +25,10 @@ export const AtrTrailSchema = z
     /** How often the stops are brought up. Each look banks the high of the day it runs on. */
     everyMs: z.number().int().positive().default(ONE_HOUR_IN_MS),
     /** The US-listed holdings to guard. */
-    symbols: z.array(z.string().min(1)).min(1),
+    symbols: z
+      .array(z.string().min(1))
+      .min(1)
+      .refine(symbols => new Set(symbols).size === symbols.length, 'Name each symbol once.'),
   })
   .strict();
 
@@ -41,7 +46,9 @@ export type AtrTrailState = z.output<typeof AtrTrailStateSchema>;
  * `newStop = max(oldStop, latestHigh - atrMultiple * ATR)`, with the ATR read off daily bars.
  *
  * The stop rests at the broker, so it protects the holding between looks and while the service is
- * down. Each look banks the high of the day it runs on; a day it does not run on is not recovered.
+ * down. Each look banks the high of the day so far; a day it does not run on is not recovered. Alpaca
+ * rests a stop on a fractional holding for the day only, so such a stop is placed again on the first
+ * look after the close, and a holding goes unguarded into a session the service is down for.
  *
  * It buys nothing and sells only through its stops. Each holding it is given becomes its own, bought
  * by hand or not, unless another strategy owns it or an order placed by hand still works on it: a stop
@@ -81,10 +88,11 @@ export class AtrTrail implements AccountStrategy {
     const held = pairs.filter(pair => heldOf(context.snapshot, pair).gt(0));
     const [daily, latest] = await Promise.all([
       context.market.getRecentCandlesForPairs(held, WARM_UP_BARS, ONE_DAY_IN_MS),
-      context.market.getRecentCandlesForPairs(held, 1, ONE_MINUTE_IN_MS),
+      context.market.getRecentCandlesForPairs(held, SESSION_MINUTES, ONE_MINUTE_IN_MS),
     ]);
 
     const stops = {...this.#state.stops};
+    const atrMultiple = this.#config.atrMultiple;
     const decision = pairs.flatMap(pair => {
       const symbol = pair.base;
       const instrument = pair.asString('/');
@@ -94,8 +102,9 @@ export class AtrTrail implements AccountStrategy {
         const owns = context.owned.some(owned => owned.asString('/') === instrument);
         return owns ? [{orders: [], pair}] : [];
       }
-      const price = latest.get(instrument)?.at(-1)?.close;
-      const trailed = trailedStop(daily.get(instrument) ?? [], this.#config.atrMultiple);
+      const minutes = latest.get(instrument) ?? [];
+      const price = minutes.at(-1)?.close;
+      const trailed = trailedStop(daily.get(instrument) ?? [], minutes, atrMultiple);
       if (price === undefined || trailed === undefined) {
         this.onMessage?.(`${symbol}: no price or average range yet, so its stop stays where it is.`);
         return [];
@@ -110,7 +119,6 @@ export class AtrTrail implements AccountStrategy {
         );
         return [];
       }
-      stops[symbol] = stop.toFixed();
       const advice: StopOrderAdvice = {
         amount: AllAvailableAmount,
         amountIn: 'base',
@@ -128,7 +136,10 @@ export class AtrTrail implements AccountStrategy {
   onOutcome(outcome: DecisionOutcome): void {
     for (const {outcomes, pair} of outcome) {
       for (const result of outcomes) {
-        if (result.status === 'placed' && 'stopPrice' in result.order) {
+        if ((result.status === 'placed' || result.status === 'kept') && 'stopPrice' in result.order) {
+          // Only a stop the broker holds becomes the floor: one refused or waiting never protected anything.
+          this.#state = {...this.#state, stops: {...this.#state.stops, [pair.base]: result.order.stopPrice}};
+          this.onSave?.();
           this.#tellOnce(pair.base, `${pair.base}: stop rests at ${result.order.stopPrice}.`);
         } else if (result.status === 'refused' || result.status === 'waiting') {
           this.#tellOnce(pair.base, `${pair.base}: stop ${result.status}: ${result.reason.message}`);
@@ -145,13 +156,14 @@ export class AtrTrail implements AccountStrategy {
   }
 }
 
-/** An order other than a stop is working, or the instrument could not be read: left alone until it can be. */
+/**
+ * Left alone until it is not: an order other than a stop works on it, a second stop rests beside the
+ * strategy's one (placed by hand, it holds shares a raised stop would need), or it could not be read.
+ */
 function busy(snapshot: AccountSnapshot, pair: TradingPair): boolean {
   const instrument = pair.asString('/');
-  return (
-    snapshot.unread.has(instrument) ||
-    (snapshot.openOrders.get(instrument) ?? []).some(order => order.type !== OrderType.STOP)
-  );
+  const open = snapshot.openOrders.get(instrument) ?? [];
+  return snapshot.unread.has(instrument) || open.length > 1 || open.some(order => order.type !== OrderType.STOP);
 }
 
 function heldOf(snapshot: AccountSnapshot, pair: TradingPair): Big {
@@ -159,12 +171,23 @@ function heldOf(snapshot: AccountSnapshot, pair: TradingPair): Big {
   return balance?.position === OrderPosition.LONG ? new Big(balance.available).plus(balance.hold) : new Big(0);
 }
 
-/** `atrMultiple` average ranges below the latest daily high, or `undefined` before the range has settled. */
-function trailedStop(daily: readonly Candle[], atrMultiple: number): Big | undefined {
+/**
+ * `atrMultiple` average ranges below the latest high, or `undefined` before the range has settled. The
+ * range comes from closed days only; the high also counts the minutes of the day still forming.
+ */
+function trailedStop(daily: readonly Candle[], minutes: readonly Candle[], atrMultiple: number): Big | undefined {
   const range = new AtrPercent(TRUE_RANGE_PERIOD);
   for (const candle of daily) {
     range.add({close: Number(candle.close), high: Number(candle.high), low: Number(candle.low)});
   }
-  const latestHigh = daily.at(-1)?.high;
-  return range.atr === null || latestHigh === undefined ? undefined : atrTrailStop(latestHigh, range.atr, atrMultiple);
+  const lastDay = daily.at(-1);
+  if (range.atr === null || lastDay === undefined) {
+    return undefined;
+  }
+  const today = minutes.filter(minute => minute.openTimeInMillis >= lastDay.openTimeInMillis + ONE_DAY_IN_MS);
+  const high = today.reduce(
+    (highest, minute) => (highest.gte(minute.high) ? highest : new Big(minute.high)),
+    new Big(lastDay.high)
+  );
+  return atrTrailStop(high, range.atr, atrMultiple);
 }
