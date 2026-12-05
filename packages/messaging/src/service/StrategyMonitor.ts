@@ -1,5 +1,4 @@
 import {TradingPair} from '@typedtrader/exchange';
-import type {Fill} from '@typedtrader/exchange';
 import {
   AccountLedger,
   AccountRuntime,
@@ -17,6 +16,7 @@ import {SqliteOrderJournal, SqliteOwnershipStore} from '../database/models/Accou
 import {Strategy, type StrategyAttributes} from '../database/models/Strategy.js';
 import {logger} from '../logger.js';
 import type {PlatformDispatcher} from './PlatformDispatcher.js';
+import {errorMessage, fillMessage, finishMessage, strategyMessage} from './strategyMessages.js';
 
 interface ActiveSession {
   accountId: number;
@@ -43,11 +43,6 @@ const persistedStateSchema = z.record(z.string(), z.unknown());
 /** Pino log message used when a session surfaces an unrecoverable error. Exported for tests. */
 export const STRATEGY_ERROR_LOG_MESSAGE = 'Strategy error';
 
-/** Format a strategy-emitted text into the user-facing message string. Exported for tests. */
-export function formatStrategyMessage(strategyName: string, pair: string, text: string) {
-  return `${strategyName} (${pair}): ${text}`;
-}
-
 export class StrategyMonitor {
   readonly #dispatcher: PlatformDispatcher;
   readonly #sessions: Map<number, ActiveSession> = new Map();
@@ -55,7 +50,7 @@ export class StrategyMonitor {
   /** Strategies being stopped after an error, so an error that repeats stops them only once. */
   readonly #failing: Set<number> = new Set();
   /** Strategies still starting, by id, with their account: its runtime is in use while they start. */
-  readonly #starting: Map<number, number> = new Map();
+  readonly #starting: Map<number, {accountId: number; done: Promise<unknown>}> = new Map();
 
   constructor(dispatcher: PlatformDispatcher) {
     this.#dispatcher = dispatcher;
@@ -72,6 +67,12 @@ export class StrategyMonitor {
         await this.#dispatcher.sendToAccount(row.accountId, `Strategy "${row.id}" started.`);
       } catch (error) {
         logger.error({err: error, strategyId: row.id, strategyName: row.strategyName}, 'Failed to start strategy');
+        await this.#send(
+          row,
+          errorMessage(row, error instanceof Error ? error : new Error(String(error)), 'could not start')
+        ).catch((notifyError: unknown) => {
+          logger.error({err: notifyError, strategyId: row.id}, 'Error notifying user of strategy failure');
+        });
       }
     }
   }
@@ -114,9 +115,10 @@ export class StrategyMonitor {
       return;
     }
 
-    this.#starting.set(row.id, account.id);
+    const done = this.#subscribePair(row, account);
+    this.#starting.set(row.id, {accountId: account.id, done: done.catch(() => undefined)});
     try {
-      await this.#subscribePair(row, account);
+      await done;
     } catch (error) {
       this.#starting.delete(row.id);
       await this.#closeAccountIfIdle(account.id);
@@ -199,7 +201,7 @@ export class StrategyMonitor {
       this.#sessions.delete(row.id);
       Strategy.destroy(row.id);
       await this.#closeAccountIfIdle(account.id);
-      await this.#sendFinishNotification(row);
+      await this.#send(row, finishMessage(row));
     } catch (error) {
       logger.error({err: error, strategyId: row.id}, 'Error auto-removing finished strategy');
     }
@@ -214,7 +216,7 @@ export class StrategyMonitor {
     const state: unknown = row.state === null ? undefined : JSON.parse(row.state);
     const strategy = createAccountStrategy(row.strategyName, {config, id: String(row.id), state});
     strategy.onMessage = text => {
-      void this.#sendStrategyMessage(row, text).catch((error: unknown) => {
+      void this.#send(row, strategyMessage(row, text)).catch((error: unknown) => {
         logger.error({err: error, strategyId: row.id}, 'Error handling strategy message');
       });
     };
@@ -244,7 +246,7 @@ export class StrategyMonitor {
     runtime.on('fill', (strategyId, fill) => {
       const row = Strategy.findByPk(Number(strategyId));
       if (row) {
-        void this.#sendFillNotification(row, fill).catch((error: unknown) => {
+        void this.#send(row, fillMessage(row, fill)).catch((error: unknown) => {
           logger.error({err: error, strategyId}, 'Error handling fill');
         });
       }
@@ -254,7 +256,7 @@ export class StrategyMonitor {
       logger.error({err: error, strategyId}, STRATEGY_ERROR_LOG_MESSAGE);
       const row = Strategy.findByPk(Number(strategyId));
       if (row) {
-        void this.#sendStrategyMessage(row, `Failed: ${error.message}`).catch((notifyError: unknown) => {
+        void this.#send(row, strategyMessage(row, `Failed: ${error.message}`)).catch((notifyError: unknown) => {
           logger.error({err: notifyError, strategyId}, 'Error notifying user of strategy failure');
         });
       }
@@ -290,7 +292,7 @@ export class StrategyMonitor {
     strategy: TradingStrategy
   ): Promise<ActiveSession['stop']> {
     strategy.onMessage = text => {
-      void this.#sendStrategyMessage(row, text).catch((error: unknown) => {
+      void this.#send(row, strategyMessage(row, text)).catch((error: unknown) => {
         logger.error({err: error, strategyId: row.id}, 'Error handling strategy message');
       });
     };
@@ -321,7 +323,7 @@ export class StrategyMonitor {
     let stopped = false;
 
     strategy.onMessage = text => {
-      void this.#sendStrategyMessage(row, text).catch((error: unknown) => {
+      void this.#send(row, strategyMessage(row, text)).catch((error: unknown) => {
         logger.error({err: error, strategyId: row.id}, 'Error handling strategy message');
       });
     };
@@ -356,6 +358,8 @@ export class StrategyMonitor {
    * Stop and remove a strategy session.
    */
   async unsubscribeFromStrategy(strategyId: number): Promise<void> {
+    // One still starting is stopped once it runs, so it cannot start trading after its row is gone.
+    await this.#starting.get(strategyId)?.done;
     const active = this.#sessions.get(strategyId);
     if (!active) {
       await this.#clearInactive(strategyId);
@@ -401,7 +405,7 @@ export class StrategyMonitor {
   /** Lets go of the account's broker once no strategy runs on its runtime any more. */
   async #closeAccountIfIdle(accountId: number): Promise<void> {
     const inUse =
-      [...this.#starting.values()].includes(accountId) ||
+      [...this.#starting.values()].some(starting => starting.accountId === accountId) ||
       [...this.#sessions.values()].some(session => session.accountId === accountId && session.kind !== 'interval');
     if (!inUse) {
       await this.#closeAccount(accountId);
@@ -415,6 +419,10 @@ export class StrategyMonitor {
    * freshly loaded row.
    */
   async restartForAccount(accountId: number): Promise<void> {
+    // Strategies still starting on the old keys are restarted too, rather than left on a runtime of their own.
+    await Promise.all(
+      [...this.#starting.values()].filter(starting => starting.accountId === accountId).map(starting => starting.done)
+    );
     const rows = Strategy.findByAccountIds([accountId]).filter(row => this.#sessions.has(row.id));
     for (const row of rows) {
       const active = this.#sessions.get(row.id);
@@ -476,7 +484,7 @@ export class StrategyMonitor {
     }
 
     try {
-      await this.#sendErrorNotification(row, error);
+      await this.#send(row, errorMessage(row, error));
     } catch (notifyError) {
       logger.error({err: notifyError, strategyId: row.id}, 'Error notifying user of strategy failure');
     }
@@ -493,23 +501,8 @@ export class StrategyMonitor {
     }
   }
 
-  async #sendFillNotification(row: StrategyAttributes, fill: Fill): Promise<void> {
-    const message = `Order Filled!\n\nStrategy: ${row.strategyName}\nPair: ${row.pair}\nSide: ${fill.side}\nPrice: ${fill.price}\nSize: ${fill.size}\nFee: ${fill.fee} ${fill.feeAsset}\nOrder ID: ${fill.order_id}`;
-    await this.#dispatcher.sendToAccount(row.accountId, message);
-  }
-
-  async #sendStrategyMessage(row: StrategyAttributes, text: string): Promise<void> {
-    const message = formatStrategyMessage(row.strategyName, row.pair, text);
-    await this.#dispatcher.sendToAccount(row.accountId, message);
-  }
-
-  async #sendFinishNotification(row: StrategyAttributes): Promise<void> {
-    const message = `Strategy finished and removed.\n\nID: ${row.id}\nStrategy: ${row.strategyName}\nPair: ${row.pair}`;
-    await this.#dispatcher.sendToAccount(row.accountId, message);
-  }
-
-  async #sendErrorNotification(row: StrategyAttributes, error: Error): Promise<void> {
-    const message = `Strategy stopped due to an error.\n\nID: ${row.id}\nStrategy: ${row.strategyName}\nPair: ${row.pair}\nError: ${error.message}\n\nFix the cause and restart it when ready.`;
+  /** Sends one message to the account the strategy runs on. */
+  async #send(row: StrategyAttributes, message: string): Promise<void> {
     await this.#dispatcher.sendToAccount(row.accountId, message);
   }
 }

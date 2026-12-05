@@ -19,6 +19,8 @@ export type RunHost = {
   now: () => number;
   /** Called once the run has stopped for good, which frees its id for another run. */
   released(): void;
+  /** Called when a stop could not finish, e.g. because a cancel was not confirmed; it may be asked again. */
+  stopFailed(error: unknown): void;
   router: OrderRouter;
   settled(): Promise<void>;
 };
@@ -217,9 +219,14 @@ export class CandleRun {
       this.#stopCandles.forEach(step => step());
     }
     this.#cancelAsked ||= options?.cancelOpenOrders === true;
-    this.#finishing ??= this.#finish().finally(() => {
-      this.#finishing = undefined;
-    });
+    this.#finishing ??= this.#finish()
+      .catch((error: unknown) => {
+        this.#host.stopFailed(error);
+        throw error;
+      })
+      .finally(() => {
+        this.#finishing = undefined;
+      });
     if (turns().getStore() === this) {
       void this.#finishing.catch(error => this.#host.fail(error));
       return Promise.resolve();

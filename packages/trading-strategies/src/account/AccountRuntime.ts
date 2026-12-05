@@ -84,7 +84,7 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
   readonly #now: () => number;
   readonly #running = new Set<string>();
   /** Who waits for a candle run to have stopped for good, by its strategy id. */
-  readonly #stopping = new Map<string, (() => void)[]>();
+  readonly #stopping = new Map<string, PromiseWithResolvers<void>[]>();
   /** Each strategy's decisions, one after the other, whether scheduled or asked for directly. */
   readonly #turns = new Map<string, Promise<unknown>>();
 
@@ -171,11 +171,15 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
         now: this.#now,
         released: () => {
           this.#running.delete(id);
-          this.#stopping.get(id)?.forEach(resolve => resolve());
+          this.#stopping.get(id)?.forEach(waiter => waiter.resolve());
           this.#stopping.delete(id);
         },
         router: this.#router,
         settled: () => this.settled(id),
+        stopFailed: error => {
+          this.#stopping.get(id)?.forEach(waiter => waiter.reject(error));
+          this.#stopping.delete(id);
+        },
       },
       id,
       pair,
@@ -194,15 +198,16 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
 
   /**
    * Resolves once the candle run of the strategy has stopped for good, its orders cancelled if it was
-   * asked to cancel them. A stop asked for from inside the strategy's own turn returns before then.
+   * asked to cancel them, and rejects when the stop under way could not finish. A stop asked for from
+   * inside the strategy's own turn returns before either.
    */
   stopped(strategyId: string): Promise<void> {
     if (!this.#running.has(strategyId)) {
       return Promise.resolve();
     }
-    return new Promise(resolve => {
-      this.#stopping.set(strategyId, [...(this.#stopping.get(strategyId) ?? []), resolve]);
-    });
+    const waiter = Promise.withResolvers<void>();
+    this.#stopping.set(strategyId, [...(this.#stopping.get(strategyId) ?? []), waiter]);
+    return waiter.promise;
   }
 
   /** Resolves once no decision of the strategy is under way, so a stopped one has truly stopped. */
@@ -216,6 +221,13 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
    * cancel them. Throws while any is still being cancelled, so it can be asked again.
    */
   async clear(strategyId: string, pair: TradingPair): Promise<void> {
+    await this.#ledger.start();
+    // A pair another strategy owns holds nothing of this one: there is nothing to cancel, only to forget.
+    const owner = this.#ledger.ownerOf(pair);
+    if (owner !== undefined && owner !== strategyId) {
+      await this.remove(strategyId);
+      return;
+    }
     const outcomes = await this.#router.route(strategyId, pair, [], {decidedOn: await this.#ledger.read()});
     if (outcomes.some(result => result.status !== 'cancelled')) {
       throw new Error(`Orders of strategy "${strategyId}" on ${pair.asString('/')} are still being cancelled.`);

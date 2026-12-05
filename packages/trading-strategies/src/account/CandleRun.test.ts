@@ -747,6 +747,36 @@ describe('AccountRuntime on candles, when it stops', {concurrent: false}, () => 
     expect(ledger.ownerOf(aapl), 'still its own, to be cleared again').toBe('gone');
   });
 
+  it('tells a stop that could not finish to whoever waits for it', async () => {
+    const {broker, decided, minute, runtime} = createAccount();
+    const limit = {
+      advice: {amount: '1', amountIn: 'base', price: '90', side: OrderSide.BUY, type: OrderType.LIMIT},
+      slot: 'order',
+    } as const;
+    const stop = await runtime.addOnCandles(
+      strategy(decided, ({pair}) => [{orders: [limit], pair}]),
+      {id: 'candles', pair: aapl}
+    );
+    await minute(1, '100');
+    vi.spyOn(broker, 'cancelOrderById').mockResolvedValueOnce(undefined);
+    const waiting = runtime.stopped('candles');
+
+    await expect(stop({cancelOpenOrders: true})).rejects.toThrow(/still being cancelled/);
+
+    await expect(waiting).rejects.toThrow(/still being cancelled/);
+  });
+
+  it('clears a strategy whose pair another strategy owns without touching that pair', async () => {
+    const {ledger, router, runtime} = createAccount();
+    await ledger.claim(aapl, 'owner');
+    const route = vi.spyOn(router, 'route');
+
+    await runtime.clear('gone', aapl);
+
+    expect(route, 'it never held anything there').not.toHaveBeenCalled();
+    expect(ledger.ownerOf(aapl)).toBe('owner');
+  });
+
   it('tells at once about a strategy that is not running', async () => {
     const {runtime} = createAccount();
 
