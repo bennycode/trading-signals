@@ -116,6 +116,29 @@ describe('Trading212Broker', {concurrent: false}, () => {
     });
   });
 
+  describe('account info', () => {
+    it('is read once, since Trading212 answers it only once per 30 seconds', async () => {
+      mockMethods.getAccountInfo.mockResolvedValue({currencyCode: 'USD', id: 1});
+      mockMethods.getAccountCash.mockResolvedValue({free: 100});
+      mockMethods.getPositions.mockResolvedValue([]);
+
+      await broker.listBalances();
+      await broker.listBalances();
+      await broker.getFeeRates(new TradingPair('META', 'USD'));
+
+      expect(mockMethods.getAccountInfo).toHaveBeenCalledOnce();
+    });
+
+    it('is read again after a read that failed', async () => {
+      mockMethods.getAccountInfo
+        .mockRejectedValueOnce(new Error('Trading212 is busy'))
+        .mockResolvedValue({currencyCode: 'USD', id: 1});
+
+      await expect(broker.getFeeRates(new TradingPair('META', 'USD'))).rejects.toThrow('busy');
+      await expect(broker.getFeeRates(new TradingPair('META', 'USD'))).resolves.toBeDefined();
+    });
+  });
+
   describe('instrument list', () => {
     it('is fetched once for every broker of an environment, and again once it is old', async () => {
       vi.useFakeTimers();
