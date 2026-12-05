@@ -1,4 +1,4 @@
-import {beforeEach, describe, expect, it, vi} from 'vitest';
+import {beforeEach, describe, expect, it, onTestFinished, vi} from 'vitest';
 import Big from 'big.js';
 import {ms} from 'ms';
 import {OrderSide, OrderType, type Candle} from '../Broker.js';
@@ -182,6 +182,59 @@ describe('Trading212Broker', {concurrent: false}, () => {
       await expect(broker.getTradingRules(new TradingPair('FB_US_EQ', 'USD')), 'rules are not guessed').rejects.toThrow(
         '403'
       );
+    });
+
+    it('does not hold a protective stop back while the instrument list is slow', async () => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      mockMethods.getInstruments.mockReturnValue(new Promise(() => {}));
+      mockMethods.placeStopOrder.mockResolvedValue({
+        creationTime: '2026-09-13T22:00:00.000Z',
+        id: 7,
+        quantity: -2,
+        status: Trading212OrderStatus.NEW,
+        stopPrice: 500,
+        strategy: 'QUANTITY',
+        ticker: 'FB_US_EQ',
+        type: 'STOP',
+      });
+
+      const placing = broker.placeStopOrder(new TradingPair('FB_US_EQ', 'USD'), {
+        side: OrderSide.SELL,
+        size: '2',
+        stopPrice: '500',
+      });
+      await vi.advanceTimersByTimeAsync(Trading212Broker.INSTRUMENTS_WAIT_MS);
+
+      await expect(placing, 'it goes out under the ticker it was given').resolves.toMatchObject({id: '7'});
+    });
+
+    it('reports fills under symbols once the instrument list is readable, though it was not at first', async () => {
+      vi.useFakeTimers();
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      mockMethods.getInstruments.mockRejectedValueOnce(new Error('Trading212 is busy'));
+      mockMethods.getAccountInfo.mockResolvedValue({currencyCode: 'EUR', id: 1});
+      mockMethods.getHistoryOrdersPage.mockResolvedValueOnce({items: [], nextPagePath: null});
+      const fill = {
+        fill: {filledAt: '2026-12-01T15:00:00Z', price: 500, quantity: 2, walletImpact: {currency: 'EUR'}},
+        order: {id: 9, status: Trading212OrderStatus.FILLED, ticker: 'FB_US_EQ'},
+      };
+      mockMethods.getHistoryOrdersPage.mockResolvedValue({items: [fill], nextPagePath: null});
+      await broker.getOpenOrders(new TradingPair('META', 'USD')).catch(() => []);
+      const heard: string[] = [];
+      const topic = await broker.watchOrders(1_000);
+      broker.on(topic, (filled: {pair: TradingPair}) => heard.push(filled.pair.asString('/')));
+
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect(heard, 'under the name its strategy runs by, in its own currency').toEqual(['META/USD']);
+      broker.unwatchOrders(topic);
     });
 
     it('finds the open orders of a symbol, and still of the ticker pairs were named by before', async () => {

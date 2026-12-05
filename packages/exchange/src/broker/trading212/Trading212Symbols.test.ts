@@ -69,8 +69,19 @@ describe('Trading212Symbols', () => {
     );
   });
 
-  it('keeps the currency a pair was given, so a pair in the wrong one is refused rather than traded', () => {
-    expect(symbols.pairOf(new TradingPair('FB_US_EQ', 'EUR')).asString('/')).toBe('META/EUR');
+  it('leaves a ticker in another currency than its own as it is, so it is refused rather than traded', () => {
+    expect(symbols.pairOf(new TradingPair('FB_US_EQ', 'EUR')).asString('/')).toBe('FB_US_EQ/EUR');
+    expect(
+      symbols.pairOf(new TradingPair('SHOP_US_EQ', 'CAD')).asString('/'),
+      'SHOP/CAD would name Toronto, which nobody asked for'
+    ).toBe('SHOP_US_EQ/CAD');
+  });
+
+  it('names none of several listings abroad that share a symbol and a currency, so each goes by its ticker', () => {
+    const twice = new Trading212Symbols([listing('ABCa_EQ', 'ABC', 'EUR'), listing('ABCd_EQ', 'ABC', 'EUR')]);
+    expect(twice.symbolOf('ABCa_EQ')).toBe('ABCa_EQ');
+    expect(twice.symbolOf('ABCd_EQ')).toBe('ABCd_EQ');
+    expect(twice.instrumentOf(new TradingPair('ABC', 'EUR')), 'which one is not guessed').toBeUndefined();
   });
 
   it('asks market data for a US listing by its symbol even where that is a currency', () => {

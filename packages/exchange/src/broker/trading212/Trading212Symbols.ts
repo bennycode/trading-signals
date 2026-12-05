@@ -3,9 +3,18 @@ import type {Instrument} from './api/schema/InstrumentSchema.js';
 
 const keyOf = (symbol: string, currency: string) => `${symbol}/${currency}`;
 
-/** Where one symbol has several listings, the US one is the one the symbol names on its own. */
-const outranks = (candidate: Instrument, current: Instrument | undefined) =>
-  current === undefined || (candidate.ticker.endsWith('_US_EQ') && !current.ticker.endsWith('_US_EQ'));
+const isUS = (instrument: Instrument) => instrument.ticker.endsWith('_US_EQ');
+
+/**
+ * Where one symbol has several listings, the US one is the one the symbol names on its own. Between two
+ * listings abroad nothing decides, so `null` marks the symbol as naming neither.
+ */
+function pick(current: Instrument | null | undefined, candidate: Instrument): Instrument | null {
+  if (current === undefined || (isUS(candidate) && (current === null || !isUS(current)))) {
+    return candidate;
+  }
+  return current !== null && isUS(current) ? current : null;
+}
 
 /**
  * Translates between the symbols the market uses (`META/USD`) and Trading212's own tickers
@@ -14,14 +23,15 @@ const outranks = (candidate: Instrument, current: Instrument | undefined) =>
  *
  * Every instrument gets one name, which is also how its position is reported, so two listings never
  * share one: a symbol listed more than once (Shopify in New York and Toronto, Cyberark beside a London
- * ETF) names its US listing, and every other listing keeps its ticker as its name (`SHOP_CA_EQ`).
+ * ETF) names its US listing, and every other listing keeps its ticker as its name (`SHOP_CA_EQ`). A
+ * symbol listed several times abroad only names none of them; each is traded by its ticker.
  */
 export class Trading212Symbols {
   readonly #byTicker: ReadonlyMap<string, Instrument>;
-  /** The listing each symbol names on its own. */
-  readonly #named = new Map<string, Instrument>();
-  /** The listing a symbol names in a currency, so `SHOP/CAD` still finds Toronto. */
-  readonly #byListing = new Map<string, Instrument>();
+  /** The listing each symbol names on its own, or `null` where two listings abroad share it. */
+  readonly #named = new Map<string, Instrument | null>();
+  /** The listing a symbol names in a currency, so `SHOP/CAD` still finds Toronto; `null` as above. */
+  readonly #byListing = new Map<string, Instrument | null>();
 
   constructor(instruments: readonly Instrument[]) {
     this.#byTicker = new Map(instruments.map(instrument => [instrument.ticker, instrument]));
@@ -33,18 +43,16 @@ export class Trading212Symbols {
         continue;
       }
       const listing = keyOf(symbol, instrument.currencyCode);
-      if (outranks(instrument, this.#byListing.get(listing))) {
-        this.#byListing.set(listing, instrument);
-      }
-      if (!currencies.has(symbol) && outranks(instrument, this.#named.get(symbol))) {
-        this.#named.set(symbol, instrument);
+      this.#byListing.set(listing, pick(this.#byListing.get(listing), instrument));
+      if (!currencies.has(symbol)) {
+        this.#named.set(symbol, pick(this.#named.get(symbol), instrument));
       }
     }
   }
 
   /** The instrument a pair names, by its symbol, or by its Trading212 ticker as pairs were named before. */
   instrumentOf(pair: TradingPair): Instrument | undefined {
-    return this.#byListing.get(keyOf(pair.base, pair.counter)) ?? this.#byTicker.get(pair.base);
+    return this.#byListing.get(keyOf(pair.base, pair.counter)) ?? this.#byTicker.get(pair.base) ?? undefined;
   }
 
   /** The Trading212 ticker of a pair, or its base unchanged when no instrument is known by it. */
@@ -61,7 +69,11 @@ export class Trading212Symbols {
   symbolOf(ticker: string): string {
     const instrument = this.#byTicker.get(ticker);
     const symbol = instrument?.shortName;
-    return symbol && this.#named.get(symbol) === instrument ? symbol : ticker;
+    const unique =
+      symbol &&
+      this.#named.get(symbol) === instrument &&
+      this.#byListing.get(keyOf(symbol, instrument.currencyCode)) === instrument;
+    return unique ? symbol : ticker;
   }
 
   /**
@@ -70,7 +82,10 @@ export class Trading212Symbols {
    */
   pairOf(pair: TradingPair): TradingPair {
     const instrument = this.instrumentOf(pair);
-    return instrument ? new TradingPair(this.symbolOf(instrument.ticker), pair.counter) : pair;
+    // A ticker in another currency than its own is left as it is, since its symbol could name another listing there.
+    return instrument?.currencyCode === pair.counter
+      ? new TradingPair(this.symbolOf(instrument.ticker), pair.counter)
+      : pair;
   }
 
   /**

@@ -460,6 +460,23 @@ describe('StrategyMonitor candle strategies', {concurrent: false}, () => {
     expect(close, 'and its account is let go again').toHaveBeenCalledTimes(1);
   });
 
+  it('clears a strategy that is not running under the name it ran by, where its orders were journaled', async () => {
+    stubCandleRuns();
+    const clear = vi.spyOn(AccountRuntime.prototype, 'clear').mockResolvedValue(undefined);
+    onTestFinished(() => clear.mockRestore());
+    const {getBrokerClient} = await import('@typedtrader/exchange');
+    const symbol = {base: 'META', counter: 'USD'};
+    vi.mocked(getBrokerClient).mockReturnValueOnce({
+      toSymbolPair: async () => symbol,
+    } as unknown as ReturnType<typeof getBrokerClient>);
+    mockStrategyModel.findByPk.mockReturnValue(createStrategyRow({id: 5, pair: 'FB_US_EQ,USD'}));
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+
+    await monitor.unsubscribeFromStrategy(5);
+
+    expect(clear).toHaveBeenCalledWith('5', symbol);
+  });
+
   it('keeps a strategy that is not running while its orders are still being cancelled', async () => {
     stubCandleRuns();
     const clear = vi.spyOn(AccountRuntime.prototype, 'clear').mockRejectedValue(new Error('still being cancelled'));

@@ -341,7 +341,9 @@ export class StrategyMonitor {
       return;
     }
     try {
-      await this.#servicesFor(account).runtime.clear(String(strategyId), TradingPair.fromString(row.pair, ','));
+      const {broker, runtime} = this.#servicesFor(account);
+      // Under the name it ran by, where its orders were journaled.
+      await runtime.clear(String(strategyId), await broker.toSymbolPair(TradingPair.fromString(row.pair, ',')));
     } finally {
       await this.#closeAccountIfIdle(account.id);
     }
