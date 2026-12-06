@@ -19,6 +19,7 @@ const event = (realised: Fill['realised']) => ({
     size: '37.29086502',
   },
   kind: 'stopFilled' as const,
+  userId: 'telegram:1',
 });
 
 describe('describeTradeEvent', () => {

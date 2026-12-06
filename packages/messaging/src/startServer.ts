@@ -24,7 +24,10 @@ import {
 } from './command/index.js';
 import {initializeDatabase} from './database/initializeDatabase.js';
 import {logger} from './logger.js';
+import nodemailer from 'nodemailer';
 import {ChatNotifier} from './notify/ChatNotifier.js';
+import {EmailNotifier} from './notify/EmailNotifier.js';
+import type {Notifier} from './notify/Notifier.js';
 import {StopFillReporter} from './notify/StopFillReporter.js';
 import type {MessagingPlatform} from './platform/index.js';
 import {TelegramPlatform} from './platform/TelegramPlatform.js';
@@ -275,8 +278,17 @@ export async function startServer() {
     logger.error({err: error}, 'Error starting strategy monitor');
   });
 
-  // Every channel a stop fill is told through; adding one is a line here, e.g. an email notifier.
-  const stopFills = new StopFillReporter([new ChatNotifier(dispatcher)]);
+  // Every channel a stop fill is told through; adding one is a line here.
+  const notifiers: Notifier[] = [new ChatNotifier(dispatcher)];
+  const {GMAIL_ADDRESS, GMAIL_APP_PASSWORD, GMAIL_OWNER_ID} = process.env;
+  if (GMAIL_ADDRESS && GMAIL_APP_PASSWORD && GMAIL_OWNER_ID) {
+    const mailer = nodemailer.createTransport({
+      auth: {pass: GMAIL_APP_PASSWORD, user: GMAIL_ADDRESS},
+      service: 'Gmail',
+    });
+    notifiers.push(new EmailNotifier(mailer, GMAIL_ADDRESS, GMAIL_OWNER_ID));
+  }
+  const stopFills = new StopFillReporter(notifiers);
   stopFills.start().catch((error: unknown) => {
     logger.error({err: error}, 'Error starting stop-fill reports');
   });
