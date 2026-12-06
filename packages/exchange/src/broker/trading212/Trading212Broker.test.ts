@@ -82,6 +82,7 @@ describe('Trading212Broker', {concurrent: false}, () => {
     vi.clearAllMocks();
     Trading212Broker.forgetInstruments();
     mockMethods.getInstruments.mockResolvedValue(LISTINGS);
+    mockMethods.getOrders.mockResolvedValue([]);
     broker = new Trading212Broker({
       apiKey: 'test',
       apiSecret: 'test',
@@ -246,6 +247,31 @@ describe('Trading212Broker', {concurrent: false}, () => {
       mockMethods.getInstruments.mockRejectedValue(new Error('403 Forbidden: missing scope metadata'));
 
       await expect(broker.cancelOpenOrders(new TradingPair('META', 'USD'))).rejects.toThrow('metadata');
+    });
+
+    it('polls once per account, but anew for a broker with a new secret', async () => {
+      mockMethods.getAccountInfo.mockResolvedValue({currencyCode: 'EUR', id: 1});
+      mockMethods.getHistoryOrdersPage.mockResolvedValue({items: [], nextPagePath: null});
+      const twin = (apiSecret: string) =>
+        new Trading212Broker({
+          apiKey: 'test',
+          apiSecret,
+          marketData: new MarketDataSourceStub(),
+          usePaperTrading: true,
+        });
+      const same = twin('test');
+      const rekeyed = twin('new secret');
+
+      const topics = await Promise.all([
+        broker.watchOrders(1_000),
+        same.watchOrders(1_000),
+        rekeyed.watchOrders(1_000),
+      ]);
+
+      expect(mockMethods.getHistoryOrdersPage, 'one start for the old keys, one for the new').toHaveBeenCalledTimes(2);
+      broker.unwatchOrders(topics[0]);
+      same.unwatchOrders(topics[1]);
+      rekeyed.unwatchOrders(topics[2]);
     });
 
     it('fails to watch fills with a key that cannot read instrument names, rather than on a later poll', async () => {

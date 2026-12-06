@@ -20,6 +20,7 @@ export interface AlpacaTradingConnection {
  */
 class AlpacaTradingWebSocket {
   readonly #connections: Map<string, AlpacaTradingConnection> = new Map();
+  readonly #opening: Map<string, Promise<AlpacaTradingConnection>> = new Map();
   readonly #credentialToConnectionId: Map<string, string> = new Map();
   readonly #listeners: Map<string, Set<(message: TradeUpdateMessage) => void>> = new Map();
 
@@ -114,8 +115,20 @@ class AlpacaTradingWebSocket {
     });
   }
 
+  /**
+   * The key's connection, shared by everyone who asks, also while it is still being opened: Alpaca allows
+   * one per key, so two opened at once would leave one of them retrying for nothing.
+   */
   async connect(credentials: AlpacaTradingStreamCredentials): Promise<AlpacaTradingConnection> {
-    return retry(() => this.#establishConnection(credentials), this.#retryConfig);
+    const opening = this.#opening.get(credentials.apiKey);
+    if (opening) {
+      return opening;
+    }
+    const connecting = retry(() => this.#establishConnection(credentials), this.#retryConfig).finally(() =>
+      this.#opening.delete(credentials.apiKey)
+    );
+    this.#opening.set(credentials.apiKey, connecting);
+    return connecting;
   }
 
   onTradeUpdate(connectionId: string, cb: (message: TradeUpdateMessage) => void) {

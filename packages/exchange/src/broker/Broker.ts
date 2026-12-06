@@ -90,7 +90,19 @@ export interface Fill {
   side: OrderSide;
   /** Total order size in base currency */
   size: string;
+  /** The type of the order that filled, where the broker says: a stop that fired, say, rather than a sale by hand. */
+  orderType?: OrderType | undefined;
+  /** What the fill realised on the position, in the account's currency, where the broker reports it. */
+  realised?: RealisedProfitLoss | undefined;
 }
+
+export type RealisedProfitLoss = {
+  /** Gain, or loss when negative, e.g. "-412.30". */
+  amount: string;
+  /** What the shares sold had cost, so the gain reads as a percentage; absent where unknown. */
+  costBasis?: string | undefined;
+  currency: string;
+};
 
 /**
  * Base-asset quantity a fill delivered, which is less than `fill.size` when the venue takes its

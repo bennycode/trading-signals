@@ -112,6 +112,21 @@ describe('alpacaTradingWebSocket', {concurrent: false}, () => {
     alpacaTradingWebSocket.disconnect(connectionId);
   });
 
+  it('opens one socket for a key asked for twice while it is still logging in', async () => {
+    FakeSocket.holdLogins = true;
+    const credentials = {apiKey: 'twice-key', apiSecret: 'secret', usePaperTrading: true};
+
+    const first = alpacaTradingWebSocket.connect(credentials);
+    const second = alpacaTradingWebSocket.connect(credentials);
+    await vi.waitFor(() => expect(FakeSocket.opened).toHaveLength(1));
+    FakeSocket.opened[0]?.authorize();
+    const [a, b] = await Promise.all([first, second]);
+
+    expect(FakeSocket.opened, 'Alpaca allows one connection per key').toHaveLength(1);
+    expect(b.connectionId).toBe(a.connectionId);
+    alpacaTradingWebSocket.disconnect(a.connectionId);
+  });
+
   it('stays closed once disconnected on purpose', async () => {
     const {connectionId} = await alpacaTradingWebSocket.connect({
       apiKey: 'disconnect-key',

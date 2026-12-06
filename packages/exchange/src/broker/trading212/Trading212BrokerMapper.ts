@@ -16,11 +16,12 @@ import {
   type PendingStopOrder,
   type StopLimitOrderOptions,
   type StopOrderOptions,
+  type RealisedProfitLoss,
   type TradingRules,
 } from '../Broker.js';
 import type {Instrument} from './api/schema/InstrumentSchema.js';
 import type {Position} from './api/schema/PositionSchema.js';
-import type {HistoryOrder} from './api/schema/HistoryOrderSchema.js';
+import type {HistoryOrder, WalletImpact} from './api/schema/HistoryOrderSchema.js';
 import type {Order} from './api/schema/OrderSchema.js';
 import {Trading212OrderStatus} from './api/schema/OrderSchema.js';
 
@@ -207,11 +208,34 @@ export class Trading212BrokerMapper {
       fee: `${fee}`,
       feeAsset: accountCurrency,
       order_id: `${order.id}`,
+      orderType: order.type ?? undefined,
       pair,
       position: OrderPosition.LONG,
       price: `${fill.price ?? 0}`,
+      realised:
+        side === OrderSide.SELL ? Trading212BrokerMapper.toRealised(fill.walletImpact, accountCurrency) : undefined,
       side,
       size: `${Math.abs(signedQty)}`,
+    };
+  }
+
+  /**
+   * What a sale realised, in the account's currency, FX included. `netValue` is what the sale paid out,
+   * so less the gain it is what the shares had cost.
+   */
+  static toRealised(
+    walletImpact: WalletImpact | null | undefined,
+    accountCurrency: string
+  ): RealisedProfitLoss | undefined {
+    const amount = walletImpact?.realisedProfitLoss;
+    if (amount === null || amount === undefined) {
+      return undefined;
+    }
+    const paidOut = walletImpact?.netValue;
+    return {
+      amount: `${amount}`,
+      costBasis: paidOut === null || paidOut === undefined ? undefined : new Big(paidOut).minus(amount).toFixed(),
+      currency: walletImpact?.currency ?? accountCurrency,
     };
   }
 
