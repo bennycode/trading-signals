@@ -66,6 +66,40 @@ function setup(accounts: AccountAttributes[]) {
 }
 
 describe('StopFillReporter', () => {
+  it('tells nobody of a fill on an account removed since the last sync', async () => {
+    const {accounts, brokers, events, reporter} = setup([account(3), account(4)]);
+    await reporter.sync();
+
+    accounts.splice(0, 1);
+    brokers.get(3)?.hear(fill());
+    await new Promise(resolve => setImmediate(resolve));
+
+    expect(events, "the removed account's trades must not reach its former channels").toHaveLength(0);
+  });
+
+  it('keeps watching when the accounts cannot be read as a fill comes in', async () => {
+    const accounts = [account(3)];
+    const notify = vi.fn<Notifier['notify']>();
+    let readable = true;
+    const broker = new FakeBroker();
+    const reporter = new StopFillReporter([{notify}], {
+      accounts: () => {
+        if (!readable) {
+          throw new Error('database is locked');
+        }
+        return accounts;
+      },
+      brokerOf: () => broker,
+    });
+    await reporter.sync();
+
+    readable = false;
+    broker.hear(fill());
+    await new Promise(resolve => setImmediate(resolve));
+
+    expect(notify, 'a failed read skips the report instead of ending the process').not.toHaveBeenCalled();
+  });
+
   it('reports a sell stop that filled, with what it realised, whoever placed it', async () => {
     const {brokers, events, reporter} = setup([account(3)]);
     await reporter.sync();
@@ -73,7 +107,12 @@ describe('StopFillReporter', () => {
     brokers.get(3)?.hear(fill());
     await vi.waitFor(() => expect(events).toHaveLength(1));
 
-    expect(events[0]).toMatchObject({accountId: 3, accountName: 'account 3', kind: 'stopFilled'});
+    expect(events[0]).toMatchObject({
+      accountId: 3,
+      accountName: 'account 3',
+      kind: 'stopFilled',
+      userId: 'telegram:42',
+    });
     expect(events[0]?.fill.realised?.amount).toBe('-412.30');
   });
 

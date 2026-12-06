@@ -53,6 +53,7 @@
     "drizzle-orm": "^0.45.4",
     "grammy": "^1.48.0",
     "ms": "4.0.0-nightly.202508271359",
+    "nodemailer": "^10.6.1",
     "pino": "^10.4.0",
     "pino-roll": "^4.0.0",
     "trading-strategies": "0.6.0",

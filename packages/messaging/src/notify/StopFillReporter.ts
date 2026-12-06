@@ -109,7 +109,9 @@ export class StopFillReporter {
     const topic = await broker.watchOrders();
     const heard = (fill: Fill) => {
       if (isStopSale(fill)) {
-        void this.#report(account, fill);
+        this.#report(account, fill).catch((error: unknown) =>
+          logger.error({accountId: account.id, err: error}, 'Reporting a stop fill failed')
+        );
       }
     };
     // A poll that failed is retried by the broker; heard here, it does not end the process.
@@ -122,8 +124,19 @@ export class StopFillReporter {
     };
   }
 
-  async #report(account: AccountAttributes, fill: Fill): Promise<void> {
-    const event = {accountId: account.id, accountName: account.name, fill, kind: 'stopFilled'} as const;
+  async #report(watched: AccountAttributes, fill: Fill): Promise<void> {
+    // Read again: an account removed since the last sync no longer belongs to anyone who should hear of it.
+    const account = this.#accounts().find(({id}) => id === watched.id);
+    if (!account) {
+      return;
+    }
+    const event = {
+      accountId: account.id,
+      accountName: account.name,
+      fill,
+      kind: 'stopFilled',
+      userId: account.userId,
+    } as const;
     // One channel that fails does not keep the others from telling.
     await Promise.all(
       this.#notifiers.map(notifier =>
