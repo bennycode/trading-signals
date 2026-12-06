@@ -76,4 +76,5 @@ export const HistoryOrderPageSchema = z.looseObject({
 });
 
 export type HistoryOrder = z.infer<typeof HistoryOrderSchema>;
+export type WalletImpact = z.infer<typeof WalletImpactSchema>;
 export type HistoryOrderPage = z.infer<typeof HistoryOrderPageSchema>;

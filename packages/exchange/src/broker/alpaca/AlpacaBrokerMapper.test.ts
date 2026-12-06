@@ -135,36 +135,38 @@ describe('AlpacaBrokerMapper', () => {
   });
 
   describe('toFilledOrder', () => {
+    const ORDER_FIXTURE = {
+      asset_class: AlpacaAssetClass.US_EQUITY,
+      asset_id: '78856c3d-67c8-43bc-8cd4-e95b686cf741',
+      canceled_at: null,
+      client_order_id: 'bb5de406-f656-4b51-9e64-03dfda718ff8',
+      created_at: '2023-08-21T15:57:26.195019Z',
+      expired_at: null,
+      extended_hours: false,
+      failed_at: null,
+      filled_at: '2023-08-21T15:57:26.840459Z',
+      filled_avg_price: '53.05',
+      filled_qty: '3',
+      id: 'b5bb0958-095f-4fa7-8ed5-294d027a9a7d',
+      legs: null,
+      limit_price: null,
+      notional: null,
+      qty: '3',
+      replaced_at: null,
+      replaced_by: null,
+      replaces: null,
+      side: AlpacaOrderSide.BUY,
+      status: AlpacaOrderStatus.FILLED,
+      stop_price: null,
+      submitted_at: '2023-08-21T15:57:26.200646Z',
+      symbol: 'SHOP',
+      time_in_force: TimeInForce.DAY,
+      type: AlpacaOrderType.MARKET,
+      updated_at: '2023-08-21T15:57:26.842893Z',
+    } as const;
+
     it('maps a filled BUY order', () => {
-      const order = {
-        asset_class: AlpacaAssetClass.US_EQUITY,
-        asset_id: '78856c3d-67c8-43bc-8cd4-e95b686cf741',
-        canceled_at: null,
-        client_order_id: 'bb5de406-f656-4b51-9e64-03dfda718ff8',
-        created_at: '2023-08-21T15:57:26.195019Z',
-        expired_at: null,
-        extended_hours: false,
-        failed_at: null,
-        filled_at: '2023-08-21T15:57:26.840459Z',
-        filled_avg_price: '53.05',
-        filled_qty: '3',
-        id: 'b5bb0958-095f-4fa7-8ed5-294d027a9a7d',
-        legs: null,
-        limit_price: null,
-        notional: null,
-        qty: '3',
-        replaced_at: null,
-        replaced_by: null,
-        replaces: null,
-        side: AlpacaOrderSide.BUY,
-        status: AlpacaOrderStatus.FILLED,
-        stop_price: null,
-        submitted_at: '2023-08-21T15:57:26.200646Z',
-        symbol: 'SHOP',
-        time_in_force: TimeInForce.DAY,
-        type: AlpacaOrderType.MARKET,
-        updated_at: '2023-08-21T15:57:26.842893Z',
-      } as const;
+      const order = ORDER_FIXTURE;
 
       const pair = new TradingPair('SHOP', 'USD');
 
@@ -179,6 +181,18 @@ describe('AlpacaBrokerMapper', () => {
       expect(filledOrder.price).toBe('53.05');
       expect(filledOrder.side).toBe(OrderSide.BUY);
       expect(filledOrder.size).toBe('3');
+      expect(filledOrder.orderType).toBe(OrderType.MARKET);
+    });
+
+    it('says a stop that fired was a stop, so it can be reported as one', () => {
+      const stop = {
+        ...ORDER_FIXTURE,
+        side: AlpacaOrderSide.SELL,
+        stop_price: '50',
+        type: AlpacaOrderType.STOP,
+      } as const;
+
+      expect(AlpacaBrokerMapper.toFilledOrder(stop, new TradingPair('SHOP', 'USD')).orderType).toBe(OrderType.STOP);
     });
 
     it('does not map a canceled SELL order', () => {

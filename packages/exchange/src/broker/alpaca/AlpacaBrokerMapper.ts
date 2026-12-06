@@ -200,6 +200,7 @@ export class AlpacaBrokerMapper {
       fee: '0',
       feeAsset: pair.counter,
       order_id: `${order.id}`,
+      orderType: Object.values(OrderType).find(type => ALPACA_ORDER_TYPES[type] === order.type),
       pair,
       /** @see https://forum.alpaca.markets/t/13480 */
       position: OrderPosition.LONG,

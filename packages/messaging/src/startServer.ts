@@ -24,6 +24,8 @@ import {
 } from './command/index.js';
 import {initializeDatabase} from './database/initializeDatabase.js';
 import {logger} from './logger.js';
+import {ChatNotifier} from './notify/ChatNotifier.js';
+import {StopFillReporter} from './notify/StopFillReporter.js';
 import type {MessagingPlatform} from './platform/index.js';
 import {TelegramPlatform} from './platform/TelegramPlatform.js';
 import {
@@ -273,6 +275,12 @@ export async function startServer() {
     logger.error({err: error}, 'Error starting strategy monitor');
   });
 
+  // Every channel a stop fill is told through; adding one is a line here, e.g. an email notifier.
+  const stopFills = new StopFillReporter([new ChatNotifier(dispatcher)]);
+  stopFills.start().catch((error: unknown) => {
+    logger.error({err: error}, 'Error starting stop-fill reports');
+  });
+
   monitors.reportScheduler.start().catch((error: unknown) => {
     logger.error({err: error}, 'Error starting report scheduler');
   });
@@ -283,6 +291,7 @@ export async function startServer() {
       monitors.watchMonitor.stop();
       await monitors.strategyMonitor.stop();
       monitors.reportScheduler.stop();
+      stopFills.stop();
 
       for (const platform of platforms.values()) {
         await platform.stop();
