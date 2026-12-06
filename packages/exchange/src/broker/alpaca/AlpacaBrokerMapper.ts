@@ -1,5 +1,5 @@
 import type {Bar} from './api/schema/BarSchema.js';
-import {type Order, AlpacaOrderStatus, type AlpacaAssetClass} from './api/schema/OrderSchema.js';
+import {type Order, AlpacaOrderStatus, AlpacaOrderType, type AlpacaAssetClass} from './api/schema/OrderSchema.js';
 import {ms} from 'ms';
 import {TradingPair} from '../TradingPair.js';
 import Big from 'big.js';
@@ -200,7 +200,11 @@ export class AlpacaBrokerMapper {
       fee: '0',
       feeAsset: pair.counter,
       order_id: `${order.id}`,
-      orderType: Object.values(OrderType).find(type => ALPACA_ORDER_TYPES[type] === order.type),
+      // A trailing stop is a stop that moved: placed by hand on Alpaca, its fill still reads as a stop's.
+      orderType:
+        order.type === AlpacaOrderType.TRAILING_STOP
+          ? OrderType.STOP
+          : Object.values(OrderType).find(type => ALPACA_ORDER_TYPES[type] === order.type),
       pair,
       /** @see https://forum.alpaca.markets/t/13480 */
       position: OrderPosition.LONG,

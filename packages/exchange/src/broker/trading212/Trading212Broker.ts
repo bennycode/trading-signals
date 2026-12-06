@@ -110,7 +110,8 @@ export class Trading212Broker extends Broker implements CandleFeed {
     super(Trading212Broker.NAME);
     this.#api = new Trading212API(options);
     this.#environment = options.usePaperTrading ? 'demo' : 'live';
-    this.#pollKey = `${this.#environment}:${options.apiKey}`;
+    // The secret too, so a broker with new credentials never joins a poll still asking with the old ones.
+    this.#pollKey = `${this.#environment}:${options.apiKey}:${options.apiSecret}`;
     this.#marketData = options.marketData;
   }
 

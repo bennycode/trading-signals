@@ -195,6 +195,12 @@ describe('AlpacaBrokerMapper', () => {
       expect(AlpacaBrokerMapper.toFilledOrder(stop, new TradingPair('SHOP', 'USD')).orderType).toBe(OrderType.STOP);
     });
 
+    it('reads a trailing stop placed by hand as the stop it is', () => {
+      const trailing = {...ORDER_FIXTURE, side: AlpacaOrderSide.SELL, type: AlpacaOrderType.TRAILING_STOP} as const;
+
+      expect(AlpacaBrokerMapper.toFilledOrder(trailing, new TradingPair('SHOP', 'USD')).orderType).toBe(OrderType.STOP);
+    });
+
     it('does not map a canceled SELL order', () => {
       const order = {
         asset_class: AlpacaAssetClass.US_EQUITY,

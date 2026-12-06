@@ -29,7 +29,9 @@ export class StopFillReporter {
   readonly #brokerOf: (account: AccountAttributes) => FillBroker;
   readonly #accounts: () => readonly AccountAttributes[];
   readonly #watching = new Map<number, {credentials: string; stop: () => void}>();
-  readonly #starting = new Set<number>();
+  /** The keys each account is being started with, while it is. */
+  readonly #starting = new Map<number, string>();
+  #stopped = false;
   #timer: NodeJS.Timeout | undefined;
 
   constructor(
@@ -52,6 +54,7 @@ export class StopFillReporter {
   }
 
   stop(): void {
+    this.#stopped = true;
     clearInterval(this.#timer);
     for (const watching of this.#watching.values()) {
       watching.stop();
@@ -72,21 +75,36 @@ export class StopFillReporter {
     await Promise.all(
       accounts
         .filter(account => account.exchange !== IbkrBroker.NAME && !this.#watching.has(account.id))
-        .filter(account => !this.#starting.has(account.id))
+        // A start still under way for the same keys is waited for, not started again; one for old keys is not.
+        .filter(account => this.#starting.get(account.id) !== credentialsOf(account))
         .map(async account => {
-          this.#starting.add(account.id);
+          const credentials = credentialsOf(account);
+          this.#starting.set(account.id, credentials);
           try {
-            await this.#watch(account);
+            const stop = await this.#watch(account);
+            // The account may have been removed, given new keys, or the reporter stopped, while it started.
+            const current = this.#starting.get(account.id) === credentials && !this.#stopped;
+            if (
+              current &&
+              credentialsOf(this.#accounts().find(each => each.id === account.id) ?? account) === credentials
+            ) {
+              this.#watching.set(account.id, {credentials, stop});
+            } else {
+              stop();
+            }
           } catch (error) {
             logger.warn({accountId: account.id, err: error}, 'Stop fills of the account are not reported');
           } finally {
-            this.#starting.delete(account.id);
+            if (this.#starting.get(account.id) === credentials) {
+              this.#starting.delete(account.id);
+            }
           }
         })
     );
   }
 
-  async #watch(account: AccountAttributes): Promise<void> {
+  /** Starts watching the account's fills, and returns the call that stops it. */
+  async #watch(account: AccountAttributes): Promise<() => void> {
     const broker = this.#brokerOf(account);
     const topic = await broker.watchOrders();
     const heard = (fill: Fill) => {
@@ -98,13 +116,10 @@ export class StopFillReporter {
     const failed = (error: unknown) => logger.warn({accountId: account.id, err: error}, 'Watching fills failed');
     broker.on(topic, heard);
     broker.on('error', failed);
-    this.#watching.set(account.id, {
-      credentials: credentialsOf(account),
-      stop: () => {
-        broker.off('error', failed);
-        broker.unwatchOrders(topic);
-      },
-    });
+    return () => {
+      broker.off('error', failed);
+      broker.unwatchOrders(topic);
+    };
   }
 
   async #report(account: AccountAttributes, fill: Fill): Promise<void> {

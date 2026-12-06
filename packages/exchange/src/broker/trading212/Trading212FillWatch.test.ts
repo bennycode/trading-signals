@@ -102,6 +102,69 @@ describe('watchTrading212Fills', {concurrent: false}, () => {
     leave();
   });
 
+  it('reads the history only up to what it has seen, once a fill moved it on', async () => {
+    fakeTime();
+    const {api, listener, source} = account();
+    api.getHistoryOrdersPage.mockResolvedValueOnce({items: [filled(10)], nextPagePath: null});
+    const leave = await watchTrading212Fills('cursor', source, listener);
+    // Order 12 fills, so its page leads, ahead of the one holding 10, which was seen at the start.
+    api.getHistoryOrdersPage.mockImplementation(async options =>
+      options?.nextPath
+        ? {items: [filled(11), filled(10)], nextPagePath: null}
+        : {items: [filled(12)], nextPagePath: '/older'}
+    );
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    const before = api.getHistoryOrdersPage.mock.calls.length;
+
+    await vi.advanceTimersByTimeAsync(MINUTE);
+
+    expect(api.getHistoryOrdersPage.mock.calls.length - before, 'its first page shows a fill already seen').toBe(1);
+    leave();
+  });
+
+  it('waits for the details of a fill that shows as filled without them', async () => {
+    fakeTime();
+    const {heard, listener, source, state} = account();
+    state.history = [filled(20, 'AAPL_US_EQ')];
+    state.open = [working(5)];
+    const leave = await watchTrading212Fills('details', source, listener);
+
+    state.open = [];
+    state.history = [
+      filled(20, 'AAPL_US_EQ'),
+      {order: {id: 5, status: Trading212OrderStatus.FILLED, ticker: 'NET_US_EQ'}},
+    ];
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    state.history = [filled(20, 'AAPL_US_EQ'), filled(5)];
+    await vi.advanceTimersByTimeAsync(MINUTE);
+
+    expect(heard.map(fill => fill.order_id)).toEqual(['5']);
+    leave();
+  });
+
+  it("reads further back in an instrument's history for an older stop", async () => {
+    fakeTime();
+    const {api, heard, listener, source, state} = account();
+    state.history = [filled(20, 'AAPL_US_EQ')];
+    state.open = [working(5)];
+    const leave = await watchTrading212Fills('pages', source, listener);
+    state.open = [];
+    api.getHistoryOrdersPage.mockImplementation(async options => {
+      if (options?.ticker) {
+        return {items: [filled(30)], nextPagePath: '/older'};
+      }
+      if (options?.nextPath === '/older') {
+        return {items: [filled(5)], nextPagePath: null};
+      }
+      return {items: state.history, nextPagePath: null};
+    });
+
+    await vi.advanceTimersByTimeAsync(MINUTE);
+
+    expect(heard.map(fill => fill.order_id)).toEqual(['5']);
+    leave();
+  });
+
   it('asks the history once for an instrument whose stops all stopped working together', async () => {
     fakeTime();
     const {api, listener, source, state} = account();

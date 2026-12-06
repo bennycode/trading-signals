@@ -143,6 +143,41 @@ describe('StopFillReporter', () => {
     await vi.waitFor(() => expect(told).toEqual(['chat']));
   });
 
+  it('lets go of a watch that finished starting after its account got new keys, and starts one under them', async () => {
+    const accounts = [account(3)];
+    const slow = new FakeBroker();
+    const started = Promise.withResolvers<string>();
+    slow.watchOrders.mockReturnValue(started.promise);
+    const fresh = new FakeBroker();
+    const reporter = new StopFillReporter([], {
+      accounts: () => accounts,
+      brokerOf: target => (target.apiSecret === 's' ? slow : fresh),
+    });
+
+    const first = reporter.sync();
+    accounts.splice(0, 1, {...account(3), apiSecret: 'new secret'});
+    await reporter.sync();
+    started.resolve('fills');
+    await first;
+
+    expect(fresh.watchOrders, 'not held up by the start under the old keys').toHaveBeenCalledOnce();
+    expect(slow.unwatchOrders, 'the old watch is left as soon as it is up').toHaveBeenCalledWith('fills');
+  });
+
+  it('lets go of a watch that finished starting after the reporter stopped', async () => {
+    const slow = new FakeBroker();
+    const started = Promise.withResolvers<string>();
+    slow.watchOrders.mockReturnValue(started.promise);
+    const reporter = new StopFillReporter([], {accounts: () => [account(3)], brokerOf: () => slow});
+
+    const syncing = reporter.sync();
+    reporter.stop();
+    started.resolve('fills');
+    await syncing;
+
+    expect(slow.unwatchOrders).toHaveBeenCalledWith('fills');
+  });
+
   it('does not watch an IBKR account, whose fills do not say which order type filled', async () => {
     const {brokers, reporter} = setup([{...account(3), exchange: 'InteractiveBrokers'}]);
 
