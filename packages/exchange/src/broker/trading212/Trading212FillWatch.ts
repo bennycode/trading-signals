@@ -23,6 +23,13 @@ const polls = new Map<string, Poll>();
 
 const isFill = (item: HistoryOrder) => item.order.status === Trading212OrderStatus.FILLED && item.fill;
 
+/** Whether the order is over: filled, cancelled, refused or replaced, so there is nothing more to wait for. */
+const isDone = (item: HistoryOrder) =>
+  item.order.status === Trading212OrderStatus.FILLED ||
+  item.order.status === Trading212OrderStatus.CANCELLED ||
+  item.order.status === Trading212OrderStatus.REJECTED ||
+  item.order.status === Trading212OrderStatus.REPLACED;
+
 /**
  * Starts polling an account's fills, or joins the poll already running for it, and returns the call
  * that leaves it; the last to leave stops it.
@@ -67,17 +74,31 @@ function startPoll({accountCurrency, api, intervalMs, symbols}: Source): Poll {
 
   const tick = async () => {
     try {
+      // Read before anything moves on, so a failure here leaves every fill to the next poll.
+      const [currency, names] = await Promise.all([accountCurrency(), symbols()]);
       const found = await fetchFilledOrdersSince(api, lastSeenId);
-      lastSeenId = Math.max(lastSeenId, ...found.map(item => item.order.id ?? 0));
       const open = await workingNow();
-      for (const [id, ticker] of working) {
-        if (!open.has(id)) {
-          const {items} = await api.getHistoryOrdersPage({ticker});
-          found.push(...items.filter(item => item.order.id === id && isFill(item)));
+      for (const [id, ticker] of open) {
+        working.set(id, ticker);
+      }
+      // One look per instrument at most, and none for an order the regular read already found.
+      const settled = new Set(found.map(item => item.order.id));
+      const gone = [...working].filter(([id]) => !open.has(id) && !settled.has(id));
+      for (const ticker of new Set(gone.map(([, ticker]) => ticker))) {
+        const {items} = await api.getHistoryOrdersPage({ticker});
+        found.push(...items.filter(item => gone.some(([id]) => id === item.order.id) && isFill(item)));
+        for (const item of items) {
+          if (item.order.id !== undefined && item.order.id !== null && isDone(item)) {
+            settled.add(item.order.id);
+          }
         }
       }
-      working = open;
-      const [currency, names] = await Promise.all([accountCurrency(), symbols()]);
+      // An order gone from the open ones whose outcome its history does not show yet is looked for again.
+      for (const id of working.keys()) {
+        if (settled.has(id)) {
+          working.delete(id);
+        }
+      }
       for (const item of found) {
         const id = item.order.id ?? 0;
         if (reported.has(id) || stopped) {
@@ -90,6 +111,7 @@ function startPoll({accountCurrency, api, intervalMs, symbols}: Source): Poll {
         const fill = Trading212BrokerMapper.toFilledOrder(item, pair, currency);
         listeners.forEach(each => each.fill(fill));
       }
+      lastSeenId = Math.max(lastSeenId, ...found.map(item => item.order.id ?? 0));
     } catch (error) {
       // Heard only while someone listens: a poll stopped mid-request has nobody left to tell.
       listeners.forEach(each => each.error(error));

@@ -82,6 +82,7 @@ describe('Trading212Broker', {concurrent: false}, () => {
     vi.clearAllMocks();
     Trading212Broker.forgetInstruments();
     mockMethods.getInstruments.mockResolvedValue(LISTINGS);
+    mockMethods.getOrders.mockResolvedValue([]);
     broker = new Trading212Broker({
       apiKey: 'test',
       apiSecret: 'test',

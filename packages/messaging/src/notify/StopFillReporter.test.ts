@@ -106,11 +106,11 @@ describe('StopFillReporter', () => {
     const removed = brokers.get(3);
     const rekeyed = brokers.get(4);
 
-    accounts.splice(0, accounts.length, account(4, 'new-key'), account(5));
+    accounts.splice(0, accounts.length, {...account(4), apiSecret: 'new secret'}, account(5));
     await reporter.sync();
 
     expect(removed?.unwatchOrders).toHaveBeenCalledWith('fills');
-    expect(rekeyed?.unwatchOrders, 'its fills come under the new keys now').toHaveBeenCalled();
+    expect(rekeyed?.unwatchOrders, 'a new secret alone is new keys too').toHaveBeenCalled();
     expect(brokers.get(4), 'watched again under the new keys').not.toBe(rekeyed);
     expect(brokers.get(5)?.watchOrders).toHaveBeenCalledOnce();
   });

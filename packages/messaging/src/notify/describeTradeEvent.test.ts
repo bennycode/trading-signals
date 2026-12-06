@@ -24,7 +24,7 @@ const event = (realised: Fill['realised']) => ({
 describe('describeTradeEvent', () => {
   it('says what sold, at what price, and what it realised in money and percent', () => {
     expect(describeTradeEvent(event({amount: '-412.3', costBasis: '5090.12', currency: 'EUR'}))).toBe(
-      '🛑 Stop filled: NET, 37.2908 sh at 338.10 USD. Realised −412.30 EUR (−8.1%).'
+      '🛑 Stop filled on live: NET, 37.2908 sh at 338.10 USD. Realised −412.30 EUR (−8.1%).'
     );
   });
 
@@ -39,6 +39,6 @@ describe('describeTradeEvent', () => {
     expect(describeTradeEvent(event({amount: '-5', costBasis: '0', currency: 'EUR'})), 'no division by zero').toMatch(
       /Realised −5\.00 EUR\.$/
     );
-    expect(describeTradeEvent(event(undefined))).toBe('🛑 Stop filled: NET, 37.2908 sh at 338.10 USD.');
+    expect(describeTradeEvent(event(undefined))).toBe('🛑 Stop filled on live: NET, 37.2908 sh at 338.10 USD.');
   });
 });

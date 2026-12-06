@@ -72,16 +72,65 @@ describe('watchTrading212Fills', {concurrent: false}, () => {
   it('reports a resting stop that fills after a newer order did', async () => {
     fakeTime();
     const {heard, listener, source, state} = account();
-    state.history = [filled(20, 'AAPL_US_EQ')];
+    // NET's order 3 filled before watching began, and is no news.
+    state.history = [filled(20, 'AAPL_US_EQ'), filled(3)];
     state.open = [working(5)];
     const leave = await watchTrading212Fills('resting', source, listener);
 
     // Stop 5 fires, though order 20 filled after it was placed: its id is below every one seen.
-    state.history = [filled(20, 'AAPL_US_EQ'), filled(5)];
+    state.history = [filled(20, 'AAPL_US_EQ'), filled(5), filled(3)];
     state.open = [];
     await vi.advanceTimersByTimeAsync(MINUTE);
 
     expect(heard.map(fill => fill.order_id)).toEqual(['5']);
+    leave();
+  });
+
+  it('looks again for a stop that stopped working before its fill showed in the history', async () => {
+    fakeTime();
+    const {heard, listener, source, state} = account();
+    state.history = [filled(20, 'AAPL_US_EQ')];
+    state.open = [working(5)];
+    const leave = await watchTrading212Fills('pending', source, listener);
+
+    state.open = [];
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    state.history = [filled(20, 'AAPL_US_EQ'), filled(5)];
+    await vi.advanceTimersByTimeAsync(MINUTE);
+
+    expect(heard.map(fill => fill.order_id)).toEqual(['5']);
+    leave();
+  });
+
+  it('asks the history once for an instrument whose stops all stopped working together', async () => {
+    fakeTime();
+    const {api, listener, source, state} = account();
+    state.history = [filled(20, 'AAPL_US_EQ')];
+    state.open = [working(5), working(6)];
+    const leave = await watchTrading212Fills('batch', source, listener);
+    const before = api.getHistoryOrdersPage.mock.calls.length;
+
+    state.history = [filled(20, 'AAPL_US_EQ'), filled(5), filled(6)];
+    state.open = [];
+    await vi.advanceTimersByTimeAsync(MINUTE);
+
+    expect(
+      api.getHistoryOrdersPage.mock.calls.length - before,
+      'the regular read, and one for the instrument, which the endpoint allows once a minute'
+    ).toBeLessThanOrEqual(2);
+    leave();
+  });
+
+  it('keeps a fill for the next poll when the names could not be read', async () => {
+    fakeTime();
+    const {heard, listener, source, state} = account();
+    const names = vi.fn(source.symbols).mockRejectedValueOnce(new Error('Trading212 is busy'));
+    const leave = await watchTrading212Fills('names', {...source, symbols: names}, listener);
+
+    state.history = [filled(11)];
+    await vi.advanceTimersByTimeAsync(2 * MINUTE);
+
+    expect(heard.map(fill => fill.order_id)).toEqual(['11']);
     leave();
   });
 

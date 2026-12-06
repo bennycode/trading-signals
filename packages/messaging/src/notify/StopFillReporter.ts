@@ -13,6 +13,9 @@ type FillBroker = Pick<Broker, 'unwatchOrders' | 'watchOrders'> & {
 /** How often the accounts are read again, so one added, removed or given new keys is followed. */
 const SYNC_INTERVAL_MS = 5 * 60_000;
 
+/** An edit may change the key, the secret or both, and either means watching under the new ones. */
+const credentialsOf = (account: AccountAttributes) => `${account.apiKey}:${account.apiSecret}`;
+
 const isStopSale = (fill: Fill) =>
   fill.side === OrderSide.SELL && (fill.orderType === OrderType.STOP || fill.orderType === OrderType.STOP_LIMIT);
 
@@ -25,7 +28,7 @@ export class StopFillReporter {
   readonly #notifiers: readonly Notifier[];
   readonly #brokerOf: (account: AccountAttributes) => FillBroker;
   readonly #accounts: () => readonly AccountAttributes[];
-  readonly #watching = new Map<number, {apiKey: string; stop: () => void}>();
+  readonly #watching = new Map<number, {credentials: string; stop: () => void}>();
   readonly #starting = new Set<number>();
   #timer: NodeJS.Timeout | undefined;
 
@@ -42,9 +45,10 @@ export class StopFillReporter {
   }
 
   async start(): Promise<void> {
-    await this.sync();
+    // Set first, so a broker that does not answer at start-up still lets accounts be followed later.
     this.#timer = setInterval(() => void this.sync(), SYNC_INTERVAL_MS);
     this.#timer.unref();
+    await this.sync();
   }
 
   stop(): void {
@@ -59,7 +63,7 @@ export class StopFillReporter {
   async sync(): Promise<void> {
     const accounts = this.#accounts();
     for (const [accountId, watching] of this.#watching) {
-      if (!accounts.some(account => account.id === accountId && account.apiKey === watching.apiKey)) {
+      if (!accounts.some(account => account.id === accountId && credentialsOf(account) === watching.credentials)) {
         watching.stop();
         this.#watching.delete(accountId);
       }
@@ -95,7 +99,7 @@ export class StopFillReporter {
     broker.on(topic, heard);
     broker.on('error', failed);
     this.#watching.set(account.id, {
-      apiKey: account.apiKey,
+      credentials: credentialsOf(account),
       stop: () => {
         broker.off('error', failed);
         broker.unwatchOrders(topic);
