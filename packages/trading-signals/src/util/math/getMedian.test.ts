@@ -11,6 +11,11 @@ describe('getMedian', () => {
     expect(result).toBe(4);
   });
 
+  it('sorts unsorted input', () => {
+    expect(getMedian([3, 1, 2])).toBe(2);
+    expect(getMedian([7, 1, 5, 3])).toBe(4);
+  });
+
   it('works with a single element array', () => {
     const result = getMedian([42]);
     expect(result).toBe(42);
