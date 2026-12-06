@@ -1,4 +1,4 @@
-import {OrderSide, OrderType, type Broker, type Fill} from '@typedtrader/exchange';
+import {IbkrBroker, OrderSide, OrderType, type Broker, type Fill} from '@typedtrader/exchange';
 import {getAccountBrokerClient} from '../broker/getAccountBrokerClient.js';
 import {Account, type AccountAttributes} from '../database/models/Account.js';
 import {logger} from '../logger.js';
@@ -18,14 +18,15 @@ const isStopSale = (fill: Fill) =>
 
 /**
  * Watches the fills of every account, whoever placed the order, a strategy or its owner by hand, and
- * hands each protective stop that sold to the notifiers. A broker that does not say which order type
- * filled (IBKR) reports none.
+ * hands each protective stop that sold to the notifiers. IBKR is not watched: its fills do not say which
+ * order type filled, and watching it would start its gateway for nothing.
  */
 export class StopFillReporter {
   readonly #notifiers: readonly Notifier[];
   readonly #brokerOf: (account: AccountAttributes) => FillBroker;
   readonly #accounts: () => readonly AccountAttributes[];
   readonly #watching = new Map<number, {apiKey: string; stop: () => void}>();
+  readonly #starting = new Set<number>();
   #timer: NodeJS.Timeout | undefined;
 
   constructor(
@@ -63,13 +64,22 @@ export class StopFillReporter {
         this.#watching.delete(accountId);
       }
     }
-    for (const account of accounts) {
-      if (!this.#watching.has(account.id)) {
-        await this.#watch(account).catch((error: unknown) =>
-          logger.warn({accountId: account.id, err: error}, 'Stop fills of the account are not reported')
-        );
-      }
-    }
+    // Each started on its own, so an account whose broker does not answer holds up no other.
+    await Promise.all(
+      accounts
+        .filter(account => account.exchange !== IbkrBroker.NAME && !this.#watching.has(account.id))
+        .filter(account => !this.#starting.has(account.id))
+        .map(async account => {
+          this.#starting.add(account.id);
+          try {
+            await this.#watch(account);
+          } catch (error) {
+            logger.warn({accountId: account.id, err: error}, 'Stop fills of the account are not reported');
+          } finally {
+            this.#starting.delete(account.id);
+          }
+        })
+    );
   }
 
   async #watch(account: AccountAttributes): Promise<void> {

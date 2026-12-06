@@ -1,0 +1,144 @@
+import {describe, expect, it, onTestFinished, vi} from 'vitest';
+import type {Fill} from '../Broker.js';
+import type {Trading212API} from './api/Trading212API.js';
+import type {HistoryOrder} from './api/schema/HistoryOrderSchema.js';
+import {Trading212OrderStatus, type Order} from './api/schema/OrderSchema.js';
+import {Trading212Symbols} from './Trading212Symbols.js';
+import {watchTrading212Fills} from './Trading212FillWatch.js';
+
+const MINUTE = 60_000;
+
+const filled = (id: number, ticker = 'NET_US_EQ'): HistoryOrder => ({
+  fill: {filledAt: '2026-12-07T15:00:00Z', price: 338.1, quantity: -2, walletImpact: {currency: 'EUR'}},
+  order: {id, status: Trading212OrderStatus.FILLED, ticker, type: 'STOP'},
+});
+
+const working = (id: number, ticker = 'NET_US_EQ'): Order => ({
+  creationTime: '2026-12-01T15:00:00Z',
+  id,
+  quantity: -2,
+  status: Trading212OrderStatus.NEW,
+  stopPrice: 300,
+  strategy: 'QUANTITY',
+  ticker,
+  type: 'STOP',
+});
+
+/** An account whose history and open orders the test sets as it goes. */
+function account() {
+  const state = {history: [] as HistoryOrder[], open: [] as Order[]};
+  const api = {
+    getHistoryOrdersPage: vi.fn<Trading212API['getHistoryOrdersPage']>(async options => ({
+      items: state.history.filter(item => !options?.ticker || item.order.ticker === options.ticker),
+      nextPagePath: null,
+    })),
+    getOrders: vi.fn<Trading212API['getOrders']>(async () => state.open),
+  };
+  const source = {
+    accountCurrency: async () => 'EUR',
+    api,
+    intervalMs: MINUTE,
+    symbols: async () =>
+      new Trading212Symbols([
+        {addedOn: '', currencyCode: 'USD', name: 'Cloudflare', shortName: 'NET', ticker: 'NET_US_EQ', type: 'STOCK'},
+      ]),
+  };
+  const heard: Fill[] = [];
+  const errors: unknown[] = [];
+  const listener = {error: (error: unknown) => errors.push(error), fill: (fill: Fill) => heard.push(fill)};
+  return {api, errors, heard, listener, source, state};
+}
+
+function fakeTime() {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+}
+
+describe('watchTrading212Fills', {concurrent: false}, () => {
+  it('reports a new fill under its symbol, once', async () => {
+    fakeTime();
+    const {heard, listener, source, state} = account();
+    const leave = await watchTrading212Fills('new', source, listener);
+
+    state.history = [filled(11)];
+    await vi.advanceTimersByTimeAsync(2 * MINUTE);
+
+    expect(heard.map(fill => `${fill.order_id} ${fill.pair.asString('/')}`)).toEqual(['11 NET/USD']);
+    leave();
+  });
+
+  it('reports a resting stop that fills after a newer order did', async () => {
+    fakeTime();
+    const {heard, listener, source, state} = account();
+    state.history = [filled(20, 'AAPL_US_EQ')];
+    state.open = [working(5)];
+    const leave = await watchTrading212Fills('resting', source, listener);
+
+    // Stop 5 fires, though order 20 filled after it was placed: its id is below every one seen.
+    state.history = [filled(20, 'AAPL_US_EQ'), filled(5)];
+    state.open = [];
+    await vi.advanceTimersByTimeAsync(MINUTE);
+
+    expect(heard.map(fill => fill.order_id)).toEqual(['5']);
+    leave();
+  });
+
+  it('reports a fill once, though it is both a new order and one that stopped working', async () => {
+    fakeTime();
+    const {heard, listener, source, state} = account();
+    state.open = [working(11)];
+    const leave = await watchTrading212Fills('both', source, listener);
+
+    state.history = [filled(11)];
+    state.open = [];
+    await vi.advanceTimersByTimeAsync(3 * MINUTE);
+
+    expect(heard.map(fill => fill.order_id)).toEqual(['11']);
+    leave();
+  });
+
+  it('polls an account once for every broker watching it, and stops once the last one leaves', async () => {
+    fakeTime();
+    const first = account();
+    const second = {...first.listener, fill: vi.fn()};
+    const leaveFirst = await watchTrading212Fills('shared', first.source, first.listener);
+    const leaveSecond = await watchTrading212Fills('shared', first.source, second);
+    const started = first.api.getHistoryOrdersPage.mock.calls.length;
+
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(first.api.getHistoryOrdersPage.mock.calls.length - started, 'one request a minute').toBe(1);
+
+    leaveFirst();
+    leaveSecond();
+    await vi.advanceTimersByTimeAsync(3 * MINUTE);
+    expect(first.api.getHistoryOrdersPage.mock.calls.length - started, 'nobody watches any more').toBe(1);
+  });
+
+  it('tells nobody of a failure once everybody left, though the request was under way', async () => {
+    fakeTime();
+    const {api, errors, listener, source} = account();
+    const leave = await watchTrading212Fills('late', source, listener);
+    const answer = Promise.withResolvers<never>();
+    api.getHistoryOrdersPage.mockReturnValueOnce(answer.promise);
+
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    leave();
+    answer.reject(new Error('Trading212 is busy'));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(errors, 'an error nobody hears would end the process').toEqual([]);
+  });
+
+  it('starts again for the next watcher when starting failed', async () => {
+    const {api, listener, source} = account();
+    api.getOrders.mockRejectedValueOnce(new Error('403 Forbidden'));
+
+    await expect(watchTrading212Fills('retry', source, listener)).rejects.toThrow('403');
+    const leave = await watchTrading212Fills('retry', source, listener);
+
+    expect(api.getOrders).toHaveBeenCalledTimes(2);
+    leave();
+  });
+});

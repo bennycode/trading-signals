@@ -24,13 +24,13 @@ import {
   type PendingOrder,
   type TradingRules,
 } from '../Broker.js';
-import {TradingPair} from '../TradingPair.js';
+import type {TradingPair} from '../TradingPair.js';
 import type {CandleFeed, MarketDataSource} from '../MarketDataSource.js';
 import {Trading212API} from './api/Trading212API.js';
 import type {Instrument} from './api/schema/InstrumentSchema.js';
 import {Trading212OrderStatus, Trading212StopTimeValidity, Trading212TimeValidity} from './api/schema/OrderSchema.js';
 import {Trading212BrokerMapper} from './Trading212BrokerMapper.js';
-import {fetchFilledOrdersSince, latestFilledOrderId} from './newFilledOrders.js';
+import {watchTrading212Fills} from './Trading212FillWatch.js';
 import {InstrumentLists} from './InstrumentLists.js';
 import {remembered} from './remembered.js';
 import type {Trading212Symbols} from './Trading212Symbols.js';
@@ -81,13 +81,15 @@ export class Trading212Broker extends Broker implements CandleFeed {
 
   readonly #api: Trading212API;
   readonly #environment: 'demo' | 'live';
+  /** Names the account, so every broker on it shares one fill poll. */
+  readonly #pollKey: string;
   /**
    * The account's id and currency, which never change, read once: Trading212 answers it once per 30
    * seconds, so asking on every balance read held each read up past any reasonable wait.
    */
   readonly #accountInfo = remembered(() => this.#api.getAccountInfo());
-  readonly #orderWatchers = new Map<string, NodeJS.Timeout>();
-  readonly #orderStoppers = new Map<string, () => void>();
+  /** The call that leaves each fill watch, by topic. */
+  readonly #orderWatchers = new Map<string, () => void>();
   readonly #marketData: MarketDataSource;
   /** Exchange rates by currency: shared while being looked up, then kept for a minute. */
   readonly #rates = new Map<string, {at?: number; rate: Promise<Big>}>();
@@ -108,6 +110,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
     super(Trading212Broker.NAME);
     this.#api = new Trading212API(options);
     this.#environment = options.usePaperTrading ? 'demo' : 'live';
+    this.#pollKey = `${this.#environment}:${options.apiKey}`;
     this.#marketData = options.marketData;
   }
 
@@ -239,64 +242,33 @@ export class Trading212Broker extends Broker implements CandleFeed {
    */
   async watchOrders(intervalInMillis: number = Trading212Broker.ORDER_POLL_INTERVAL_MS) {
     const topicId = randomUUID();
-
-    // The names are read up front too, so a key that cannot read them fails here rather than on a later tick.
-    const [accountInfo, baseline] = await Promise.all([
-      this.#accountInfo(),
-      this.#api.getHistoryOrdersPage(),
-      this.#getSymbols(),
-    ]);
-
-    let lastSeenId = latestFilledOrderId(baseline.items);
-    let stopped = false;
-
-    const tick = async () => {
-      try {
-        // Read on every tick, so names that were unavailable when watching began are used once they are known.
-        const symbols = await this.#getSymbols();
-        for (const item of await fetchFilledOrdersSince(this.#api, lastSeenId)) {
-          const ticker = item.order.ticker ?? '';
-          const counter = symbols.currencyOf(ticker) ?? accountInfo.currencyCode;
-          const pair = new TradingPair(symbols.symbolOf(ticker), counter);
-          this.emit(topicId, Trading212BrokerMapper.toFilledOrder(item, pair, accountInfo.currencyCode));
-          lastSeenId = Math.max(lastSeenId, item.order.id ?? 0);
-        }
-      } catch (error) {
-        this.emit('error', error);
-      } finally {
-        if (!stopped) {
-          this.#orderWatchers.set(topicId, setTimeout(tick, intervalInMillis));
-        }
-      }
-    };
-
-    this.#orderWatchers.set(topicId, setTimeout(tick, intervalInMillis));
-    this.#orderStoppers.set(topicId, () => {
-      stopped = true;
-    });
+    // The names are read up front, so a key that cannot read them fails here rather than on a later poll.
+    await Promise.all([this.#accountInfo(), this.#getSymbols()]);
+    const leave = await watchTrading212Fills(
+      this.#pollKey,
+      {
+        accountCurrency: async () => (await this.#accountInfo()).currencyCode,
+        api: this.#api,
+        intervalMs: intervalInMillis,
+        // Read on every poll, so names that were unavailable when watching began are used once they are known.
+        symbols: () => this.#getSymbols(),
+      },
+      {error: error => this.emit('error', error), fill: fill => this.emit(topicId, fill)}
+    );
+    this.#orderWatchers.set(topicId, leave);
     return topicId;
   }
 
   unwatchOrders(topicId: string): void {
-    this.#orderStoppers.get(topicId)?.();
-    this.#orderStoppers.delete(topicId);
-    const handle = this.#orderWatchers.get(topicId);
-    if (handle) {
-      clearTimeout(handle);
-      this.#orderWatchers.delete(topicId);
-    }
+    this.#orderWatchers.get(topicId)?.();
+    this.#orderWatchers.delete(topicId);
     this.removeAllListeners(topicId);
   }
 
   disconnect(): void {
-    for (const stop of this.#orderStoppers.values()) {
-      stop();
+    for (const topicId of [...this.#orderWatchers.keys()]) {
+      this.unwatchOrders(topicId);
     }
-    this.#orderStoppers.clear();
-    for (const handle of this.#orderWatchers.values()) {
-      clearTimeout(handle);
-    }
-    this.#orderWatchers.clear();
 
     /*
      * Tear down active candle subscriptions. The injected `marketData` itself is owned

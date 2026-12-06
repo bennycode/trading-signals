@@ -143,6 +143,36 @@ describe('StopFillReporter', () => {
     await vi.waitFor(() => expect(told).toEqual(['chat']));
   });
 
+  it('does not watch an IBKR account, whose fills do not say which order type filled', async () => {
+    const {brokers, reporter} = setup([{...account(3), exchange: 'InteractiveBrokers'}]);
+
+    await reporter.sync();
+
+    expect(brokers.has(3), 'it would start its gateway for nothing').toBe(false);
+  });
+
+  it('does not let an account that does not answer hold up the others, or start it twice', async () => {
+    const hanging = new FakeBroker();
+    hanging.watchOrders.mockReturnValue(new Promise(() => {}));
+    const others: number[] = [];
+    const reporter = new StopFillReporter([], {
+      accounts: () => [account(3), account(4)],
+      brokerOf: target => {
+        if (target.id === 3) {
+          return hanging;
+        }
+        others.push(target.id);
+        return new FakeBroker();
+      },
+    });
+
+    void reporter.sync();
+    void reporter.sync();
+    await vi.waitFor(() => expect(others).toEqual([4]));
+
+    expect(hanging.watchOrders, 'asked once while still starting').toHaveBeenCalledOnce();
+  });
+
   it('keeps watching the other accounts when one cannot be watched', async () => {
     const watched: number[] = [];
     const reporter = new StopFillReporter([], {
