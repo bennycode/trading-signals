@@ -261,6 +261,68 @@ describe('MomentumPortfolio', () => {
     ).toEqual([OrderType.STOP]);
   });
 
+  it('reopens a month already traded when a holding is adopted into it', async () => {
+    const {broker, runtime, trade, universe} = createAccount(growth, '10000', {AAA: '25'});
+    const portfolio = new MomentumPortfolio({config: {dryRun: false, topN: 3}, id: 'momentum', universe});
+    // The month is traded without AAA, as it would be after the ownership record was lost.
+    await runtime.decideOnce(portfolio);
+    trade();
+    await runtime.decideOnce(portfolio);
+    const traded = portfolio.state.tradedWindow;
+
+    const adopting = new MomentumPortfolio({
+      config: {adopt: ['AAA'], dryRun: false, topN: 3},
+      id: 'momentum',
+      state: portfolio.state,
+      universe,
+    });
+    await runtime.decideOnce(adopting);
+    trade();
+    await runtime.decideOnce(adopting);
+    const settled = adopting.state.tradedWindow;
+    await runtime.decideOnce(adopting);
+
+    expect(traded, 'the month was done before the holding arrived').not.toBeNull();
+    expect(settled, 'the reopened month is traded again, holding and all').not.toBeNull();
+    expect(adopting.state.tradedWindow, 'a holding counts once, or every look would rotate the portfolio again').toBe(
+      settled
+    );
+    expect(
+      (await broker.getOpenOrders(new TradingPair('AAA', 'USD'))).map(order => order.type),
+      'waiting for next month would leave it unprotected until then'
+    ).toEqual([OrderType.STOP]);
+  });
+
+  it('never buys a name it owns but is short of', async () => {
+    const {market, universe} = createAccount(growth);
+    const portfolio = new MomentumPortfolio({
+      config: {adopt: ['AAA'], dryRun: false, topN: 3},
+      id: 'momentum',
+      universe,
+    });
+
+    const decision = await portfolio.decide({
+      market,
+      now: Date.UTC(2025, 0, 1) + 360 * ONE_DAY,
+      // Adopted, so it is the strategy's own, and the account is short of it.
+      owned: [new TradingPair('AAA', 'USD')],
+      snapshot: {
+        balances: [
+          {available: '30000', currency: 'USD', hold: '0', position: OrderPosition.LONG},
+          {available: '5', currency: 'AAA', hold: '0', position: OrderPosition.SHORT},
+        ],
+        openOrders: new Map(),
+        unread: new Set<string>(),
+      },
+    });
+
+    const buys = decision.filter(({orders}) => orders.some(order => order.advice.side === OrderSide.BUY));
+    expect(
+      buys.map(({pair}) => pair.base),
+      'the portfolio is long only, so a buy there would cover the short'
+    ).not.toContain('AAA');
+  });
+
   it('leaves a ranked name alone that someone else is short of', async () => {
     const {at, market, universe} = createAccount(growth);
     const portfolio = new MomentumPortfolio({config: {dryRun: false, topN: 3}, id: 'momentum', universe});

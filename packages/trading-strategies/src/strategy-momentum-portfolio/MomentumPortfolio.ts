@@ -28,6 +28,10 @@ export const MomentumPortfolioSchema = z
      * equity the sleeve is sized against, so a portfolio whose ownership was lost would buy a second
      * sleeve beside the first and leave the first without floors. Listing those names here gives them
      * back. One another strategy owns, or one with an order placed by hand still working, is not taken.
+     *
+     * A name is taken as soon as the strategy looks at the account, in a dry run as well, so the run
+     * previews the rebalance the live one would place. Taking it keeps other strategies off it, so a
+     * name the account no longer holds belongs out of the list.
      */
     adopt: z.array(z.string()).default([]),
     /**
@@ -59,6 +63,12 @@ export const MomentumPortfolioSchema = z
 export type MomentumPortfolioConfig = z.input<typeof MomentumPortfolioSchema>;
 
 const MomentumStateSchema = z.looseObject({
+  /**
+   * The names from `adopt` the strategy has taken in, so each is brought into the portfolio once. A
+   * name taken after the month was traded would otherwise sit outside the sleeve and under no floor
+   * until the next month came round.
+   */
+  adopted: z.array(z.string()).default([]),
   /** The floor each holding rests under, from the last completed rebalance. */
   floors: z.record(z.string(), z.string()).default({}),
   /** The month whose rebalance was dry-run and reported, so it is reported once. */
@@ -131,6 +141,7 @@ export class MomentumPortfolio implements AccountStrategy {
   async decide(context: StrategyContext): Promise<Decision> {
     const window = windowKey(context.now);
     this.#pending = {planned: 0, rebalancing: false, window};
+    this.#noteAdopted(context);
     // A dry run places nothing, floors included, whatever an earlier live run left in the state.
     if (this.#config.dryRun && this.#state.tradedWindow === window) {
       return [];
@@ -157,9 +168,10 @@ export class MomentumPortfolio implements AccountStrategy {
     );
     // Names someone else holds are not its to trade, so the next in line takes their place and the month can finish.
     const ranked = new Map(
-      [...bySymbol].filter(
-        ([symbol]) => universe.has(symbol) && !this.#heldByOthers(context, new TradingPair(symbol, 'USD'))
-      )
+      [...bySymbol].filter(([symbol]) => {
+        const pair = new TradingPair(symbol, 'USD');
+        return universe.has(symbol) && !this.#heldByOthers(context, pair) && !this.#shorted(context, pair);
+      })
     );
     // A buy still working has taken its cash but not yet given its shares, so weights read now are wrong.
     const latest = await this.#latestPrices(context);
@@ -226,6 +238,21 @@ export class MomentumPortfolio implements AccountStrategy {
         latest
       ),
     ];
+  }
+
+  /**
+   * Reopens the month when a name from `adopt` arrived in the portfolio since the last look, so the
+   * holding is weighed with the rest and gets a floor now rather than at the next month's rebalance.
+   * Each name counts once, so this cannot keep reopening the same month.
+   */
+  #noteAdopted(context: StrategyContext): void {
+    const held = this.takes
+      .filter(pair => this.#owns(context, pair) && this.#heldOf(context.snapshot, pair).gt(0))
+      .map(pair => pair.base);
+    const fresh = held.filter(symbol => !this.#state.adopted.includes(symbol));
+    if (fresh.length > 0) {
+      this.#save({...this.#state, adopted: [...this.#state.adopted, ...fresh], tradedWindow: null});
+    }
   }
 
   /** Buys scaled down together to the cash there is, so none is cut short by the order of placing. */
@@ -335,10 +362,27 @@ export class MomentumPortfolio implements AccountStrategy {
    * leaves such an instrument out of its portfolio until `adopt` gives it to it.
    */
   #heldByOthers(context: StrategyContext, pair: TradingPair): boolean {
-    const owns = context.owned.some(owned => owned.asString('/') === pair.asString('/'));
     // Either side counts: buying into someone's short would cover it for them.
     const balance = context.snapshot.balances.find(entry => entry.currency === pair.base);
-    return !owns && new Big(balance?.available ?? 0).plus(balance?.hold ?? 0).gt(0);
+    return !this.#owns(context, pair) && new Big(balance?.available ?? 0).plus(balance?.hold ?? 0).gt(0);
+  }
+
+  #owns(context: StrategyContext, pair: TradingPair): boolean {
+    return context.owned.some(owned => owned.asString('/') === pair.asString('/'));
+  }
+
+  /**
+   * Whether the account is short the instrument, which keeps it out of the ranking even when the
+   * strategy owns it: the portfolio is long only, so a buy there would cover the short instead of
+   * building the position the sizing planned. `adopt` can hand over a shorted name, so ownership alone
+   * does not make a name safe to buy.
+   */
+  #shorted(context: StrategyContext, pair: TradingPair): boolean {
+    const balance = context.snapshot.balances.find(entry => entry.currency === pair.base);
+    if (!balance || balance.position !== OrderPosition.SHORT) {
+      return false;
+    }
+    return new Big(balance.available).plus(balance.hold).gt(0);
   }
 
   /** Whether a rebalance order is still working on the instrument, which is left alone until it is not. */
