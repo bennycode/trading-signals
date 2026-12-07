@@ -250,9 +250,20 @@ export class MomentumPortfolio implements AccountStrategy {
       .filter(pair => this.#owns(context, pair) && this.#heldOf(context.snapshot, pair).gt(0))
       .map(pair => pair.base);
     const fresh = held.filter(symbol => !this.#state.adopted.includes(symbol));
-    if (fresh.length > 0) {
-      this.#save({...this.#state, adopted: [...this.#state.adopted, ...fresh], tradedWindow: null});
+    /*
+     * What it holds of `adopt` now, not every name ever taken: a holding whose ownership is lost a
+     * second time drops out here, so taking it back counts as an arrival again rather than being
+     * remembered as already seen and left out of the month.
+     */
+    if (fresh.length === 0 && held.length === this.#state.adopted.length) {
+      return;
     }
+    this.#save({
+      ...this.#state,
+      adopted: held,
+      // The month is planned again, so a dry run reports the plan the holding is part of.
+      ...(fresh.length > 0 ? {reportedWindow: null, tradedWindow: null} : {}),
+    });
   }
 
   /** Buys scaled down together to the cash there is, so none is cut short by the order of placing. */

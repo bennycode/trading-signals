@@ -293,6 +293,56 @@ describe('MomentumPortfolio', () => {
     ).toEqual([OrderType.STOP]);
   });
 
+  it('reopens the month again when an adopted holding has to be taken back a second time', async () => {
+    const {at, market, universe} = createAccount(growth, '10000', {AAA: '25'});
+    const aaa = new TradingPair('AAA', 'USD');
+    const snapshot = (held: boolean) => ({
+      balances: [
+        {available: '10000', currency: 'USD', hold: '0', position: OrderPosition.LONG},
+        ...(held ? [{available: '25', currency: 'AAA', hold: '0', position: OrderPosition.LONG}] : []),
+      ],
+      openOrders: new Map(),
+      unread: new Set<string>(),
+    });
+    const portfolio = new MomentumPortfolio({
+      config: {adopt: ['AAA'], dryRun: false, topN: 3},
+      id: 'momentum',
+      state: {adopted: ['AAA'], tradedWindow: windowKey(at())},
+      universe,
+    });
+
+    // The ownership record is lost: it holds AAA but no longer owns it.
+    await portfolio.decide({market, now: at(), owned: [], snapshot: snapshot(true)});
+    expect(portfolio.state.adopted, 'a name it does not own is not a name it has taken in').toEqual([]);
+
+    await portfolio.decide({market, now: at(), owned: [aaa], snapshot: snapshot(true)});
+
+    expect(
+      portfolio.state.tradedWindow,
+      'remembered as already adopted, it would sit outside the sleeve until next month'
+    ).toBeNull();
+  });
+
+  it('reports the preview again once an adopted holding is part of it', async () => {
+    const {broker, runtime, universe} = createAccount(growth, '10000', {AAA: '25'});
+    const messages: string[] = [];
+    const portfolio = new MomentumPortfolio({config: {topN: 3}, id: 'momentum', universe});
+    portfolio.onMessage = text => messages.push(text);
+    await runtime.decideOnce(portfolio);
+
+    const adopting = new MomentumPortfolio({
+      config: {adopt: ['AAA'], topN: 3},
+      id: 'momentum',
+      state: portfolio.state,
+      universe,
+    });
+    adopting.onMessage = text => messages.push(text);
+    await runtime.decideOnce(adopting);
+
+    expect(messages, 'a preview that leaves the adopted holding out is not the plan that would run').toHaveLength(2);
+    expect(await broker.getOpenOrders(new TradingPair('AAA', 'USD')), 'a dry run still places nothing').toEqual([]);
+  });
+
   it('never buys a name it owns but is short of', async () => {
     const {market, universe} = createAccount(growth);
     const portfolio = new MomentumPortfolio({
