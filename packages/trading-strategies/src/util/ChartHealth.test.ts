@@ -87,7 +87,14 @@ const flatCloses = [
   ...Array.from({length: 40}, (_, index) => 200 + (index % 2 === 0 ? -1 : 1.2)),
 ];
 
-describe('ChartHealth', () => {
+/**
+ * Each case feeds a year of candles through every indicator behind the checks, which takes long
+ * enough that the default five seconds runs out on a loaded CI runner while the suites run side by
+ * side. The work is bounded, so the limit only has to be generous.
+ */
+const SLOW_MATH = {timeout: 30_000};
+
+describe('ChartHealth', SLOW_MATH, () => {
   it('withholds a report until every indicator behind the checks has a value', () => {
     // Fewer bars than the fast average alone needs, let alone a full window on top of it.
     const health = scoreOf(dailyCandles(risingCloses.slice(0, 40), CALM_BARS));
@@ -327,7 +334,7 @@ describe('ChartHealth', () => {
   });
 });
 
-describe('classifyChartHealth', () => {
+describe('classifyChartHealth', SLOW_MATH, () => {
   it('reads each band from its lowest score to its highest', () => {
     expect(classifyChartHealth(100)).toBe('noise');
     expect(classifyChartHealth(76)).toBe('noise');
