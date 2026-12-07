@@ -1,10 +1,9 @@
 import {and, eq} from 'drizzle-orm';
-import type {BetterSQLite3Database} from 'drizzle-orm/better-sqlite3';
+import type {NodeSQLiteDatabase} from 'drizzle-orm/node-sqlite';
 import type {JournalEntry, OrderJournal, OwnershipStore} from 'trading-strategies';
-import type * as schema from '../schema.js';
 import {instrumentOwners, orderJournal} from '../schema.js';
 
-type Db = BetterSQLite3Database<typeof schema>;
+type Db = NodeSQLiteDatabase;
 
 /** Which strategy owns which instrument on one account, kept in the database across restarts. */
 export class SqliteOwnershipStore implements OwnershipStore {
