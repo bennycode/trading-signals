@@ -35,9 +35,12 @@ function history(symbol: string, dailyGrowth: number, endDay = DAYS): Candle[] {
   });
 }
 
-function createAccount(growth: Record<string, number>, cash = '30000') {
+function createAccount(growth: Record<string, number>, cash = '30000', held: Record<string, string> = {}) {
   const broker = new AlpacaBrokerMock({
-    balances: new Map([['USD', {available: new Big(cash), hold: new Big(0)}]]),
+    balances: new Map([
+      ['USD', {available: new Big(cash), hold: new Big(0)}],
+      ...Object.entries(held).map(([symbol, size]) => [symbol, {available: new Big(size), hold: new Big(0)}] as const),
+    ]),
     feeRates: {[OrderType.LIMIT]: new Big(0), [OrderType.MARKET]: new Big(0)},
     tradingRules: {
       base_increment: '0.0001',
@@ -219,6 +222,155 @@ describe('MomentumPortfolio', () => {
       new Big(balance.available).plus(balance.hold).gt('0.01')
     );
     expect(held.map(balance => balance.currency).sort()).toEqual(['AAA', 'BBB', 'FFF']);
+  });
+
+  /*
+   * What happens when the ownership table is lost while the broker still holds the portfolio: every
+   * holding reads as somebody else's, so it is left out of the ranking and of the equity the sleeve is
+   * sized against. Sized against the cash alone, a second sleeve would go on top of the first, and the
+   * first would keep no floor.
+   */
+  it('leaves a holding it does not own out of the sleeve it sizes', async () => {
+    const {broker, runtime, universe} = createAccount(growth, '10000', {AAA: '25'});
+    const portfolio = new MomentumPortfolio({config: {dryRun: false, topN: 3}, id: 'momentum', universe});
+
+    await runtime.decideOnce(portfolio);
+
+    expect(
+      await broker.getOpenOrders(new TradingPair('AAA', 'USD')),
+      'a floor sized to everything held would sell a position that is not the strategy’s'
+    ).toEqual([]);
+  });
+
+  it('takes a holding listed in `adopt` back as its own, floor and all', async () => {
+    const {broker, runtime, trade, universe} = createAccount(growth, '10000', {AAA: '25'});
+    const portfolio = new MomentumPortfolio({
+      config: {adopt: ['AAA'], dryRun: false, topN: 3},
+      id: 'momentum',
+      universe,
+    });
+
+    await runtime.decideOnce(portfolio);
+    trade();
+    await runtime.decideOnce(portfolio);
+
+    const resting = await broker.getOpenOrders(new TradingPair('AAA', 'USD'));
+    expect(
+      resting.map(order => order.type),
+      'adopted, it is the strategy’s to protect like any other holding'
+    ).toEqual([OrderType.STOP]);
+  });
+
+  it('reopens a month already traded when a holding is adopted into it', async () => {
+    const {broker, runtime, trade, universe} = createAccount(growth, '10000', {AAA: '25'});
+    const portfolio = new MomentumPortfolio({config: {dryRun: false, topN: 3}, id: 'momentum', universe});
+    // The month is traded without AAA, as it would be after the ownership record was lost.
+    await runtime.decideOnce(portfolio);
+    trade();
+    await runtime.decideOnce(portfolio);
+    const traded = portfolio.state.tradedWindow;
+
+    const adopting = new MomentumPortfolio({
+      config: {adopt: ['AAA'], dryRun: false, topN: 3},
+      id: 'momentum',
+      state: portfolio.state,
+      universe,
+    });
+    await runtime.decideOnce(adopting);
+    trade();
+    await runtime.decideOnce(adopting);
+    const settled = adopting.state.tradedWindow;
+    await runtime.decideOnce(adopting);
+
+    expect(traded, 'the month was done before the holding arrived').not.toBeNull();
+    expect(settled, 'the reopened month is traded again, holding and all').not.toBeNull();
+    expect(adopting.state.tradedWindow, 'a holding counts once, or every look would rotate the portfolio again').toBe(
+      settled
+    );
+    expect(
+      (await broker.getOpenOrders(new TradingPair('AAA', 'USD'))).map(order => order.type),
+      'waiting for next month would leave it unprotected until then'
+    ).toEqual([OrderType.STOP]);
+  });
+
+  it('reopens the month again when an adopted holding has to be taken back a second time', async () => {
+    const {at, market, universe} = createAccount(growth, '10000', {AAA: '25'});
+    const aaa = new TradingPair('AAA', 'USD');
+    const snapshot = (held: boolean) => ({
+      balances: [
+        {available: '10000', currency: 'USD', hold: '0', position: OrderPosition.LONG},
+        ...(held ? [{available: '25', currency: 'AAA', hold: '0', position: OrderPosition.LONG}] : []),
+      ],
+      openOrders: new Map(),
+      unread: new Set<string>(),
+    });
+    const portfolio = new MomentumPortfolio({
+      config: {adopt: ['AAA'], dryRun: false, topN: 3},
+      id: 'momentum',
+      state: {adopted: ['AAA'], tradedWindow: windowKey(at())},
+      universe,
+    });
+
+    // The ownership record is lost: it holds AAA but no longer owns it.
+    await portfolio.decide({market, now: at(), owned: [], snapshot: snapshot(true)});
+    expect(portfolio.state.adopted, 'a name it does not own is not a name it has taken in').toEqual([]);
+
+    await portfolio.decide({market, now: at(), owned: [aaa], snapshot: snapshot(true)});
+
+    expect(
+      portfolio.state.tradedWindow,
+      'remembered as already adopted, it would sit outside the sleeve until next month'
+    ).toBeNull();
+  });
+
+  it('reports the preview again once an adopted holding is part of it', async () => {
+    const {broker, runtime, universe} = createAccount(growth, '10000', {AAA: '25'});
+    const messages: string[] = [];
+    const portfolio = new MomentumPortfolio({config: {topN: 3}, id: 'momentum', universe});
+    portfolio.onMessage = text => messages.push(text);
+    await runtime.decideOnce(portfolio);
+
+    const adopting = new MomentumPortfolio({
+      config: {adopt: ['AAA'], topN: 3},
+      id: 'momentum',
+      state: portfolio.state,
+      universe,
+    });
+    adopting.onMessage = text => messages.push(text);
+    await runtime.decideOnce(adopting);
+
+    expect(messages, 'a preview that leaves the adopted holding out is not the plan that would run').toHaveLength(2);
+    expect(await broker.getOpenOrders(new TradingPair('AAA', 'USD')), 'a dry run still places nothing').toEqual([]);
+  });
+
+  it('never buys a name it owns but is short of', async () => {
+    const {market, universe} = createAccount(growth);
+    const portfolio = new MomentumPortfolio({
+      config: {adopt: ['AAA'], dryRun: false, topN: 3},
+      id: 'momentum',
+      universe,
+    });
+
+    const decision = await portfolio.decide({
+      market,
+      now: Date.UTC(2025, 0, 1) + 360 * ONE_DAY,
+      // Adopted, so it is the strategy's own, and the account is short of it.
+      owned: [new TradingPair('AAA', 'USD')],
+      snapshot: {
+        balances: [
+          {available: '30000', currency: 'USD', hold: '0', position: OrderPosition.LONG},
+          {available: '5', currency: 'AAA', hold: '0', position: OrderPosition.SHORT},
+        ],
+        openOrders: new Map(),
+        unread: new Set<string>(),
+      },
+    });
+
+    const buys = decision.filter(({orders}) => orders.some(order => order.advice.side === OrderSide.BUY));
+    expect(
+      buys.map(({pair}) => pair.base),
+      'the portfolio is long only, so a buy there would cover the short'
+    ).not.toContain('AAA');
   });
 
   it('leaves a ranked name alone that someone else is short of', async () => {
