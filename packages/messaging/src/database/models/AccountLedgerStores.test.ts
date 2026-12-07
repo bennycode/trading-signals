@@ -1,6 +1,6 @@
-import Database from 'better-sqlite3-multiple-ciphers';
-import {drizzle} from 'drizzle-orm/better-sqlite3';
-import {migrate} from 'drizzle-orm/better-sqlite3/migrator';
+import {drizzle} from 'drizzle-orm/node-sqlite';
+import {migrate} from 'drizzle-orm/node-sqlite/migrator';
+import {DatabaseSync} from 'node:sqlite';
 import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 import type {JournalEntry} from 'trading-strategies';
@@ -9,9 +9,11 @@ import {SqliteOrderJournal, SqliteOwnershipStore} from './AccountLedgerStores.js
 
 /** A fresh database with every migration applied, and two accounts to tell apart. */
 function createDatabase() {
-  const sqlite = new Database(':memory:');
-  sqlite.pragma('foreign_keys = ON');
-  const db = drizzle(sqlite, {schema});
+  // The accounts table encrypts its credentials, so storing one needs the key the bot runs with.
+  process.env.TYPEDTRADER_DB_ENCRYPTION_KEY = 'a key only this test knows';
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec('PRAGMA foreign_keys = ON');
+  const db = drizzle({client: sqlite});
   migrate(db, {migrationsFolder: path.join(import.meta.dirname, '../../../migrations')});
   const account = (name: string) =>
     db

@@ -76,10 +76,12 @@ The "@typedtrader/messaging" library provides a way to interact with your tradin
 
 ## Security
 
-The SQLite database of the messaging bot uses [SQLCipher](https://www.zetetic.net/sqlcipher/) encryption:
+The messaging bot stores each account's broker credentials encrypted, so a stolen disk or a leaked backup gives up no key:
 
-- Encryption key stored in `TYPEDTRADER_DB_ENCRYPTION_KEY` environment variable
-- Protects data at rest (disk theft, backup leaks)
+- The `apiKey` and `apiSecret` columns are encrypted with AES-256-GCM, each value under its own random nonce
+- The encryption key is derived from the `TYPEDTRADER_DB_ENCRYPTION_KEY` environment variable
+- A value that another key wrote, or that was altered, fails to read instead of reaching a broker
+- The rest of the database, such as account names and strategy settings, is stored as it is
 
 > [!CAUTION]
 >

@@ -1,1 +1,0 @@
-ALTER TABLE `strategies` DROP COLUMN `intervalMs`;

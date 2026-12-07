@@ -1,9 +1,21 @@
-import {sqliteTable, integer, primaryKey, text, type AnySQLiteColumn} from 'drizzle-orm/sqlite-core';
+import {customType, sqliteTable, integer, primaryKey, text, type AnySQLiteColumn} from 'drizzle-orm/sqlite-core';
 import {sql} from 'drizzle-orm';
+import {decryptSecret, encryptSecret} from './secretCipher.js';
+
+/**
+ * A credential: text in every query, {@link encryptSecret}'s output in the file. Declaring it here
+ * covers every read and write of the column, so no caller can store one by accident in the clear.
+ */
+const secret = (field: string) =>
+  customType<{data: string; driverData: string}>({
+    dataType: () => 'text',
+    fromDriver: stored => decryptSecret(stored, field),
+    toDriver: plain => encryptSecret(plain, field),
+  })(field);
 
 export const accounts = sqliteTable('accounts', {
-  apiKey: text('apiKey').notNull(),
-  apiSecret: text('apiSecret').notNull(),
+  apiKey: secret('apiKey').notNull(),
+  apiSecret: secret('apiSecret').notNull(),
   createdAt: text('createdAt').default('CURRENT_TIMESTAMP'),
   exchange: text('exchange').notNull(),
   id: integer('id').primaryKey({autoIncrement: true}),

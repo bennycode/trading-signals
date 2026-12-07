@@ -1,1 +1,0 @@
-ALTER TABLE `accounts` ADD `marketDataAccountId` integer REFERENCES accounts(id) ON DELETE SET NULL;

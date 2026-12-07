@@ -68,12 +68,12 @@ vi.mock(import('../logger.js'), () => ({
 
 /** A real database in memory, so account strategies keep their owners and journal as in production. */
 vi.mock(import('../database/initializeDatabase.js'), async () => {
-  const {default: Database} = await import('better-sqlite3-multiple-ciphers');
-  const {drizzle} = await import('drizzle-orm/better-sqlite3');
-  const {migrate} = await import('drizzle-orm/better-sqlite3/migrator');
+  process.env.TYPEDTRADER_DB_ENCRYPTION_KEY = 'a key only this test knows';
+  const {drizzle} = await import('drizzle-orm/node-sqlite');
+  const {migrate} = await import('drizzle-orm/node-sqlite/migrator');
+  const {DatabaseSync} = await import('node:sqlite');
   const {join} = await import('node:path');
-  const schema = await import('../database/schema.js');
-  const db = drizzle(new Database(':memory:'), {schema});
+  const db = drizzle({client: new DatabaseSync(':memory:')});
   migrate(db, {migrationsFolder: join(import.meta.dirname, '../../migrations')});
   return {db, initializeDatabase: vi.fn()};
 });
