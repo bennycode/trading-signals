@@ -35,9 +35,12 @@ function history(symbol: string, dailyGrowth: number, endDay = DAYS): Candle[] {
   });
 }
 
-function createAccount(growth: Record<string, number>, cash = '30000') {
+function createAccount(growth: Record<string, number>, cash = '30000', held: Record<string, string> = {}) {
   const broker = new AlpacaBrokerMock({
-    balances: new Map([['USD', {available: new Big(cash), hold: new Big(0)}]]),
+    balances: new Map([
+      ['USD', {available: new Big(cash), hold: new Big(0)}],
+      ...Object.entries(held).map(([symbol, size]) => [symbol, {available: new Big(size), hold: new Big(0)}] as const),
+    ]),
     feeRates: {[OrderType.LIMIT]: new Big(0), [OrderType.MARKET]: new Big(0)},
     tradingRules: {
       base_increment: '0.0001',
@@ -219,6 +222,43 @@ describe('MomentumPortfolio', () => {
       new Big(balance.available).plus(balance.hold).gt('0.01')
     );
     expect(held.map(balance => balance.currency).sort()).toEqual(['AAA', 'BBB', 'FFF']);
+  });
+
+  /*
+   * What happens when the ownership table is lost while the broker still holds the portfolio: every
+   * holding reads as somebody else's, so it is left out of the ranking and of the equity the sleeve is
+   * sized against. Sized against the cash alone, a second sleeve would go on top of the first, and the
+   * first would keep no floor.
+   */
+  it('leaves a holding it does not own out of the sleeve it sizes', async () => {
+    const {broker, runtime, universe} = createAccount(growth, '10000', {AAA: '25'});
+    const portfolio = new MomentumPortfolio({config: {dryRun: false, topN: 3}, id: 'momentum', universe});
+
+    await runtime.decideOnce(portfolio);
+
+    expect(
+      await broker.getOpenOrders(new TradingPair('AAA', 'USD')),
+      'a floor sized to everything held would sell a position that is not the strategy’s'
+    ).toEqual([]);
+  });
+
+  it('takes a holding listed in `adopt` back as its own, floor and all', async () => {
+    const {broker, runtime, trade, universe} = createAccount(growth, '10000', {AAA: '25'});
+    const portfolio = new MomentumPortfolio({
+      config: {adopt: ['AAA'], dryRun: false, topN: 3},
+      id: 'momentum',
+      universe,
+    });
+
+    await runtime.decideOnce(portfolio);
+    trade();
+    await runtime.decideOnce(portfolio);
+
+    const resting = await broker.getOpenOrders(new TradingPair('AAA', 'USD'));
+    expect(
+      resting.map(order => order.type),
+      'adopted, it is the strategy’s to protect like any other holding'
+    ).toEqual([OrderType.STOP]);
   });
 
   it('leaves a ranked name alone that someone else is short of', async () => {

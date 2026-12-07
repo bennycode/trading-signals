@@ -23,6 +23,14 @@ const ONE_HOUR_IN_MS = 3_600_000;
 export const MomentumPortfolioSchema = z
   .object({
     /**
+     * Names held on the account to hand to the strategy, which it then rebalances and floors as its
+     * own. A position it does not own counts for nobody: it is left out of the ranking and of the
+     * equity the sleeve is sized against, so a portfolio whose ownership was lost would buy a second
+     * sleeve beside the first and leave the first without floors. Listing those names here gives them
+     * back. One another strategy owns, or one with an order placed by hand still working, is not taken.
+     */
+    adopt: z.array(z.string()).default([]),
+    /**
      * How many average ranges below the price a holding's protective floor rests, or `0` for none.
      * Every holding's floor is set again from the latest price once a month's rebalance is done.
      *
@@ -89,6 +97,7 @@ export class MomentumPortfolio implements AccountStrategy {
 
   readonly id: string;
   readonly everyMs: number;
+  readonly takes: readonly TradingPair[];
   readonly #config: z.output<typeof MomentumPortfolioSchema>;
   readonly #universe: readonly string[];
   #state: MomentumState;
@@ -110,6 +119,7 @@ export class MomentumPortfolio implements AccountStrategy {
     this.id = options.id;
     this.#config = MomentumPortfolioSchema.parse(options.config);
     this.everyMs = this.#config.everyMs;
+    this.takes = this.#config.adopt.map(symbol => new TradingPair(symbol, 'USD'));
     this.#universe = options.universe ?? SP500_TICKERS;
     this.#state = MomentumStateSchema.parse(options.state ?? {});
   }
@@ -322,7 +332,7 @@ export class MomentumPortfolio implements AccountStrategy {
   /**
    * Whether someone other than this strategy holds the instrument: a position bought by hand, or left
    * by a strategy since removed. A floor sized to everything held would sell that too, so the strategy
-   * leaves such an instrument out of its portfolio until it is given to it.
+   * leaves such an instrument out of its portfolio until `adopt` gives it to it.
    */
   #heldByOthers(context: StrategyContext, pair: TradingPair): boolean {
     const owns = context.owned.some(owned => owned.asString('/') === pair.asString('/'));
