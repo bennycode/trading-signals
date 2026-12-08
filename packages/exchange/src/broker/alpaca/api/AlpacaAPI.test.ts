@@ -181,3 +181,98 @@ describe('CONTINUOUS_PRICE_ADJUSTMENT', () => {
     ).not.toContain('dividend');
   });
 });
+
+describe('getNews', () => {
+  const createWithMarketDataAdapter = (adapter: (config: InternalAxiosRequestConfig) => Promise<AxiosResponse>) => {
+    const createSpy = vi.spyOn(axios, 'create');
+    const before = createSpy.mock.calls.length;
+    const api = new AlpacaAPI({apiKey: 'test', apiSecret: 'test', usePaperTrading: true});
+    const marketDataResult = createSpy.mock.results[before + 1];
+    const marketDataClient = marketDataResult?.type === 'return' ? marketDataResult.value : undefined;
+    if (!marketDataClient) {
+      throw new Error('Expected AlpacaAPI to create a market-data client.');
+    }
+    marketDataClient.defaults.adapter = adapter;
+    return api;
+  };
+
+  it('queries /v1beta1/news on the market-data client and parses the returned articles', async () => {
+    let seenUrl: string | undefined;
+    let seenParams: unknown;
+    const api = createWithMarketDataAdapter(config => {
+      seenUrl = config.url;
+      seenParams = config.params;
+      return Promise.resolve({
+        config,
+        data: {
+          news: [
+            {
+              author: 'Benzinga Newsdesk',
+              created_at: '2026-10-30T14:02:11Z',
+              headline: 'Cloudflare Announces Partner Award',
+              id: 41234567,
+              images: [{size: 'large', url: 'https://example.com/img.png'}],
+              source: 'benzinga',
+              summary: 'Cloudflare received an industry award.',
+              symbols: ['NET'],
+              updated_at: '2026-10-30T14:05:00Z',
+              url: 'https://example.com/news/41234567',
+            },
+          ],
+          next_page_token: null,
+        },
+        headers: new AxiosHeaders(),
+        status: 200,
+        statusText: 'OK',
+      });
+    });
+
+    const response = await api.getNews({
+      exclude_contentless: true,
+      limit: 5,
+      start: '2026-10-27T14:02:11.000Z',
+      symbols: 'NET',
+    });
+
+    expect(seenUrl).toBe('/v1beta1/news');
+    expect(seenParams).toEqual({
+      exclude_contentless: true,
+      limit: 5,
+      start: '2026-10-27T14:02:11.000Z',
+      symbols: 'NET',
+    });
+    expect(response.news).toHaveLength(1);
+    expect(response.news[0]?.headline).toBe('Cloudflare Announces Partner Award');
+    expect(response.next_page_token).toBeNull();
+  });
+
+  it('accepts an empty news response', async () => {
+    const api = createWithMarketDataAdapter(config =>
+      Promise.resolve({
+        config,
+        data: {news: [], next_page_token: null},
+        headers: new AxiosHeaders(),
+        status: 200,
+        statusText: 'OK',
+      })
+    );
+
+    const response = await api.getNews({symbols: 'NET'});
+
+    expect(response).toEqual({news: [], next_page_token: null});
+  });
+
+  it('rejects a malformed news payload', async () => {
+    const api = createWithMarketDataAdapter(config =>
+      Promise.resolve({
+        config,
+        data: {news: [{id: 'not-a-number'}], next_page_token: null},
+        headers: new AxiosHeaders(),
+        status: 200,
+        statusText: 'OK',
+      })
+    );
+
+    await expect(api.getNews({symbols: 'NET'}), 'invalid article shape must fail schema validation').rejects.toThrow();
+  });
+});

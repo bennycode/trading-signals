@@ -39,4 +39,18 @@ describe('EmailNotifier', () => {
     await new EmailNotifier({sendMail}, 'owner@example.com', 'telegram:1').notify(event('telegram:2'));
     expect(sendMail, 'another owner on the same bot must not see these trades').not.toHaveBeenCalled();
   });
+
+  it('includes the attached stock news in the email body', async () => {
+    const sendMail = vi.fn<() => Promise<unknown>>().mockResolvedValue(undefined);
+    await new EmailNotifier({sendMail}, 'owner@example.com', 'telegram:1').notify({
+      ...event('telegram:1'),
+      news: {kind: 'empty', lookbackDays: 3},
+    });
+    expect(sendMail).toHaveBeenCalledWith({
+      from: 'owner@example.com',
+      subject: 'Stop filled on live: NET',
+      text: '🛑 Stop filled on live: NET, 2 sh at 338.10 USD.\n\nNo news found in the last 3 days.',
+      to: 'owner@example.com',
+    });
+  });
 });

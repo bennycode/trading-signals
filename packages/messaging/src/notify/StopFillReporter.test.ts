@@ -3,7 +3,7 @@ import {describe, expect, it, vi} from 'vitest';
 import {OrderPosition, OrderSide, OrderType, TradingPair, type Fill} from '@typedtrader/exchange';
 import type {AccountAttributes} from '../database/models/Account.js';
 import type {logger} from '../logger.js';
-import type {Notifier, TradeEvent} from './Notifier.js';
+import type {Notifier, StopNews, TradeEvent} from './Notifier.js';
 import {StopFillReporter} from './StopFillReporter.js';
 
 vi.mock(import('../logger.js'), () => ({
@@ -263,5 +263,72 @@ describe('StopFillReporter', () => {
     await reporter.sync();
 
     expect(watched).toEqual([4]);
+  });
+
+  it('attaches recent headlines to a stop fill, and does not look up news for a plain fill', async () => {
+    const events: TradeEvent[] = [];
+    const broker = new FakeBroker();
+    const news: StopNews = {
+      articles: [
+        {
+          createdAt: '2026-12-07T14:00:00Z',
+          headline: 'Cloudflare Announces Partner Award',
+          source: 'benzinga',
+          url: 'https://example.com/award',
+        },
+      ],
+      kind: 'found',
+      lookbackDays: 3,
+    };
+    const newsOf = vi.fn<() => Promise<StopNews>>().mockResolvedValue(news);
+    const reporter = new StopFillReporter([{notify: async event => void events.push(event)}], {
+      accounts: () => [account(3)],
+      brokerOf: () => broker,
+      newsOf,
+    });
+    await reporter.sync();
+
+    broker.hear(fill({orderType: OrderType.MARKET}));
+    broker.hear(fill({orderType: OrderType.LIMIT}));
+    await new Promise(resolve => setImmediate(resolve));
+    expect(newsOf, 'plain fills must not trigger news lookups').not.toHaveBeenCalled();
+
+    broker.hear(fill({orderType: OrderType.STOP}));
+    await vi.waitFor(() => expect(events).toHaveLength(1));
+
+    expect(newsOf).toHaveBeenCalledOnce();
+    expect(events[0]?.news).toEqual(news);
+  });
+
+  it('carries an explicit empty news result and still notifies when the news lookup throws', async () => {
+    const events: TradeEvent[] = [];
+    const broker = new FakeBroker();
+    const newsOf = vi
+      .fn<() => Promise<StopNews>>()
+      .mockResolvedValueOnce({kind: 'empty', lookbackDays: 3})
+      .mockRejectedValueOnce(new Error('alpaca timeout'));
+    const reporter = new StopFillReporter([{notify: async event => void events.push(event)}], {
+      accounts: () => [account(3)],
+      brokerOf: () => broker,
+      newsOf,
+    });
+    await reporter.sync();
+
+    broker.hear(fill({order_id: '7'}));
+    broker.hear(fill({order_id: '8'}));
+    await vi.waitFor(() => expect(events).toHaveLength(2));
+
+    expect(events[0]?.news).toEqual({kind: 'empty', lookbackDays: 3});
+    expect(events[1]?.news, 'a failed lookup still delivers the stop fill alert').toEqual({kind: 'unavailable'});
+  });
+
+  it('marks a non-US stop fill as unsupportedVenue', async () => {
+    const {brokers, events, reporter} = setup([account(3)]);
+    await reporter.sync();
+
+    brokers.get(3)?.hear(fill({pair: new TradingPair('SAP', 'EUR')}));
+    await vi.waitFor(() => expect(events).toHaveLength(1));
+
+    expect(events[0]?.news).toEqual({kind: 'unsupportedVenue'});
   });
 });
