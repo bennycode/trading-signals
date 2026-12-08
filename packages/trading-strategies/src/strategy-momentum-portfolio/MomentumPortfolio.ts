@@ -95,7 +95,10 @@ function toBar(candle: Candle): MomentumBar {
 
 /**
  * Holds the S&P 500's strongest names by 12-1 momentum, equal weighted, rebalanced monthly, each
- * holding resting above a protective floor.
+ * holding resting above a protective floor. One screen sits on top of that return: a name whose
+ * average range has collapsed is left out, since no floor can protect it. See
+ * {@link MomentumConfig.minAtrPercent}, which is why the names held can differ from a pure 12-1
+ * ranking such as the one the S&P 500 momentum report prints.
  *
  * Decides about the whole universe at once, so it runs as an {@link AccountStrategy}: each look at the
  * account either carries the month's rebalance forward or keeps every holding's floor in place. A
@@ -439,10 +442,17 @@ export class MomentumPortfolio implements AccountStrategy {
     return new Big(snapshot.balances.find(entry => entry.currency === 'USD')?.available ?? 0);
   }
 
+  /**
+   * The window and the one screen the ranking runs with. Not in the config on purpose: these decide
+   * what the strategy *is*, and a portfolio whose formation window or eligibility differed from
+   * another's would no longer be the same strategy under the same name. See
+   * {@link MomentumConfig.minAtrPercent} for why the ranking is not purely the published 12-1.
+   */
   #rankingConfig(): MomentumConfig {
     return {
       atrMultiple: this.#config.atrMultiple,
       formationDays: 252,
+      minAtrPercent: 0.5,
       skipDays: 21,
       topN: this.#config.topN,
     };

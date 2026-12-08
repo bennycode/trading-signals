@@ -422,17 +422,16 @@ describe('MomentumPortfolio', () => {
     expect(new Big(aaa?.available ?? 0).plus(aaa?.hold ?? 0).lt('0.01'), 'the floor is what it is for').toBe(true);
   });
 
-  it('ranks a name whose range has collapsed, so the portfolio stays the published 12-1', async () => {
+  it('leaves out the strongest name when its range has collapsed', async () => {
     const {broker, runtime, universe} = createAccount(growth, '30000', {}, {AAA: 0.0001});
     const portfolio = new MomentumPortfolio({config: {dryRun: false, topN: 3}, id: 'momentum', universe});
 
     await runtime.decideOnce(portfolio);
 
-    const working = await broker.getOpenOrders(new TradingPair('AAA', 'USD'));
     expect(
-      working.map(order => order.side),
-      'the strongest name is bought on its return alone, whatever its range has done since'
-    ).toEqual([OrderSide.BUY]);
+      await broker.getOpenOrders(new TradingPair('AAA', 'USD')),
+      'a floor two collapsed ranges below the price rounds onto the price itself, which sells the position the moment the buy fills'
+    ).toEqual([]);
   });
 
   it('refuses a month whose ranking is too short to fill the portfolio', async () => {

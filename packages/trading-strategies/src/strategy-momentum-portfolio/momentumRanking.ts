@@ -20,6 +20,18 @@ export type MomentumConfig = {
   readonly atrMultiple: number;
   /** Trading days in the formation window, after the skip. */
   readonly formationDays: number;
+  /**
+   * Smallest average range, as a percent of price, a name may have to be eligible. This is the one
+   * screen on top of the 12-1 return, so the ranking is not purely the published one, and it is here
+   * on purpose: a name pinned near a takeover price ranks highly on a year of return while having no
+   * move left in it, and a floor set from its collapsed range is worse than useless. At two ranges
+   * below a price of a few cents' movement the floor rounds onto the price itself, and a floor at the
+   * price reads as already breached, which sells the position the moment its buy fills.
+   *
+   * Lowering it toward zero gives a ranking closer to Jegadeesh & Titman at the cost of buying names
+   * no stop can protect.
+   */
+  readonly minAtrPercent: number;
   /** Trading days dropped between the formation window and the decision: the "1" of 12-1. */
   readonly skipDays: number;
   readonly topN: number;
@@ -64,9 +76,8 @@ function barAtOrAfter(
 
 /**
  * The strongest names by formation-window return on the newest day, best first, at most `topN`. Names
- * without a usable price on both ends of the window, or without an average range to set a floor from,
- * are left out rather than ranked on partial data. Nothing else is screened out: the ranking is the
- * 12-1 return alone, so what it holds stays comparable to the published strategy.
+ * without a usable price on both ends of the window, without an average range, or below
+ * {@link MomentumConfig.minAtrPercent} are left out rather than ranked on partial data.
  */
 export function rankLatest(bySymbol: ReadonlyMap<string, readonly MomentumBar[]>, config: MomentumConfig): Ranked[] {
   // Every trading day seen across the universe, since no single name is guaranteed a print every session.
@@ -86,6 +97,11 @@ export function rankLatest(bySymbol: ReadonlyMap<string, readonly MomentumBar[]>
     const past = barAtOrAfter(byDay, days, pastIndex);
     const atr = atrOn(bars, decisionDay);
     if (recent === undefined || past === undefined || past.close <= 0 || atr === undefined) {
+      continue;
+    }
+    // Measured against the price on the decision day, which is what the floor is set from.
+    const latest = bars.at(-1)?.close ?? recent.close;
+    if ((atr / latest) * 100 < config.minAtrPercent) {
       continue;
     }
     ranked.push({atr, returnPct: ((recent.close - past.close) / past.close) * 100, symbol});
