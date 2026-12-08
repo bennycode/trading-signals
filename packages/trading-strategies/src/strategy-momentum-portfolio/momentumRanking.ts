@@ -24,12 +24,17 @@ export type MomentumConfig = {
    * Smallest average range, as a percent of price, a name may have to be eligible. This is the one
    * screen on top of the 12-1 return, so the ranking is not purely the published one, and it is here
    * on purpose: a name pinned near a takeover price ranks highly on a year of return while having no
-   * move left in it, and a floor set from its collapsed range is worse than useless. At two ranges
-   * below a price of a few cents' movement the floor rounds onto the price itself, and a floor at the
-   * price reads as already breached, which sells the position the moment its buy fills.
+   * move left in it, and a floor set from a range that small sits inside the noise it is meant to
+   * ignore.
    *
-   * Lowering it toward zero gives a ranking closer to Jegadeesh & Titman at the cost of buying names
-   * no stop can protect.
+   * It also keeps the floor arithmetic out of trouble, though only as a side effect of being a
+   * percentage: a floor is placed in whole cents, and one that rounds onto the price counts as
+   * already breached, which sells the holding the moment its buy fills. That needs two ranges to come
+   * to less than half a cent, which this threshold rules out at any share price the universe holds —
+   * not because the name was screened out for it, but because two ranges are at least a percent of
+   * the price once it is.
+   *
+   * Lowering it toward zero gives a ranking closer to Jegadeesh & Titman while giving up both.
    */
   readonly minAtrPercent: number;
   /** Trading days dropped between the formation window and the decision: the "1" of 12-1. */
