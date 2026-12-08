@@ -443,7 +443,6 @@ export class MomentumPortfolio implements AccountStrategy {
     return {
       atrMultiple: this.#config.atrMultiple,
       formationDays: 252,
-      minAtrPercent: 0.5,
       skipDays: 21,
       topN: this.#config.topN,
     };

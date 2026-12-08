@@ -14,8 +14,12 @@ const START = Date.UTC(2025, 0, 1);
 /** Enough daily history to rank on: a year of formation, a month of skip and the range's warm-up. */
 const DAYS = 360;
 
-/** Daily candles of a name that grows at a steady rate, so its rank is known in advance. */
-function history(symbol: string, dailyGrowth: number, endDay = DAYS): Candle[] {
+/**
+ * Daily candles of a name that grows at a steady rate, so its rank is known in advance. `range` is
+ * how far the day's high and low sit from the close, which is what the average range is measured
+ * from: a name pinned near a takeover price trades in a fraction of the usual one.
+ */
+function history(symbol: string, dailyGrowth: number, endDay = DAYS, range = 0.01): Candle[] {
   return Array.from({length: DAYS}, (_, index) => {
     const day = endDay - DAYS + index;
     const close = 100 * (1 + dailyGrowth) ** day;
@@ -24,8 +28,8 @@ function history(symbol: string, dailyGrowth: number, endDay = DAYS): Candle[] {
       base: symbol,
       close: close.toFixed(4),
       counter: 'USD',
-      high: (close * 1.01).toFixed(4),
-      low: (close * 0.99).toFixed(4),
+      high: (close * (1 + range)).toFixed(4),
+      low: (close * (1 - range)).toFixed(4),
       open: close.toFixed(4),
       openTimeInISO: new Date(openTimeInMillis).toISOString(),
       openTimeInMillis,
@@ -35,7 +39,12 @@ function history(symbol: string, dailyGrowth: number, endDay = DAYS): Candle[] {
   });
 }
 
-function createAccount(growth: Record<string, number>, cash = '30000', held: Record<string, string> = {}) {
+function createAccount(
+  growth: Record<string, number>,
+  cash = '30000',
+  held: Record<string, string> = {},
+  ranges: Record<string, number> = {}
+) {
   const broker = new AlpacaBrokerMock({
     balances: new Map([
       ['USD', {available: new Big(cash), hold: new Big(0)}],
@@ -51,13 +60,15 @@ function createAccount(growth: Record<string, number>, cash = '30000', held: Rec
     },
   });
   const universe = Object.keys(growth);
-  const series = new Map(Object.entries(growth).map(([symbol, rate]) => [symbol, history(symbol, rate)]));
+  const series = new Map(
+    Object.entries(growth).map(([symbol, rate]) => [symbol, history(symbol, rate, DAYS, ranges[symbol])])
+  );
   const clock = {day: DAYS};
   /** The market from here on: each name's history now ends today, at its new rate. */
   const turn = (rates: Record<string, number>, days: number) => {
     clock.day += days;
     for (const [symbol, rate] of Object.entries(rates)) {
-      series.set(symbol, history(symbol, rate, clock.day));
+      series.set(symbol, history(symbol, rate, clock.day, ranges[symbol]));
     }
     for (const candles of series.values()) {
       const last = candles.at(-1);
@@ -409,6 +420,19 @@ describe('MomentumPortfolio', () => {
 
     const aaa = (await broker.listBalances()).find(balance => balance.currency === 'AAA');
     expect(new Big(aaa?.available ?? 0).plus(aaa?.hold ?? 0).lt('0.01'), 'the floor is what it is for').toBe(true);
+  });
+
+  it('ranks a name whose range has collapsed, so the portfolio stays the published 12-1', async () => {
+    const {broker, runtime, universe} = createAccount(growth, '30000', {}, {AAA: 0.0001});
+    const portfolio = new MomentumPortfolio({config: {dryRun: false, topN: 3}, id: 'momentum', universe});
+
+    await runtime.decideOnce(portfolio);
+
+    const working = await broker.getOpenOrders(new TradingPair('AAA', 'USD'));
+    expect(
+      working.map(order => order.side),
+      'the strongest name is bought on its return alone, whatever its range has done since'
+    ).toEqual([OrderSide.BUY]);
   });
 
   it('refuses a month whose ranking is too short to fill the portfolio', async () => {
