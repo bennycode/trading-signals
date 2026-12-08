@@ -16,6 +16,14 @@ describe('getMedian', () => {
     expect(getMedian([7, 1, 5, 3])).toBe(4);
   });
 
+  it('leaves the input array untouched', () => {
+    const values = [3, 1, 2];
+
+    getMedian(values);
+
+    expect(values, 'the series keeps the order its values were added in').toEqual([3, 1, 2]);
+  });
+
   it('works with a single element array', () => {
     const result = getMedian([42]);
     expect(result).toBe(42);

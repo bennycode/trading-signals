@@ -1,10 +1,14 @@
+/**
+ * Sorts a copy of the series, so the input keeps the order its values were added in.
+ */
 export function getMedian(values: number[]) {
-  const sorted = [...values].sort((a, b) => a - b);
-  const n = sorted.length;
+  const n = values.length;
 
   if (n === 0) {
     throw new Error('Cannot calculate median of empty array');
   }
+
+  const sorted = [...values].sort((a, b) => a - b);
 
   // For even number of items, take the average of the two middle items
   if (n % 2 === 0) {
