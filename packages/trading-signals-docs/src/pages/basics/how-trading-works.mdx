@@ -1,0 +1,164 @@
+---
+title: 'How Trading Works'
+description: 'Why no strategy works in every market, and why a good one still loses regularly'
+---
+
+# How Trading Works
+
+Most people come to a library like this one looking for the same thing: the strategy that works. The rule that makes money, which you turn on and leave running.
+
+It does not exist. Not because nobody has found it yet, but because of what a strategy actually is.
+
+## A Strategy Is a Bet on Conditions
+
+Selling umbrellas is a wonderful business. When it rains, people need umbrellas, you have umbrellas, everybody is happy.
+
+Then the weather turns dry and you sell nothing for a month. Your shop did not get worse. Your umbrellas are the same umbrellas. The thing you were relying on, rain, stopped showing up.
+
+A trading strategy is the umbrella shop. It is a bet that a certain kind of movement will keep happening. While that movement is happening, the strategy makes money. When it stops, the same rules lose money, and they lose it in exactly the way they were built to.
+
+This is worth sitting with, because it changes what you are looking for. You are not looking for a rule that is right. You are looking for a rule, plus an understanding of when it applies.
+
+## The Same Rule, Two Different Markets
+
+Here is the simplest rule in trading: buy when the price starts rising, sell when it starts falling.
+
+**When a price is genuinely climbing**, this works beautifully. Say a stock goes from $100 to $200 over a year. It is bumpy on the way, but the direction is real. Your rule gets you in around $110 once the rise is obvious, keeps you there through the bumps, and gets you out around $185 when it finally turns. You made $75 on a $110 position. You did not catch the bottom or the top, and it did not matter.
+
+**Now put the identical rule in a market that goes nowhere.** A stock drifts up and down between $90 and $110 all year. It starts at $100 and ends at $100.
+
+Watch what your rule does. The price rises off $95, your rule says buy, you get in at $105. It stalls and turns back down, your rule says sell, you get out at $95. You lost $10. A few weeks later the price rises again, and your rule, which has no memory and no opinion about the bigger picture, does the exact same thing. And again.
+
+Six of those in a year is $60 lost on a stock that finished exactly where it started. Nothing malfunctioned. The rule did its job perfectly. The job just happened to be worthless here.
+
+And the reverse is true too. A trader using the opposite rule, "buy when it dips, sell when it recovers", makes money all year in that $90 to $110 drift. Put that same trader in the stock going to $200 and they get wrecked, because they sell every rise and keep buying a dip that never comes back.
+
+| What the market is doing | "Buy the rise" | "Buy the dip" |
+| ------------------------ | -------------- | ------------- |
+| Climbing steadily        | Makes money    | Loses money   |
+| Drifting sideways        | Loses money    | Makes money   |
+
+Neither rule is better than the other. They are bets on different weather.
+
+This is also the honest answer to a thing that confuses a lot of people: why a strategy can look fantastic when you test it on old data and then disappoint you with real money. Usually nothing broke. You tested it during the rain and started trading in the dry.
+
+## Different Assets Move Differently
+
+The weather is not the only thing that changes. The same rule also behaves differently depending on what you point it at.
+
+Imagine two stocks. A big electricity company moves about half a percent on a busy day. It is a slow, heavy thing. A small biotech firm can move 8% because of a rumour, and 20% when a drug trial result comes out.
+
+Now you write one sensible-sounding rule: "get out if it drops 5% below what I paid."
+
+For the electricity company, 5% is miles away. It would take something genuinely serious to fall that far, which is exactly what you want from a safety net.
+
+For the biotech, 5% is Tuesday. You will be thrown out of that position constantly, by movements that mean nothing at all, and each time it costs you a little.
+
+You wrote one rule. You got two completely different behaviours, and you were not told. This is the single most common way a reasonable-looking strategy quietly loses money: a setting that is sensible for one asset applied to another where it is nonsense.
+
+So the useful question is never "is this a good strategy?" It is **"does what this strategy expects match how this thing actually moves?"**
+
+## Paying Attention to the Right Things
+
+That matching is the real skill, and it is not a secret. Every indicator in this library is public and decades old. Anyone can compute them. What separates people is knowing what to look at before deciding anything.
+
+In rough order of how much it matters:
+
+**How much does this thing normally move?** If you learn one thing, learn this one. "It dropped $3 today" means nothing on its own. On the electricity company that is an earthquake. On the biotech it is a quiet afternoon. Until you know what normal looks like for this particular asset, you cannot tell a real signal from ordinary noise, and almost every beginner mistake traces back to that.
+
+**Is it going somewhere, or just wobbling?** This decides which family of rules is even allowed. Buying rises in a sideways market is the $60 mistake above, and you can check which one you are in before you commit.
+
+**Can you actually get in and out?** The price you see on a chart is not always a price you can trade at. If something barely trades, you will buy higher and sell lower than the chart suggests, and a strategy that trades often will have its profit eaten by that gap.
+
+**Is there news coming?** A company about to report its earnings can jump 15% overnight, straight past any safety net you set. No amount of chart reading sees that coming. Knowing the date does.
+
+**How long do you want to hold?** Someone trading for ten minutes and someone holding for two years can look at the same chart and correctly reach opposite conclusions. See [trader profiles](/basics/glossary#trader-profiles).
+
+Read those first. Then pick your approach. Doing it the other way round, picking a strategy you like and hoping the asset cooperates, is how good code loses money.
+
+### You Can Just Measure the First One
+
+The reason to use a library rather than eyeball a chart is that "how much does this normally move" is a number you can get in a few lines, so you never have to guess or argue about it.
+
+The measurement is called [NATR](/indicators/volatility/natr), and it answers exactly one question: on an ordinary day, what percentage of its own price does this thing move?
+
+```ts twoslash
+import {NATR, type HighLowClose} from 'trading-signals';
+
+// Daily bars for two different stocks.
+const utilityBars: HighLowClose[] = [];
+const biotechBars: HighLowClose[] = [];
+
+const calm = new NATR(14);
+const wild = new NATR(14);
+
+for (const bar of utilityBars) {
+  calm.add(bar);
+}
+
+for (const bar of biotechBars) {
+  wild.add(bar);
+}
+
+calm.getResult(); // 1.2  → an ordinary day moves about 1.2%
+wild.getResult(); // 6.4  → an ordinary day moves about 6.4%
+```
+
+Two numbers, and the earlier problem is now obvious rather than hidden. A 5% safety net sits four ordinary days away on the first stock and less than one ordinary day away on the second. That is why experienced traders set their exits in multiples of normal movement instead of round percentages, and [Risk Management](/basics/risk-management#where-to-put-the-stop) shows how.
+
+## Winning More Than You Lose
+
+Now the part that matters most for staying sane.
+
+**A good strategy loses regularly.** Not rarely. Regularly.
+
+You already accept this everywhere else. A football team that wins 60 games and loses 22 had a superb season. Nobody watches one of those 22 losses and concludes the team is broken. You judge the season, not the game. The best team in the league loses to weaker teams several times a year and still finishes above them, because the record is what counts.
+
+Trading is the same, and it has one extra feature that works in your favour.
+
+In sport, every game is worth the same. One win is one win. In trading, **you decide how much each game is worth**, because you decide how big a position to take and when to walk away. So you do not even need to win most of them.
+
+Suppose you risk $100 on each trade. If your winners make $300 while your losers cost $100, then out of ten trades you can be wrong six times and still come out ahead:
+
+```
+4 wins  × $300 = +$1,200
+6 losses × $100 =   -$600
+                  --------
+                   +$600
+```
+
+You were wrong more often than you were right and you made money. Here is how little you need, depending on how big your wins are:
+
+| If a win is worth  | You need to be right  |
+| ------------------ | --------------------- |
+| the same as a loss | half the time         |
+| twice a loss       | a third of the time   |
+| three times a loss | a quarter of the time |
+
+Which means "what percentage of your trades are winners?" is close to a meaningless question by itself. A strategy that wins 70% of the time is a disaster if the other 30% are allowed to run away. A strategy that is wrong two times out of three can be excellent. [Risk Management](/basics/risk-management#take-profit-and-the-win-rate-you-actually-need) has the full version.
+
+Two habits follow from this, and they are most of the difference between a system and gambling.
+
+**Judge the season, not the game.** One losing trade tells you almost nothing. You knew going in that losses were part of it, so a loss is not new information. Even a painful one, where your safety net triggered at the worst possible moment and the price recovered the next day, is not proof the net was wrong. It is one of the losses you had already planned for. You need dozens of trades before the numbers mean anything, which is what [testing on historical data](/backtest) and [practising with fake money](/basics/glossary#evaluating-a-strategy) are for.
+
+**Never let one game cost you the season.** This is the one rule with no flexibility in it, and the reason is arithmetic. If you lose half your money, making it back is not another 50%. You need to double what is left. A football team cannot lose the championship in a single match, but an account absolutely can, which is why every trade needs a limit on how much it is allowed to cost you. [Risk Management](/basics/risk-management#losses-are-not-symmetrical) has the numbers.
+
+## So What Do You Actually Do?
+
+You stop hunting for the perfect rule, and you run a loop instead.
+
+1. **Pick something and get to know it.** How much does it move on a normal day? Is it going somewhere or wobbling? What makes it jump?
+2. **Write down what you think is true about it,** in one plain sentence. "This stock keeps climbing once it starts." "This one always comes back to its average after a big drop." If you cannot say it in a sentence, you do not have a strategy yet.
+3. **Turn it into code** with [trading-strategies](https://www.npmjs.com/package/trading-strategies).
+4. **Test it on old data, including the bad years.** If you only test it on a period where everything went up, all you have learned is that everything went up.
+5. **Decide how much one loss is allowed to cost** before you place a single order.
+6. **Run it with fake money first.** Real fees and real delays will find problems that no test does.
+7. **Write down what would tell you it has stopped working.**
+
+Step 7 is the one almost everyone skips, and it is the one that saves you. Your strategy is a bet on certain weather. So write down what that weather is, while you are calm and nothing is going wrong.
+
+Then when the losing streak comes, and it will, you can answer the hardest question in trading: is my strategy broken, or is this just the dry season? If you wrote it down beforehand, you can check. If you did not, you will be guessing, at the exact moment you are least able to guess well.
+
+---
+
+Next: the [Trading Glossary](/basics/glossary) for the words, [Indicator Types](/basics/indicator-types) for what the measurements do, and [Risk Management](/basics/risk-management) for deciding how much to bet.

@@ -16,6 +16,7 @@ export default defineConfig({
     {
       collapsed: true,
       items: [
+        {link: '/basics/how-trading-works', text: 'How Trading Works'},
         {link: '/basics/glossary', text: 'Trading Glossary'},
         {link: '/basics/indicator-types', text: 'Indicator Types'},
         {link: '/basics/risk-management', text: 'Risk Management'},
