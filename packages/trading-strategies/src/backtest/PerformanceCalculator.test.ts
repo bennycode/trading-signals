@@ -1,4 +1,5 @@
 import Big from 'big.js';
+import {OrderSide} from '@typedtrader/exchange';
 import {describe, expect, it} from 'vitest';
 import {PerformanceCalculator} from './PerformanceCalculator.js';
 
@@ -46,6 +47,28 @@ describe('PerformanceCalculator risk-adjusted metrics', () => {
       PerformanceCalculator.calculateSortinoRatio(lossy)?.toNumber(),
       'a curve that did lose money has a measurable downside, so it stays comparable'
     ).toBeCloseTo(0.423669, 6);
+  });
+
+  it('averages every sell of a position that is closed in parts', () => {
+    const advice = {amount: '5', amountIn: 'base', side: 'SELL', type: 'MARKET'} as const;
+    const trade = (side: OrderSide, price: string, size: string) => ({
+      advice,
+      fee: new Big(0),
+      openTimeInISO: '2026-01-01T00:00:00.000Z',
+      price: new Big(price),
+      side,
+      size: new Big(size),
+    });
+    const trades = [
+      trade(OrderSide.BUY, '100', '10'),
+      trade(OrderSide.SELL, '90', '5'),
+      trade(OrderSide.SELL, '130', '5'),
+    ];
+
+    expect(
+      PerformanceCalculator.calculateWinRate(trades).toFixed(),
+      'the exits at 90 and 130 average 110, above the entry at 100'
+    ).toBe('100');
   });
 
   it('reports no Sharpe ratio for a perfectly steady winner', () => {
