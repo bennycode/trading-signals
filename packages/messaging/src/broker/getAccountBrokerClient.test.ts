@@ -19,8 +19,10 @@ const {AlpacaMarketDataMock, getBrokerClientMock, mockAccountModel} = vi.hoisted
 vi.mock(import('@typedtrader/exchange'), () => ({
   AlpacaBroker: {NAME: 'Alpaca'} as unknown as typeof AlpacaBroker,
   AlpacaMarketData: AlpacaMarketDataMock as unknown as typeof AlpacaMarketData,
-  IbkrBroker: class {} as unknown as typeof IbkrBroker,
   getBrokerClient: getBrokerClientMock as unknown as typeof getBrokerClient,
+  IbkrBroker: class {
+    static readonly NAME = 'InteractiveBrokers';
+  } as unknown as typeof IbkrBroker,
 }));
 
 vi.mock(import('../database/models/Account.js'), () => ({

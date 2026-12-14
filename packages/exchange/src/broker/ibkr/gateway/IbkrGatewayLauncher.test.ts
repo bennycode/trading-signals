@@ -138,7 +138,7 @@ describe('IbkrGatewayLauncher', {concurrent: false}, () => {
   it('refuses to send credentials to a pre-existing unauthenticated listener', async () => {
     vi.clearAllMocks();
     mockMethods.isAuthenticated.mockResolvedValue(false);
-    mockMethods.getAuthStatus.mockResolvedValue({authenticated: false} as never);
+    mockMethods.getAuthStatus.mockResolvedValue({authenticated: false});
 
     const launcher = launcherFor('https://localhost:6006');
 
@@ -169,7 +169,7 @@ describe('IbkrGatewayLauncher', {concurrent: false}, () => {
 
     expect(
       () => launcherFor('https://localhost:6013', undefined, {account: 'attacker', password: 'guess'}),
-      'a second owner must not inherit the first owner\'s launcher or authenticated session'
+      "a second owner must not inherit the first owner's launcher or authenticated session"
     ).toThrow(/reserved for another stored principal/);
     first.stop();
   });

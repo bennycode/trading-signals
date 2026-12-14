@@ -42,6 +42,7 @@ const source: StrategyAttributes = {
 const target: AccountAttributes = {
   apiKey: 'key',
   apiSecret: 'secret',
+  brokerAccountId: null,
   createdAt: null,
   exchange: 'Alpaca',
   id: 2,

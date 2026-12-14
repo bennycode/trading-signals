@@ -117,9 +117,7 @@ describe('simplifyError', () => {
         status: 403,
         url: 'https://www.alphavantage.co/query',
       });
-      expect(caught.message).toBe(
-        '403 Forbidden at https://www.alphavantage.co/query: {"message":"forbidden"}'
-      );
+      expect(caught.message).toBe('403 Forbidden at https://www.alphavantage.co/query: {"message":"forbidden"}');
       expect(caught.message).not.toContain(FAKE_KEY);
     }
   });
@@ -154,9 +152,7 @@ describe('simplifyError', () => {
         status: 401,
         url: '/api/eod/AAPL.US#response',
       });
-      expect(caught.message).toBe(
-        '401 Unauthorized at /api/eod/AAPL.US#response: {"message":"unauthorized"}'
-      );
+      expect(caught.message).toBe('401 Unauthorized at /api/eod/AAPL.US#response: {"message":"unauthorized"}');
       expect(caught.message).not.toContain(FAKE_KEY);
     }
   });

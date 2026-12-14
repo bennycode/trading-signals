@@ -1,3 +1,5 @@
+import type * as Playwright from 'playwright';
+import type {IbkrAPI} from '../api/IbkrAPI.js';
 import type {Browser, Locator, Page} from 'playwright';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 
@@ -12,7 +14,7 @@ const mockMethods = {
 const locatorBySelector = new Map<string, Locator>();
 
 function locator(selector: string): Locator {
-  let existing = locatorBySelector.get(selector);
+  const existing = locatorBySelector.get(selector);
   if (existing) {
     return existing;
   }
@@ -43,7 +45,7 @@ vi.mock(
   () =>
     ({
       chromium: {launch: mockMethods.browserLaunch},
-    }) as unknown as typeof import('playwright')
+    }) as unknown as typeof Playwright
 );
 
 vi.mock(import('../api/IbkrAPI.js'), () => ({
@@ -53,12 +55,12 @@ vi.mock(import('../api/IbkrAPI.js'), () => ({
     }
 
     getAuthStatus = mockMethods.getAuthStatus;
-  },
+  } as unknown as typeof IbkrAPI,
 }));
 
 const {loginToIbkrGateway} = await import('./loginToIbkrGateway.js');
 
-describe('loginToIbkrGateway', () => {
+describe('loginToIbkrGateway', {concurrent: false}, () => {
   beforeEach(() => {
     vi.clearAllMocks();
     locatorBySelector.clear();

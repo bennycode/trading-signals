@@ -201,8 +201,10 @@ export class IbkrBroker extends Broker implements CandleFeed {
       requested: this.#requestedAccountId,
     });
 
-    // Enrollment starts without an account id. Once the credentialed session reveals it, bind the
-    // shared launcher before another broker can mistake this gateway for an unowned session.
+    /*
+     * Enrollment starts without an account id. Once the credentialed session reveals it, bind the
+     * shared launcher before another broker can mistake this gateway for an unowned session.
+     */
     const gateway = this.#gatewayPromise ? await this.#gatewayPromise : undefined;
     gateway?.bindAccountId(accountId);
     this.#onAccountIdResolved?.(accountId);

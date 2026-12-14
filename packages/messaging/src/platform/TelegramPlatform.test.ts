@@ -29,7 +29,15 @@ const mockStart = vi.fn().mockReturnValue(new Promise(() => {}));
 const mockStop = vi.fn();
 const mockCommand = vi.fn<(command: string | string[], handler: CapturedCommandHandler) => void>();
 const mockCallbackQuery = vi.fn<(pattern: RegExp, handler: CapturedCallbackQueryHandler) => void>();
-const mockUse = vi.fn();
+const mockUse =
+  vi.fn<
+    (
+      middleware: (
+        ctx: {chat: {id: number; type: string}; from: {id: number}},
+        next: () => Promise<void>
+      ) => Promise<void>
+    ) => void
+  >();
 const botInfo = {username: 'testbot'};
 const mockedReportAdd = vi.mocked(reportAdd);
 

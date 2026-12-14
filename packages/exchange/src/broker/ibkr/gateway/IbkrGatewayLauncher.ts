@@ -96,14 +96,17 @@ export class IbkrGatewayLauncher {
   }
 
   #isSamePrincipal(options: IbkrGatewayLauncherOptions): boolean {
-    const sameLogin = this.#options.account === options.account && Boolean(this.#options.paper) === Boolean(options.paper);
+    const sameLogin =
+      this.#options.account === options.account && Boolean(this.#options.paper) === Boolean(options.paper);
 
     if (this.#accountId || options.accountId) {
       return Boolean(this.#accountId) && this.#accountId === options.accountId && sameLogin;
     }
 
-    // Before enrollment has produced an account id, only the exact credential pair may share the
-    // in-flight login. In particular, a guessed username must not bypass password verification.
+    /*
+     * Before enrollment has produced an account id, only the exact credential pair may share the
+     * in-flight login. In particular, a guessed username must not bypass password verification.
+     */
     return sameLogin && this.#options.password === options.password;
   }
 
@@ -181,7 +184,7 @@ export class IbkrGatewayLauncher {
     const accounts = await this.#api.getAccounts();
     if (!accounts.accounts.includes(this.#accountId)) {
       throw new Error(
-        'The authenticated IBKR gateway does not serve the account previously verified for these credentials. Refusing to reuse another principal\'s session.'
+        "The authenticated IBKR gateway does not serve the account previously verified for these credentials. Refusing to reuse another principal's session."
       );
     }
   }
