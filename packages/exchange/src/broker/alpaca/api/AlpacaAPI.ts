@@ -139,18 +139,27 @@ export class AlpacaAPI {
     return SnapshotsResponseSchema.parse(response.data);
   }
 
-  /** @see https://docs.alpaca.markets/reference/news-3 */
-  async getNews(params: {
-    end?: string | undefined;
-    exclude_contentless?: boolean | undefined;
-    include_content?: boolean | undefined;
-    limit?: number | undefined;
-    page_token?: string | undefined;
-    sort?: 'asc' | 'desc' | undefined;
-    start?: string | undefined;
-    symbols?: string | undefined;
-  }) {
-    const response = await this.#marketDataClient.get('/v1beta1/news', {params});
+  /**
+   * A caller that cannot wait passes `signal`: the retry policy this client is built with would
+   * otherwise keep a failing request alive for minutes. An aborted request is not retried again,
+   * since `axios-retry` excludes `ERR_CANCELED`.
+   *
+   * @see https://docs.alpaca.markets/reference/news-3
+   */
+  async getNews(
+    params: {
+      end?: string | undefined;
+      exclude_contentless?: boolean | undefined;
+      include_content?: boolean | undefined;
+      limit?: number | undefined;
+      page_token?: string | undefined;
+      sort?: 'asc' | 'desc' | undefined;
+      start?: string | undefined;
+      symbols?: string | undefined;
+    },
+    signal?: AbortSignal
+  ) {
+    const response = await this.#marketDataClient.get('/v1beta1/news', {params, ...(signal ? {signal} : {})});
     return NewsResponseSchema.parse(response.data);
   }
 

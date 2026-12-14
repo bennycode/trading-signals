@@ -11,6 +11,13 @@ export const STOP_NEWS_LOOKBACK_DAYS = 3;
 /** Caps headline count so notifications stay readable in chat and email. */
 export const STOP_NEWS_LIMIT = 5;
 
+/**
+ * How long the lookup may run before the stop fill is reported without it. A filled stop is the most
+ * time-critical thing the system has to say, and the Alpaca client retries a failing request twenty
+ * times with a growing delay, so an outage would otherwise hold the alert back for minutes.
+ */
+export const STOP_NEWS_TIMEOUT_MS = 5_000;
+
 export type NewsClient = Pick<AlpacaAPI, 'getNews'>;
 
 /**
@@ -74,6 +81,7 @@ export async function fetchStopNews(options: {
   limit?: number;
   lookbackDays?: number;
   now?: () => number;
+  timeoutMs?: number;
 }): Promise<StopNews> {
   const {
     account,
@@ -83,6 +91,7 @@ export async function fetchStopNews(options: {
     limit = STOP_NEWS_LIMIT,
     lookbackDays = STOP_NEWS_LOOKBACK_DAYS,
     now = Date.now,
+    timeoutMs = STOP_NEWS_TIMEOUT_MS,
   } = options;
 
   const symbol = usEquityNewsSymbol(fill.pair);
@@ -96,18 +105,22 @@ export async function fetchStopNews(options: {
   }
 
   try {
-    const response = await clientOf(alpacaAccount).getNews({
-      exclude_contentless: true,
-      limit,
-      start: lookbackStartIso(fill, lookbackDays, now),
-      symbols: symbol,
-    });
+    const response = await clientOf(alpacaAccount).getNews(
+      {
+        exclude_contentless: true,
+        limit,
+        start: lookbackStartIso(fill, lookbackDays, now),
+        symbols: symbol,
+      },
+      AbortSignal.timeout(timeoutMs)
+    );
 
     const [first, ...rest] = response.news.map((article): StopNewsHeadline => ({
       createdAt: article.created_at,
       headline: article.headline,
       source: article.source,
-      url: article.url,
+      // A linkless article renders as a headline without a link, which is what an empty one means here.
+      url: article.url ?? '',
     }));
 
     if (!first) {

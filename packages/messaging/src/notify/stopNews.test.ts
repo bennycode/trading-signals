@@ -13,6 +13,7 @@ import type {logger} from '../logger.js';
 import {
   STOP_NEWS_LIMIT,
   STOP_NEWS_LOOKBACK_DAYS,
+  STOP_NEWS_TIMEOUT_MS,
   fetchStopNews,
   resolveAlpacaAccount,
   usEquityNewsSymbol,
@@ -145,12 +146,15 @@ describe('fetchStopNews', () => {
     });
 
     expect(usedAccounts, 'Trading212 accounts query news through their linked Alpaca data account').toEqual([1]);
-    expect(getNews).toHaveBeenCalledWith({
-      exclude_contentless: true,
-      limit: STOP_NEWS_LIMIT,
-      start: '2026-10-27T15:00:00.000Z',
-      symbols: 'NET',
-    });
+    expect(getNews).toHaveBeenCalledWith(
+      {
+        exclude_contentless: true,
+        limit: STOP_NEWS_LIMIT,
+        start: '2026-10-27T15:00:00.000Z',
+        symbols: 'NET',
+      },
+      expect.any(AbortSignal)
+    );
     expect(result).toEqual({
       articles: [
         {
@@ -163,6 +167,69 @@ describe('fetchStopNews', () => {
       kind: 'found',
       lookbackDays: STOP_NEWS_LOOKBACK_DAYS,
     });
+  });
+
+  it('keeps a headline whose article carries no link', async () => {
+    const alpaca = makeAccount({id: 1});
+    const getNews = vi.fn<NewsClient['getNews']>().mockResolvedValue({
+      news: [
+        {
+          author: '',
+          created_at: '2026-10-30T14:02:11Z',
+          headline: 'Cloudflare Shares Move Lower After Guidance',
+          id: 101,
+          source: 'benzinga',
+          summary: 'Summary text',
+          symbols: ['NET'],
+          updated_at: '2026-10-30T14:02:11Z',
+          url: null,
+        },
+      ],
+      next_page_token: null,
+    });
+
+    const result = await fetchStopNews({
+      account: alpaca,
+      accounts: [alpaca],
+      clientOf: () => ({getNews}),
+      fill: makeFill(),
+    });
+
+    expect(result, 'a linkless article still carries the headline that explains the exit').toEqual({
+      articles: [
+        {
+          createdAt: '2026-10-30T14:02:11Z',
+          headline: 'Cloudflare Shares Move Lower After Guidance',
+          source: 'benzinga',
+          url: '',
+        },
+      ],
+      kind: 'found',
+      lookbackDays: STOP_NEWS_LOOKBACK_DAYS,
+    });
+  });
+
+  it('gives up on its deadline so a hanging lookup never delays the stop alert', async () => {
+    const alpaca = makeAccount({id: 1});
+    const getNews = vi.fn<NewsClient['getNews']>().mockImplementation(
+      async (_params, signal) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        })
+    );
+
+    const result = await fetchStopNews({
+      account: alpaca,
+      accounts: [alpaca],
+      clientOf: () => ({getNews}),
+      fill: makeFill(),
+      timeoutMs: 1,
+    });
+
+    expect(result, 'a lookup that never answers is abandoned rather than held on to').toEqual({
+      kind: 'unavailable',
+    });
+    expect(STOP_NEWS_TIMEOUT_MS, 'the default deadline stays well under a minute').toBeLessThan(30_000);
   });
 
   it('returns an explicit empty result when Alpaca has no headlines for the US symbol', async () => {

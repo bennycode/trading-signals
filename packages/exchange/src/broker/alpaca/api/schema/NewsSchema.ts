@@ -11,7 +11,8 @@ export const NewsArticleSchema = z.looseObject({
   summary: z.string(),
   symbols: z.array(z.string()),
   updated_at: z.string(),
-  url: z.string(),
+  /** Null when the article carries no link of its own, which the endpoint's schema allows. */
+  url: z.string().nullable(),
 });
 
 export type NewsArticle = z.infer<typeof NewsArticleSchema>;
