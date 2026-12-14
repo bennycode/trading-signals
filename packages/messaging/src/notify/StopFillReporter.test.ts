@@ -14,6 +14,7 @@ function account(id: number, apiKey = `key-${id}`): AccountAttributes {
   return {
     apiKey,
     apiSecret: 's',
+    brokerAccountId: null,
     createdAt: null,
     exchange: 'Trading212',
     id,

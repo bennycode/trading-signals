@@ -74,6 +74,7 @@ export class IbkrBroker extends Broker implements CandleFeed {
   #gatewayState?: IbkrGatewayState | undefined;
   readonly #credentials?: IbkrBrokerOptions | undefined;
   readonly #overnight: boolean;
+  readonly #onAccountIdResolved?: ((accountId: string) => void) | undefined;
   readonly #timeInForce: typeof IbkrTimeInForce.DAY | typeof IbkrTimeInForce.GTC;
   readonly #marketData: MarketDataSource;
   readonly #conids: IbkrConidResolver;
@@ -109,6 +110,7 @@ export class IbkrBroker extends Broker implements CandleFeed {
     this.#currencies = new IbkrCurrencyResolver({api: this.#api, getAccountId: () => this.getAccountId()});
     this.#marketData = options?.marketData ?? new IbkrMarketData({api: this.#api, conids: this.#conids});
     this.#overnight = options?.overnight ?? false;
+    this.#onAccountIdResolved = options?.onAccountIdResolved;
     this.#timeInForce = options?.timeInForce ?? IbkrTimeInForce.GTC;
     this.#requestedAccountId = options?.accountId;
     this.#paper = options?.paper;
@@ -141,6 +143,7 @@ export class IbkrBroker extends Broker implements CandleFeed {
     this.#gatewayPromise ??= import('./gateway/IbkrGatewayLauncher.js').then(({IbkrGatewayLauncher}) =>
       IbkrGatewayLauncher.for({
         account: credentials.account ?? '',
+        accountId: credentials.accountId,
         gatewayUrl: credentials.gatewayUrl,
         onStateChange: state => {
           this.#gatewayState = state;
@@ -187,12 +190,24 @@ export class IbkrBroker extends Broker implements CandleFeed {
    * name one, because a session already knows which account it serves.
    */
   async getAccountId(): Promise<string> {
-    this.#accountIdPromise ??= resolveIbkrAccountId({
+    this.#accountIdPromise ??= this.#resolveAccountId();
+    return this.#accountIdPromise;
+  }
+
+  async #resolveAccountId(): Promise<string> {
+    const accountId = await resolveIbkrAccountId({
       api: this.#api,
       paper: this.#paper,
       requested: this.#requestedAccountId,
     });
-    return this.#accountIdPromise;
+
+    // Enrollment starts without an account id. Once the credentialed session reveals it, bind the
+    // shared launcher before another broker can mistake this gateway for an unowned session.
+    const gateway = this.#gatewayPromise ? await this.#gatewayPromise : undefined;
+    gateway?.bindAccountId(accountId);
+    this.#onAccountIdResolved?.(accountId);
+
+    return accountId;
   }
 
   /** Resolves a ticker to IBKR's numeric contract id, which every other endpoint is keyed by. */

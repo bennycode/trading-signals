@@ -16,6 +16,8 @@ const secret = (field: string) =>
 export const accounts = sqliteTable('accounts', {
   apiKey: secret('apiKey').notNull(),
   apiSecret: secret('apiSecret').notNull(),
+  /** Broker-issued identity established while the credentials are authenticated in isolation. */
+  brokerAccountId: text('brokerAccountId'),
   createdAt: text('createdAt').default('CURRENT_TIMESTAMP'),
   exchange: text('exchange').notNull(),
   id: integer('id').primaryKey({autoIncrement: true}),

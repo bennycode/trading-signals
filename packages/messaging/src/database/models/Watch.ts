@@ -1,7 +1,7 @@
-import {eq, asc, inArray} from 'drizzle-orm';
+import {eq, asc, inArray, and} from 'drizzle-orm';
 import {db} from '../initializeDatabase.js';
 import type {Watch as WatchType, NewWatch} from '../schema.js';
-import {watches} from '../schema.js';
+import {accounts, watches} from '../schema.js';
 
 export type WatchAttributes = WatchType;
 export type WatchCreationAttributes = Omit<NewWatch, 'id' | 'createdAt'>;
@@ -13,6 +13,15 @@ export class Watch {
 
   static findByPk(id: number): WatchType | undefined {
     return db.select().from(watches).where(eq(watches.id, id)).get();
+  }
+
+  static findByUserIdAndId(userId: string, id: number): WatchType | undefined {
+    return db
+      .select({watch: watches})
+      .from(watches)
+      .innerJoin(accounts, eq(watches.accountId, accounts.id))
+      .where(and(eq(accounts.userId, userId), eq(watches.id, id)))
+      .get()?.watch;
   }
 
   static findAllOrderedById(): WatchType[] {

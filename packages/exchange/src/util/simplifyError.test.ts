@@ -84,4 +84,80 @@ describe('simplifyError', () => {
       expect(serialised).not.toContain(FAKE_SECRET);
     }
   });
+
+  it('removes query credentials from the effective response URL', async () => {
+    const FAKE_KEY = 'FAKE-ALPHA-VANTAGE-KEY';
+    const client = createClientThatFailsWith(
+      buildAxiosError({
+        config: {headers: new AxiosHeaders(), url: '/query'},
+        response: {
+          config: {headers: new AxiosHeaders()},
+          data: {message: 'forbidden'},
+          headers: {},
+          request: {
+            res: {
+              responseUrl: `https://www.alphavantage.co/query?function=TIME_SERIES_DAILY&apikey=${FAKE_KEY}`,
+            },
+          },
+          status: 403,
+          statusText: 'Forbidden',
+        },
+      })
+    );
+
+    try {
+      await client.get('/query');
+      expect.fail('expected request to reject');
+    } catch (caught) {
+      if (!(caught instanceof SimplifiedHttpError)) {
+        throw caught;
+      }
+      expect(caught).toMatchObject({
+        data: {message: 'forbidden'},
+        status: 403,
+        url: 'https://www.alphavantage.co/query',
+      });
+      expect(caught.message).toBe(
+        '403 Forbidden at https://www.alphavantage.co/query: {"message":"forbidden"}'
+      );
+      expect(caught.message).not.toContain(FAKE_KEY);
+    }
+  });
+
+  it('removes query credentials from the request URL fallback', async () => {
+    const FAKE_KEY = 'FAKE-EODHD-KEY';
+    const client = createClientThatFailsWith(
+      buildAxiosError({
+        config: {
+          headers: new AxiosHeaders(),
+          url: `/api/eod/AAPL.US?fmt=json&api_token=${FAKE_KEY}#response`,
+        },
+        response: {
+          config: {headers: new AxiosHeaders()},
+          data: {message: 'unauthorized'},
+          headers: {},
+          status: 401,
+          statusText: 'Unauthorized',
+        },
+      })
+    );
+
+    try {
+      await client.get('/api/eod/AAPL.US');
+      expect.fail('expected request to reject');
+    } catch (caught) {
+      if (!(caught instanceof SimplifiedHttpError)) {
+        throw caught;
+      }
+      expect(caught).toMatchObject({
+        data: {message: 'unauthorized'},
+        status: 401,
+        url: '/api/eod/AAPL.US#response',
+      });
+      expect(caught.message).toBe(
+        '401 Unauthorized at /api/eod/AAPL.US#response: {"message":"unauthorized"}'
+      );
+      expect(caught.message).not.toContain(FAKE_KEY);
+    }
+  });
 });

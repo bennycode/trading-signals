@@ -11,7 +11,7 @@ export class SimplifiedHttpError extends Error {
   }) {
     const status = params.status ?? 0;
     const statusText = params.statusText ?? 'Unknown Error';
-    const url = params.url ?? 'Unknown URL';
+    const url = withoutQuery(params.url) ?? 'Unknown URL';
     const bodyText = typeof params.data === 'string' ? params.data : JSON.stringify(params.data);
     super(`${status} ${statusText} at ${url}: ${bodyText}`);
     this.name = 'SimplifiedHttpError';
@@ -19,4 +19,17 @@ export class SimplifiedHttpError extends Error {
     this.data = params.data;
     this.url = url;
   }
+}
+
+/** Query strings can contain credentials and must not be retained in errors or their messages. */
+function withoutQuery(url: string | undefined): string | undefined {
+  if (url === undefined) {
+    return undefined;
+  }
+  const queryStart = url.indexOf('?');
+  const fragmentStart = url.indexOf('#');
+  if (queryStart === -1 || (fragmentStart !== -1 && fragmentStart < queryStart)) {
+    return url;
+  }
+  return url.slice(0, queryStart) + (fragmentStart === -1 ? '' : url.slice(fragmentStart));
 }

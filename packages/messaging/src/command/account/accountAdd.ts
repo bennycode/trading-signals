@@ -1,5 +1,5 @@
 import {getAuthenticatedBrokerClient} from '@typedtrader/exchange';
-import {buildMarketDataFromAccount} from '../../broker/getAccountBrokerClient.js';
+import {buildMarketDataFromAccount, getVerifiedBrokerAccountId} from '../../broker/getAccountBrokerClient.js';
 import {Account} from '../../database/models/Account.js';
 
 /*
@@ -41,14 +41,16 @@ export async function accountAdd(request: string, userId: string) {
       marketData = buildMarketDataFromAccount(source);
     }
 
-    await getAuthenticatedBrokerClient(
+    const client = await getAuthenticatedBrokerClient(
       {apiKey, apiSecret, exchangeId: exchange, isPaper},
       marketData ? {marketData} : undefined
     );
+    const brokerAccountId = await getVerifiedBrokerAccountId(client);
 
     const account = Account.create({
       apiKey,
       apiSecret,
+      brokerAccountId,
       exchange,
       isPaper,
       marketDataAccountId,

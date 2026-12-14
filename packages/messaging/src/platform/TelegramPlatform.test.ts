@@ -383,6 +383,36 @@ describe('TelegramPlatform', () => {
       return call[1];
     };
 
+    const findAuthMiddleware = () => {
+      const middleware = mockUse.mock.calls[1]?.[0];
+      if (typeof middleware !== 'function') {
+        throw new Error('authorization middleware was not registered');
+      }
+      return middleware;
+    };
+
+    it.each([
+      {chat: {id: -100, type: 'group'}, label: 'group'},
+      {chat: {id: -200, type: 'supergroup'}, label: 'supergroup'},
+      {chat: {id: 222, type: 'private'}, label: 'another private chat'},
+    ])('blocks owner updates from $label before conversations run', async ({chat}) => {
+      new TelegramPlatform('bot-token', '111');
+      const next = vi.fn().mockResolvedValue(undefined);
+
+      await findAuthMiddleware()({chat, from: {id: 111}}, next);
+
+      expect(next).not.toHaveBeenCalled();
+    });
+
+    it('allows owner updates from their one-to-one private chat', async () => {
+      new TelegramPlatform('bot-token', '111');
+      const next = vi.fn().mockResolvedValue(undefined);
+
+      await findAuthMiddleware()({chat: {id: 111, type: 'private'}, from: {id: 111}}, next);
+
+      expect(next).toHaveBeenCalledOnce();
+    });
+
     it('blocks unauthorized senders when ownerIds is set', async () => {
       const platform = new TelegramPlatform('bot-token', '111,222');
 

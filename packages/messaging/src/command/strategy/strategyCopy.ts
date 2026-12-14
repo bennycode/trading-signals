@@ -36,20 +36,14 @@ export const strategyCopy = async (request: string, userId: string): Promise<Str
 
   try {
     const sourceId = assertId(sourceIdStr);
-    const source = Strategy.findByPk(sourceId);
-    if (source && isAccountStrategy(source.strategyName)) {
-      return {message: 'A strategy that trades a whole account cannot be copied. Add a new one with /strategyAdd.'};
-    }
-
+    const source = Strategy.findByUserIdAndId(userId, sourceId);
     if (!source) {
       return {message: `Strategy with ID "${sourceId}" not found`};
     }
 
-    /*
-     * Security: verify the source strategy's account belongs to the user
-     * before exposing its config to a copy operation.
-     */
-    getAccountOrError(userId, source.accountId);
+    if (isAccountStrategy(source.strategyName)) {
+      return {message: 'A strategy that trades a whole account cannot be copied. Add a new one with /strategyAdd.'};
+    }
 
     const targetAccountId = assertId(targetAccountIdStr);
     const targetAccount = getAccountOrError(userId, targetAccountId);

@@ -1,5 +1,5 @@
 import {getAuthenticatedBrokerClient} from '@typedtrader/exchange';
-import {buildMarketDataFromAccount} from '../../broker/getAccountBrokerClient.js';
+import {buildMarketDataFromAccount, getVerifiedBrokerAccountId} from '../../broker/getAccountBrokerClient.js';
 import {Account} from '../../database/models/Account.js';
 import {assertId} from '../../validation/assertId.js';
 import {getAccountOrError} from '../../validation/getAccountOrError.js';
@@ -40,7 +40,7 @@ export async function accountEdit(request: string, userId: string): Promise<Acco
       marketData = buildMarketDataFromAccount(source);
     }
 
-    await getAuthenticatedBrokerClient(
+    const client = await getAuthenticatedBrokerClient(
       {
         apiKey,
         apiSecret,
@@ -49,8 +49,9 @@ export async function accountEdit(request: string, userId: string): Promise<Acco
       },
       marketData ? {marketData} : undefined
     );
+    const brokerAccountId = await getVerifiedBrokerAccountId(client);
 
-    Account.update(accountId, {apiKey, apiSecret});
+    Account.update(accountId, {apiKey, apiSecret, brokerAccountId});
 
     return {
       accountId,

@@ -50,6 +50,8 @@ const RESEND_INTERVAL_MS = 90_000;
 
 export interface IbkrLoginOptions {
   account: string;
+  /** SHA-256 SPKI for the private certificate generated for this managed gateway process. */
+  certificateSpki: string;
   gatewayUrl: string;
   /**
    * Whether to log in in paper trading mode.
@@ -84,7 +86,7 @@ export async function isAuthenticated(gatewayUrl: string): Promise<boolean> {
  * request will work. IB Key sends a push, so the wait after submitting is a wait for a human.
  */
 export async function loginToIbkrGateway(options: IbkrLoginOptions): Promise<void> {
-  const {account, gatewayUrl, password, screenshotPath} = options;
+  const {account, certificateSpki, gatewayUrl, password, screenshotPath} = options;
   const twoFactorMethod = options.twoFactorMethod ?? 'IB Key';
   const twoFactorTimeoutMs = options.twoFactorTimeoutMs ?? 240_000;
 
@@ -92,14 +94,13 @@ export async function loginToIbkrGateway(options: IbkrLoginOptions): Promise<voi
 
   try {
     const chromium = await loadChromium();
-    browser = await chromium.launch();
+    browser = await chromium.launch({args: [`--ignore-certificate-errors-spki-list=${certificateSpki}`]});
     /*
-     * The gateway's certificate is self-signed, so a loopback connection has no chain to verify
-     * and verification has to be off. Anywhere else it stays on, and for a stronger reason than
-     * in `IbkrAPI`: this page is where the IBKR password is typed, so accepting any certificate
-     * on a remote gateway would hand the credentials to whoever answered.
+     * The gateway's certificate is self-signed, but Chromium only exempts the fresh SPKI generated
+     * for the process we started. A different process on the same loopback origin therefore fails
+     * TLS before it can present username or password fields.
      */
-    const context = await browser.newContext({ignoreHTTPSErrors: IbkrAPI.isLoopback(gatewayUrl)});
+    const context = await browser.newContext();
     const page = await context.newPage();
 
     await page.goto(`${gatewayUrl}/sso/Login?forwardTo=22&RL=1&ip2loc=on`, {waitUntil: 'domcontentloaded'});
@@ -108,7 +109,9 @@ export async function loginToIbkrGateway(options: IbkrLoginOptions): Promise<voi
       await selectPaperMode(page);
     }
 
+    assertGatewayOrigin(page, gatewayUrl);
     await page.locator(SELECTOR.username).fill(account);
+    assertGatewayOrigin(page, gatewayUrl);
     await page.locator(SELECTOR.password).fill(password);
     await page.locator(SELECTOR.submit).click();
 
@@ -139,6 +142,18 @@ export async function loginToIbkrGateway(options: IbkrLoginOptions): Promise<voi
     );
   } finally {
     await browser?.close();
+  }
+}
+
+/** Refuses redirects before either half of the credential pair is written into the page. */
+function assertGatewayOrigin(page: Page, gatewayUrl: string): void {
+  const expectedOrigin = new URL(gatewayUrl).origin;
+  const currentUrl = page.url();
+
+  if (new URL(currentUrl).origin !== expectedOrigin) {
+    throw new Error(
+      `Refusing to send IBKR credentials because the gateway login left "${expectedOrigin}" for "${currentUrl}".`
+    );
   }
 }
 

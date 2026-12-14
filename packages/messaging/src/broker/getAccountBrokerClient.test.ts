@@ -1,5 +1,5 @@
 import {assert, describe, it, expect, vi, beforeEach} from 'vitest';
-import type {AlpacaBroker, AlpacaMarketData, getBrokerClient} from '@typedtrader/exchange';
+import type {AlpacaBroker, AlpacaMarketData, IbkrBroker, getBrokerClient} from '@typedtrader/exchange';
 import type {Account, AccountAttributes} from '../database/models/Account.js';
 
 const {AlpacaMarketDataMock, getBrokerClientMock, mockAccountModel} = vi.hoisted(() => {
@@ -7,14 +7,19 @@ const {AlpacaMarketDataMock, getBrokerClientMock, mockAccountModel} = vi.hoisted
     AlpacaMarketDataMock: vi.fn(function (this: Record<string, unknown>, options: unknown) {
       this.options = options;
     }),
-    getBrokerClientMock: vi.fn((_account?: unknown, _options?: {marketData?: unknown}) => ({broker: true})),
-    mockAccountModel: {findByUserIdAndId: vi.fn()},
+    getBrokerClientMock: vi.fn(
+      (_account?: unknown, _options?: {marketData?: unknown; onAccountIdResolved?: (accountId: string) => void}) => ({
+        broker: true,
+      })
+    ),
+    mockAccountModel: {findByUserIdAndId: vi.fn(), update: vi.fn()},
   };
 });
 
 vi.mock(import('@typedtrader/exchange'), () => ({
   AlpacaBroker: {NAME: 'Alpaca'} as unknown as typeof AlpacaBroker,
   AlpacaMarketData: AlpacaMarketDataMock as unknown as typeof AlpacaMarketData,
+  IbkrBroker: class {} as unknown as typeof IbkrBroker,
   getBrokerClient: getBrokerClientMock as unknown as typeof getBrokerClient,
 }));
 
@@ -28,6 +33,7 @@ function makeAccount(overrides: Partial<AccountAttributes> = {}): AccountAttribu
   return {
     apiKey: 'key',
     apiSecret: 'secret',
+    brokerAccountId: null,
     createdAt: null,
     exchange: 'Alpaca',
     id: 1,
@@ -56,6 +62,40 @@ describe('getAccountBrokerClient', () => {
       {apiKey: 'key', apiSecret: 'secret', exchangeId: 'Alpaca', isPaper: true},
       undefined
     );
+  });
+
+  it('passes the persisted broker identity to an IBKR client', () => {
+    const account = makeAccount({brokerAccountId: 'DU1234567', exchange: 'InteractiveBrokers'});
+
+    getAccountBrokerClient(account);
+
+    expect(getBrokerClientMock).toHaveBeenCalledWith(
+      {
+        accountId: 'DU1234567',
+        apiKey: 'key',
+        apiSecret: 'secret',
+        exchangeId: 'InteractiveBrokers',
+        isPaper: true,
+      },
+      undefined
+    );
+  });
+
+  it('persists an IBKR identity discovered for a migrated account', () => {
+    const account = makeAccount({brokerAccountId: null, exchange: 'InteractiveBrokers'});
+
+    getAccountBrokerClient(account);
+    const [, options] = getBrokerClientMock.mock.calls[0] ?? [];
+    options?.onAccountIdResolved?.('DU7654321');
+
+    expect(mockAccountModel.update).toHaveBeenCalledWith(1, {brokerAccountId: 'DU7654321'});
+  });
+
+  it('refuses a stored IBKR row without credentials', () => {
+    const account = makeAccount({apiKey: '', apiSecret: '', exchange: 'InteractiveBrokers'});
+
+    expect(() => getAccountBrokerClient(account)).toThrow(/gateway principal cannot be verified/);
+    expect(getBrokerClientMock).not.toHaveBeenCalled();
   });
 
   it('resolves the referenced account into an AlpacaMarketData and passes it through', () => {
