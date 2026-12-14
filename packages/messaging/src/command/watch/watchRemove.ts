@@ -1,6 +1,5 @@
 import {Watch} from '../../database/models/Watch.js';
 import {assertId} from '../../validation/assertId.js';
-import {getAccountOrError} from '../../validation/getAccountOrError.js';
 
 export interface WatchRemoveResult {
   message: string;
@@ -11,14 +10,11 @@ export interface WatchRemoveResult {
 export const watchRemove = async (request: string, userId: string): Promise<WatchRemoveResult> => {
   try {
     const watchId = assertId(request);
-    const watch = Watch.findByPk(watchId);
+    const watch = Watch.findByUserIdAndId(userId, watchId);
 
     if (!watch) {
       return {message: `Watch with ID "${watchId}" not found`};
     }
-
-    // Security: verify the watch's account belongs to the user
-    getAccountOrError(userId, watch.accountId);
 
     Watch.destroy(watchId);
 

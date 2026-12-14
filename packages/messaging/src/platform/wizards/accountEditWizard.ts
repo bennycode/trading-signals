@@ -1,5 +1,5 @@
 import {getAuthenticatedBrokerClient} from '@typedtrader/exchange';
-import {buildMarketDataFromAccount} from '../../broker/getAccountBrokerClient.js';
+import {buildMarketDataFromAccount, getVerifiedBrokerAccountId} from '../../broker/getAccountBrokerClient.js';
 import {Account} from '../../database/models/Account.js';
 import {logger} from '../../logger.js';
 import {restartAccountSessions, type StrategyMonitor, type WatchMonitor} from '../../service/index.js';
@@ -104,11 +104,12 @@ export function makeAccountEditWizard(deps: {
           marketData = buildMarketDataFromAccount(source);
         }
 
-        await getAuthenticatedBrokerClient(
+        const client = await getAuthenticatedBrokerClient(
           {apiKey, apiSecret, exchangeId: account.exchange, isPaper: account.isPaper},
           marketData ? {marketData} : undefined
         );
-        Account.update(account.id, {apiKey, apiSecret});
+        const brokerAccountId = await getVerifiedBrokerAccountId(client);
+        Account.update(account.id, {apiKey, apiSecret, brokerAccountId});
         return {ok: true as const};
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error';

@@ -1,18 +1,15 @@
 import {Strategy} from '../../database/models/Strategy.js';
 import {assertId} from '../../validation/assertId.js';
-import {getAccountOrError} from '../../validation/getAccountOrError.js';
 
 // Request Example: "5"
 export const strategyConfig = async (request: string, userId: string) => {
   try {
     const strategyId = assertId(request);
-    const row = Strategy.findByPk(strategyId);
+    const row = Strategy.findByUserIdAndId(userId, strategyId);
 
     if (!row) {
       return `Strategy with ID "${strategyId}" not found`;
     }
-
-    getAccountOrError(userId, row.accountId);
 
     const header = `Config for strategy "${strategyId}" (${row.strategyName} on ${row.pair}):`;
     const pretty = JSON.stringify(JSON.parse(row.config), null, 2);

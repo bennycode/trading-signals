@@ -1,6 +1,5 @@
 import {Strategy} from '../../database/models/Strategy.js';
 import {assertId} from '../../validation/assertId.js';
-import {getAccountOrError} from '../../validation/getAccountOrError.js';
 
 export interface StrategyRemoveResult {
   message: string;
@@ -18,14 +17,11 @@ export const strategyRemove = async (
 ): Promise<StrategyRemoveResult> => {
   try {
     const strategyId = assertId(request);
-    const row = Strategy.findByPk(strategyId);
+    const row = Strategy.findByUserIdAndId(userId, strategyId);
 
     if (!row) {
       return {message: `Strategy with ID "${strategyId}" not found`};
     }
-
-    // Security: verify the strategy's account belongs to the user
-    getAccountOrError(userId, row.accountId);
 
     await stop(strategyId);
     Strategy.destroy(strategyId);

@@ -1,6 +1,7 @@
 import {spawn, type ChildProcess} from 'node:child_process';
+import {createHash, randomBytes, X509Certificate} from 'node:crypto';
 import {existsSync} from 'node:fs';
-import {mkdir, readFile, rm, writeFile} from 'node:fs/promises';
+import {chmod, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {Readable} from 'node:stream';
 import {IbkrAPI} from '../api/IbkrAPI.js';
@@ -33,6 +34,11 @@ export const GATEWAY_URL = IbkrAPI.URL_GATEWAY;
 
 /** Re-checked this often; a lapsed session is logged in again. */
 const MAINTENANCE_INTERVAL_MS = 60_000;
+
+/** A spawned gateway plus the certificate identity its login browser is allowed to trust. */
+export interface StartedGateway extends ChildProcess {
+  readonly certificateSpki: string;
+}
 
 /**
  * Points IBKR's own config at the port this client talks to.
@@ -79,7 +85,21 @@ export async function ensureGateway(dir: string = GATEWAY_DIR): Promise<void> {
 }
 
 /** Starts the gateway and resolves once it answers, so a login is not attempted against a dead port. */
-export async function startGateway(dir: string = GATEWAY_DIR): Promise<ChildProcess> {
+export async function startGateway(dir: string = GATEWAY_DIR): Promise<StartedGateway> {
+  /*
+   * Recheck at the process boundary, after a possible download. The launcher already refuses a
+   * listener before downloading, but that can take long enough for another process to claim the
+   * port. Treating that process's status response as our child's readiness would send credentials
+   * to a service we did not start.
+   */
+  if (await isListening(GATEWAY_URL)) {
+    throw new Error(
+      `Refusing to start the IBKR gateway because "${GATEWAY_URL}" already has a listener. Stop the existing service before using automated login.`
+    );
+  }
+
+  const certificateSpki = await configureManagedCertificate(dir);
+
   /*
    * `detached` puts the shell and the `java` it starts in one process group, which is what
    * {@link stopGateway} needs to take both down together.
@@ -96,13 +116,85 @@ export async function startGateway(dir: string = GATEWAY_DIR): Promise<ChildProc
   const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
     if (await isListening(GATEWAY_URL)) {
-      return child;
+      return Object.assign(child, {certificateSpki});
     }
     await delay(1_000);
   }
 
   stopGateway(child);
   throw new Error('The gateway did not start listening within 60s.');
+}
+
+/**
+ * Gives this launch a private certificate and returns Chromium's SHA-256 SPKI allow-list value.
+ *
+ * The downloaded certificate cannot identify our process: every installation receives the same
+ * keystore and its password is in conf.yaml. A fresh key makes a process that wins the port race
+ * fail Chromium's TLS check before the login DOM receives credentials. The directory is private
+ * before key generation, so another local principal cannot copy the generated private key.
+ */
+async function configureManagedCertificate(dir: string): Promise<string> {
+  const rootDir = join(dir, 'root');
+  const certificateFileName = '.managed-gateway.jks';
+  const certificatePath = join(rootDir, certificateFileName);
+  const password = randomBytes(24).toString('base64url');
+
+  await chmod(rootDir, 0o700);
+  await rm(certificatePath, {force: true});
+  await run('keytool', [
+    '-genkeypair',
+    '-alias',
+    'managed-gateway',
+    '-keyalg',
+    'RSA',
+    '-keysize',
+    '2048',
+    '-validity',
+    '2',
+    '-dname',
+    'CN=localhost',
+    '-ext',
+    'SAN=DNS:localhost,IP:127.0.0.1',
+    '-storetype',
+    'JKS',
+    '-keystore',
+    certificatePath,
+    '-storepass',
+    password,
+    '-keypass',
+    password,
+    '-noprompt',
+  ]);
+  await chmod(certificatePath, 0o600);
+
+  const certificatePem = await runWithOutput('keytool', [
+    '-exportcert',
+    '-rfc',
+    '-alias',
+    'managed-gateway',
+    '-keystore',
+    certificatePath,
+    '-storepass',
+    password,
+  ]);
+  const publicKey = new X509Certificate(certificatePem).publicKey.export({format: 'der', type: 'spki'});
+  const certificateSpki = createHash('sha256').update(publicKey).digest('base64');
+
+  const configPath = join(rootDir, 'conf.yaml');
+  const current = await readFile(configPath, 'utf8');
+  const withCertificate = replaceRequiredConfig(current, 'sslCert', certificateFileName, configPath);
+  const updated = replaceRequiredConfig(withCertificate, 'sslPwd', password, configPath);
+  await writeFile(configPath, updated);
+
+  return certificateSpki;
+}
+
+function replaceRequiredConfig(config: string, key: string, value: string, configPath: string): string {
+  const pattern = new RegExp(`^(\\s*${key}:\\s*).*$`, 'm');
+  if (!pattern.test(config)) {
+    throw new Error(`"${configPath}" has no \`${key}\` to configure the managed gateway certificate.`);
+  }
+  return config.replace(pattern, `$1${value}`);
 }
 
 /**
@@ -152,6 +244,20 @@ async function run(command: string, args: string[]): Promise<void> {
   });
 }
 
+async function runWithOutput(command: string, args: string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {stdio: ['ignore', 'pipe', 'inherit']});
+    const output: Buffer[] = [];
+    child.stdout.on('data', (chunk: Buffer) => output.push(chunk));
+    child.on('error', reject);
+    child.on('exit', code =>
+      code === 0
+        ? resolve(Buffer.concat(output).toString('utf8'))
+        : reject(new Error(`${command} exited with ${code}.`))
+    );
+  });
+}
+
 /**
  * Starts the gateway, logs in, and keeps the session alive until interrupted.
  *
@@ -191,6 +297,7 @@ export async function runGateway(options: {
     );
     await loginToIbkrGateway({
       account: options.account,
+      certificateSpki: child.certificateSpki,
       gatewayUrl: GATEWAY_URL,
       paper: options.paper,
       password: options.password,

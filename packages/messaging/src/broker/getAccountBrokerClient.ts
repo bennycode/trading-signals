@@ -2,6 +2,7 @@ import {
   AlpacaBroker,
   AlpacaMarketData,
   getBrokerClient,
+  IbkrBroker,
   type Broker,
   type CandleFeed,
   type MarketDataSource,
@@ -66,14 +67,33 @@ function resolveMarketData(account: AccountAttributes): MarketDataSource | undef
  * credentials, so Trading212 (and any other feed-less broker) gets its data source resolved.
  */
 export function getAccountBrokerClient(account: AccountAttributes): Broker & CandleFeed {
+  if (account.exchange === IbkrBroker.NAME && (!account.apiKey || !account.apiSecret)) {
+    throw new Error(
+      `Stored IBKR account "${account.name}" has no username and password, so its gateway principal cannot be verified. Reconnect the account with credentials.`
+    );
+  }
+
   const marketData = resolveMarketData(account);
+  const onAccountIdResolved =
+    account.exchange === IbkrBroker.NAME && !account.brokerAccountId
+      ? (brokerAccountId: string) => {
+          Account.update(account.id, {brokerAccountId});
+        }
+      : undefined;
+
   return getBrokerClient(
     {
+      ...(account.brokerAccountId ? {accountId: account.brokerAccountId} : {}),
       apiKey: account.apiKey,
       apiSecret: account.apiSecret,
       exchangeId: account.exchange,
       isPaper: account.isPaper,
     },
-    marketData ? {marketData} : undefined
+    marketData || onAccountIdResolved ? {marketData, onAccountIdResolved} : undefined
   );
+}
+
+/** The durable identity to store after a connection test; only IBKR needs one for session binding. */
+export async function getVerifiedBrokerAccountId(client: Broker): Promise<string | null> {
+  return client instanceof IbkrBroker ? client.getAccountId() : null;
 }

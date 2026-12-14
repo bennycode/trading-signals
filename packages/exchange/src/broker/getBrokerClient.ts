@@ -17,6 +17,13 @@ import {getTrading212Client} from './trading212/getTrading212Client.js';
  * both and {@link BrokerAccount.apiKey} is always the identifier.
  */
 export interface BrokerAccount {
+  /**
+   * The broker's own durable account identifier, once credentials have been verified.
+   *
+   * IBKR uses this to prove that a still-authenticated local gateway belongs to this stored
+   * principal. Other brokers already authenticate every request and ignore it.
+   */
+  accountId?: string | undefined;
   /** Which broker serves the account, i.e. one of the brokers' `NAME` constants. */
   exchangeId: string;
   /** Names the account: an API key, or a username at a broker that issues no keys. */
@@ -49,6 +56,8 @@ export interface BrokerClientOptions {
    * override, which is how an instrument they have no bars for still gets a feed.
    */
   marketData?: MarketDataSource | undefined;
+  /** Persists an IBKR account identity discovered after a credentialed login. */
+  onAccountIdResolved?: ((accountId: string) => void) | undefined;
 }
 
 export function getBrokerClient(account: BrokerAccount, options?: BrokerClientOptions): Broker & CandleFeed {
@@ -85,13 +94,16 @@ export function getBrokerClient(account: BrokerAccount, options?: BrokerClientOp
        * there is a session, it is the check that refuses one on the side the caller did not ask
        * for, whoever brought that session up.
        *
-       * The account id is discovered from the session, and candles come from IBKR's own history
-       * endpoint unless a different feed is supplied.
+       * A previously verified account id is passed back to bind later sessions to the same
+       * principal. It is discovered during first enrollment, and candles come from IBKR's own
+       * history endpoint unless a different feed is supplied.
        */
       return getIbkrClient({
         ...(account.apiKey ? {account: account.apiKey} : {}),
+        accountId: account.accountId,
         gatewayUrl: options?.gatewayUrl,
         marketData: options?.marketData,
+        onAccountIdResolved: options?.onAccountIdResolved,
         paper: account.isPaper,
         ...(account.apiSecret ? {password: account.apiSecret} : {}),
       });

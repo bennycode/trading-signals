@@ -4,25 +4,58 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: false
 
 jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 'Checkout Repository'
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: 'Setup Node'
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - name: 'Install Dependencies Without Scripts'
+        run: npm ci --ignore-scripts
+      - name: 'Audit Signatures'
+        run: npm audit signatures
+      - name: 'Rebuild Verified Dependencies'
+        run: npm rebuild
+      - name: 'Lint and Test'
+        run: |
+          npm run lint
+          npm test
+      - name: 'Build Packages'
+        run: npm run dist
+      - name: 'Upload Verified Packages'
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-packages
+          path: packages/*/dist
+          if-no-files-found: error
+          retention-days: 1
   release:
+    environment:
+      name: release
+    needs: verify
+    permissions:
+      contents: write
+      id-token: write
     runs-on: ubuntu-latest
     steps:
       - name: 'Checkout Repository'
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-          # Create PAT at:
-          # https://github.com/settings/personal-access-tokens
-          # Repository permissions: "Contents" (Read and write)
-          token: ${{ secrets.RELEASE_TOKEN }}
+          persist-credentials: false
       # A fresh runner has no git identity, so lerna's version commit fails with
       # "empty ident name" before it can tag or publish anything.
       - name: 'Configure Git Identity'
@@ -34,22 +67,27 @@ jobs:
         with:
           node-version-file: '.nvmrc'
           cache: 'npm'
-      - name: 'Install Dependencies'
-        run: npm ci
+      - name: 'Install Dependencies Without Scripts'
+        run: npm ci --ignore-scripts
       - name: 'Audit Signatures'
         run: npm audit signatures
-      - name: 'Lint and Test'
-        run: |
-          npm run lint
-          npm test
-      - name: 'Build Packages'
-        run: npm run dist
+      - name: 'Download Verified Packages'
+        uses: actions/download-artifact@v7
+        with:
+          name: release-packages
+          path: packages
       - name: 'Publish Packages'
-        run: npx lerna publish --yes
+        run: |
+          gh auth setup-git
+          ./node_modules/.bin/lerna publish --yes
         env:
-          # Required by createRelease in lerna.json. Uses the PAT rather than
-          # github.token so the releases are attributed to the same person as
-          # the publish commit. npm auth is unrelated and comes from OIDC.
+          # Create PAT at:
+          # https://github.com/settings/personal-access-tokens
+          # Repository permissions: "Contents" (Read and write)
+          #
+          # gh exposes the PAT to git only for this step. Lerna also uses it for
+          # createRelease in lerna.json, preserving release attribution. npm
+          # authentication is unrelated and comes from OIDC.
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
       - name: 'Write Job Summary'
         if: always()

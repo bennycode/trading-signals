@@ -1,5 +1,5 @@
 import {describe, it, expect, vi, beforeEach} from 'vitest';
-import type {getBrokerClient, TradingPair} from '@typedtrader/exchange';
+import type {getBrokerClient, IbkrBroker, TradingPair} from '@typedtrader/exchange';
 import type {MessagingPlatform} from '../platform/MessagingPlatform.js';
 import type {Account} from '../database/models/Account.js';
 import type {Watch, WatchAttributes} from '../database/models/Watch.js';
@@ -22,6 +22,7 @@ const {mockAccountModel, mockExchange, mockWatchModel} = vi.hoisted(() => ({
 
 vi.mock(import('@typedtrader/exchange'), () => ({
   getBrokerClient: vi.fn(() => mockExchange) as unknown as typeof getBrokerClient,
+  IbkrBroker: {NAME: 'InteractiveBrokers'} as unknown as typeof IbkrBroker,
   TradingPair: {fromString: vi.fn(() => ({base: 'BTC', counter: 'USD'}))} as unknown as typeof TradingPair,
 }));
 

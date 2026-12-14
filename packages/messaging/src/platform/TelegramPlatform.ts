@@ -74,13 +74,24 @@ export class TelegramPlatform implements MessagingPlatform {
     this.#bot.use(lowercaseCommandMiddleware);
 
     /*
-     * Drop unauthorized updates before they reach the conversations plugin or
-     * any command / callback handler. This is the global gate — individual
-     * handlers still call `#authorizedUserId` to obtain the prefixed userId,
-     * but they can trust the middleware has already turned away non-owners.
+     * Drop unauthorized or non-private updates before they reach the
+     * conversations plugin or any command / callback handler. Restricting the
+     * bot to the owner's one-to-one chat keeps credential-bearing account
+     * wizards out of groups, where other participants could read the messages.
+     *
+     * This is the global gate — individual handlers still call
+     * `#authorizedUserId` to obtain the prefixed userId, but they can trust the
+     * middleware has already turned away non-owners and shared chats.
      */
     this.#bot.use(async (ctx, next) => {
       if (this.#authorizedUserId(ctx) === null) {
+        return;
+      }
+      if (ctx.chat?.type !== 'private' || ctx.chat.id !== ctx.from?.id) {
+        logger.warn(
+          {chatId: ctx.chat?.id, chatType: ctx.chat?.type, senderId: ctx.from?.id},
+          'Ignoring Telegram update outside owner private chat'
+        );
         return;
       }
       await next();
