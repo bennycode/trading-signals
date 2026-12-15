@@ -1,3 +1,4 @@
+import {indicatorExample} from '../../utils/indicatorExample';
 import {Chart as HighchartsChart} from '@highcharts/react';
 import {PMO as PMOClass} from 'trading-signals';
 import type {ReactNode} from 'react';
@@ -11,8 +12,10 @@ import {formatDate} from '../../utils/formatDate';
 import {collectPriceData} from '../../utils/renderUtils';
 import type {IndicatorConfig} from '../../utils/types';
 
+const createPMO = indicatorExample(PMOClass);
+
 const renderPMO = (config: IndicatorConfig, selectedCandles: Candle[]) => {
-  const pmo = new PMOClass();
+  const pmo = createPMO();
   const chartDataPMO: ChartDataPoint[] = [];
   const chartDataSignal: ChartDataPoint[] = [];
   const priceData: PriceData[] = [];
@@ -121,7 +124,7 @@ const renderPMO = (config: IndicatorConfig, selectedCandles: Candle[]) => {
 
 export const PMO: IndicatorConfig = {
   color: '#0ea5e9',
-  createIndicator: () => new PMOClass(),
+  createIndicator: createPMO,
   customRender: renderPMO,
   description: 'DecisionPoint Price Momentum Oscillator',
   id: 'pmo',

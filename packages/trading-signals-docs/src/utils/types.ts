@@ -1,3 +1,4 @@
+import type {IndicatorExample} from './indicatorExample';
 import type {ReactElement, ReactNode} from 'react';
 import type {TechnicalIndicator, TrendIndicatorSeries} from 'trading-signals';
 import type {ChartDataPoint} from '../components/Chart';
@@ -23,6 +24,7 @@ export type DemoSignal = ReturnType<TrendIndicatorSeries['getSignal']>;
  * reads them parameterizes `IndicatorConfig<TIndicator>`.
  */
 export type DemoIndicator = Pick<TechnicalIndicator<unknown, never>, 'isStable' | 'getResult' | 'getRequiredInputs'> & {
+  readonly inputShape: TechnicalIndicator<unknown, unknown>['inputShape'];
   interval?: number;
   add(input: DemoIndicatorInput): unknown;
   getSignal?(): DemoSignal;
@@ -41,7 +43,7 @@ interface BaseIndicatorConfig<TIndicator = DemoIndicator> {
   description: string;
   color: string;
   details?: string;
-  createIndicator: () => TIndicator;
+  createIndicator: IndicatorExample<TIndicator>;
 }
 
 export interface SingleIndicatorConfig<

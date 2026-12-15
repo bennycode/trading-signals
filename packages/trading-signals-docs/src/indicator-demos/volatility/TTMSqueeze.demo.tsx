@@ -1,3 +1,4 @@
+import {indicatorExample} from '../../utils/indicatorExample';
 import {CollapsibleCard} from '../../components/CollapsibleCard';
 import {Chart as HighchartsChart} from '@highcharts/react';
 import {TTMSqueeze as TTMSqueezeClass} from 'trading-signals';
@@ -10,6 +11,8 @@ import {SignalBadge} from '../../components/SignalBadge';
 import {formatDate} from '../../utils/formatDate';
 import {collectPriceData} from '../../utils/renderUtils';
 import type {IndicatorConfig} from '../../utils/types';
+
+const createTTMSqueeze = indicatorExample(TTMSqueezeClass);
 
 type HistogramPoint = {x: number; y: number | null; color?: string};
 
@@ -25,7 +28,7 @@ const momentumColor = (momentum: number, previous: number | null) => {
 };
 
 const renderTTMSqueeze = (config: IndicatorConfig, selectedCandles: Candle[]) => {
-  const squeeze = new TTMSqueezeClass();
+  const squeeze = createTTMSqueeze();
   const chartDataMomentum: HistogramPoint[] = [];
   const chartDataSqueeze: HistogramPoint[] = [];
   const priceData: PriceData[] = [];
@@ -154,7 +157,7 @@ const renderTTMSqueeze = (config: IndicatorConfig, selectedCandles: Candle[]) =>
 
 export const TTMSqueeze: IndicatorConfig = {
   color: '#84cc16',
-  createIndicator: () => new TTMSqueezeClass(),
+  createIndicator: createTTMSqueeze,
   customRender: renderTTMSqueeze,
   description: 'TTM Squeeze (Squeeze Momentum)',
   id: 'ttm-squeeze',

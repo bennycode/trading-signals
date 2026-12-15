@@ -1,3 +1,4 @@
+import {indicatorExample} from '../../utils/indicatorExample';
 import {Chart as HighchartsChart} from '@highcharts/react';
 import {QQE as QQEClass} from 'trading-signals';
 import type {ReactNode} from 'react';
@@ -12,7 +13,7 @@ import {collectPriceData} from '../../utils/renderUtils';
 import type {IndicatorConfig} from '../../utils/types';
 
 // The fast preset of the original QQE (RSI 6, smoothing 3, factor 2.618) keeps the warm-up short enough for small datasets
-const createQQE = () => new QQEClass({fastFactor: 2.618, rsiInterval: 6, smoothInterval: 3});
+const createQQE = indicatorExample(QQEClass, {fastFactor: 2.618, rsiInterval: 6, smoothInterval: 3});
 
 const renderQQE = (config: IndicatorConfig, selectedCandles: Candle[]) => {
   const qqe = createQQE();

@@ -1,3 +1,4 @@
+import {indicatorExample} from '../../utils/indicatorExample';
 import {CollapsibleCard} from '../../components/CollapsibleCard';
 import {Chart as HighchartsChart} from '@highcharts/react';
 import {SuperTrend as SuperTrendClass, TradingSignal} from 'trading-signals';
@@ -10,8 +11,10 @@ import {formatDate} from '../../utils/formatDate';
 import {collectPriceData} from '../../utils/renderUtils';
 import type {IndicatorConfig} from '../../utils/types';
 
+const createSuperTrend = indicatorExample(SuperTrendClass);
+
 const renderSuperTrend = (config: IndicatorConfig, selectedCandles: Candle[]) => {
-  const st = new SuperTrendClass();
+  const st = createSuperTrend();
   const chartDataClose: ChartDataPoint[] = [];
   const chartDataUptrend: ChartDataPoint[] = [];
   const chartDataDowntrend: ChartDataPoint[] = [];
@@ -123,7 +126,7 @@ const renderSuperTrend = (config: IndicatorConfig, selectedCandles: Candle[]) =>
 
 export const SuperTrend: IndicatorConfig = {
   color: '#10b981',
-  createIndicator: () => new SuperTrendClass(),
+  createIndicator: createSuperTrend,
   customRender: renderSuperTrend,
   description: 'SuperTrend',
   details:

@@ -1,3 +1,4 @@
+import {indicatorExample} from '../../utils/indicatorExample';
 import {CollapsibleCard} from '../../components/CollapsibleCard';
 import {Chart as HighchartsChart} from '@highcharts/react';
 import {RandomWalkIndex as RandomWalkIndexClass} from 'trading-signals';
@@ -11,8 +12,10 @@ import {formatDate} from '../../utils/formatDate';
 import {collectPriceData} from '../../utils/renderUtils';
 import type {IndicatorConfig} from '../../utils/types';
 
+const createRandomWalkIndex = indicatorExample(RandomWalkIndexClass, 14);
+
 const renderRandomWalkIndex = (config: IndicatorConfig, selectedCandles: Candle[]) => {
-  const rwi = new RandomWalkIndexClass(14);
+  const rwi = createRandomWalkIndex();
   const chartDataHigh: ChartDataPoint[] = [];
   const chartDataLow: ChartDataPoint[] = [];
   const priceData: PriceData[] = [];
@@ -129,7 +132,7 @@ const renderRandomWalkIndex = (config: IndicatorConfig, selectedCandles: Candle[
 
 export const RandomWalkIndex: IndicatorConfig = {
   color: '#10b981',
-  createIndicator: () => new RandomWalkIndexClass(14),
+  createIndicator: createRandomWalkIndex,
   customRender: renderRandomWalkIndex,
   description: 'Random Walk Index',
   details:

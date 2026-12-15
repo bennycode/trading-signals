@@ -1,3 +1,4 @@
+import {indicatorExample} from '../../utils/indicatorExample';
 import {Chart as HighchartsChart} from '@highcharts/react';
 import {ElderRay as ElderRayClass} from 'trading-signals';
 import type {ReactNode} from 'react';
@@ -11,8 +12,10 @@ import {formatDate} from '../../utils/formatDate';
 import {collectPriceData} from '../../utils/renderUtils';
 import type {IndicatorConfig} from '../../utils/types';
 
+const createElderRay = indicatorExample(ElderRayClass, 13);
+
 const renderElderRay = (config: IndicatorConfig, selectedCandles: Candle[]) => {
-  const eri = new ElderRayClass(13);
+  const eri = createElderRay();
   const chartDataBull: ChartDataPoint[] = [];
   const chartDataBear: ChartDataPoint[] = [];
   const priceData: PriceData[] = [];
@@ -129,7 +132,7 @@ const renderElderRay = (config: IndicatorConfig, selectedCandles: Candle[]) => {
 
 export const ElderRay: IndicatorConfig = {
   color: '#22c55e',
-  createIndicator: () => new ElderRayClass(13),
+  createIndicator: createElderRay,
   customRender: renderElderRay,
   description: 'Elder Ray Index',
   id: 'elder-ray',

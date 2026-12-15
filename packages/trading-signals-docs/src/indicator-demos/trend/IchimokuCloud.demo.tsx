@@ -1,3 +1,4 @@
+import {indicatorExample} from '../../utils/indicatorExample';
 import {CollapsibleCard} from '../../components/CollapsibleCard';
 import {Chart as HighchartsChart} from '@highcharts/react';
 import {IchimokuCloud as IchimokuCloudClass} from 'trading-signals';
@@ -10,8 +11,10 @@ import {formatDate} from '../../utils/formatDate';
 import {collectPriceData} from '../../utils/renderUtils';
 import type {IndicatorConfig} from '../../utils/types';
 
+const createIchimokuCloud = indicatorExample(IchimokuCloudClass);
+
 const renderIchimokuCloud = (config: IndicatorConfig, selectedCandles: Candle[]) => {
-  const ichimoku = new IchimokuCloudClass();
+  const ichimoku = createIchimokuCloud();
   const chartDataConversion: ChartDataPoint[] = [];
   const chartDataBase: ChartDataPoint[] = [];
   const chartDataSpanA: ChartDataPoint[] = [];
@@ -147,7 +150,7 @@ const renderIchimokuCloud = (config: IndicatorConfig, selectedCandles: Candle[])
 
 export const IchimokuCloud: IndicatorConfig = {
   color: '#3b82f6',
-  createIndicator: () => new IchimokuCloudClass(),
+  createIndicator: createIchimokuCloud,
   customRender: renderIchimokuCloud,
   description: 'Ichimoku Cloud',
   details:

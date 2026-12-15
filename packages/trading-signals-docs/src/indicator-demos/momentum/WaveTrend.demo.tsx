@@ -1,3 +1,4 @@
+import {indicatorExample} from '../../utils/indicatorExample';
 import {Chart as HighchartsChart} from '@highcharts/react';
 import {WaveTrend as WaveTrendClass} from 'trading-signals';
 import type {ReactNode} from 'react';
@@ -11,8 +12,10 @@ import {formatDate} from '../../utils/formatDate';
 import {collectPriceData} from '../../utils/renderUtils';
 import type {IndicatorConfig} from '../../utils/types';
 
+const createWaveTrend = indicatorExample(WaveTrendClass);
+
 const renderWaveTrend = (config: IndicatorConfig, selectedCandles: Candle[]) => {
-  const wt = new WaveTrendClass();
+  const wt = createWaveTrend();
   const chartDataWt1: ChartDataPoint[] = [];
   const chartDataWt2: ChartDataPoint[] = [];
   const priceData: PriceData[] = [];
@@ -131,7 +134,7 @@ const renderWaveTrend = (config: IndicatorConfig, selectedCandles: Candle[]) => 
 
 export const WaveTrend: IndicatorConfig = {
   color: '#14b8a6',
-  createIndicator: () => new WaveTrendClass(),
+  createIndicator: createWaveTrend,
   customRender: renderWaveTrend,
   description: 'WaveTrend Oscillator',
   id: 'wavetrend',

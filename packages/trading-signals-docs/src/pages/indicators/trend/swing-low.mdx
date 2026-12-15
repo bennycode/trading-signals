@@ -18,8 +18,8 @@ Pick a market regime to see how SwingLow(5) reacts:
 ## Usage
 
 ```ts twoslash
-import {SwingLookback, SwingLow} from 'trading-signals';
+import {SwingLow} from 'trading-signals';
 
 // SwingLow yields results once 5 inputs have been added
-const swingLow = new SwingLow({lookback: SwingLookback.BILL_WILLIAMS});
+const swingLow = new SwingLow({lookback: 2});
 ```

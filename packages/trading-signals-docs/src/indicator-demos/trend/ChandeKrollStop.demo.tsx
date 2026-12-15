@@ -1,3 +1,4 @@
+import {indicatorExample} from '../../utils/indicatorExample';
 import {CollapsibleCard} from '../../components/CollapsibleCard';
 import {Chart as HighchartsChart} from '@highcharts/react';
 import {ChandeKrollStop as ChandeKrollStopClass} from 'trading-signals';
@@ -10,8 +11,10 @@ import {formatDate} from '../../utils/formatDate';
 import {collectPriceData} from '../../utils/renderUtils';
 import type {IndicatorConfig} from '../../utils/types';
 
+const createChandeKrollStop = indicatorExample(ChandeKrollStopClass);
+
 const renderChandeKrollStop = (config: IndicatorConfig, selectedCandles: Candle[]) => {
-  const cks = new ChandeKrollStopClass();
+  const cks = createChandeKrollStop();
   const chartDataClose: ChartDataPoint[] = [];
   const chartDataLongStop: ChartDataPoint[] = [];
   const chartDataShortStop: ChartDataPoint[] = [];
@@ -126,7 +129,7 @@ const renderChandeKrollStop = (config: IndicatorConfig, selectedCandles: Candle[
 
 export const ChandeKrollStop: IndicatorConfig = {
   color: '#10b981',
-  createIndicator: () => new ChandeKrollStopClass(),
+  createIndicator: createChandeKrollStop,
   customRender: renderChandeKrollStop,
   description: 'Chande Kroll Stop',
   details:

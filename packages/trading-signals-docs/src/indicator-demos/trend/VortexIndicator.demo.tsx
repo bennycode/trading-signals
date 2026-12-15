@@ -1,3 +1,4 @@
+import {indicatorExample} from '../../utils/indicatorExample';
 import {CollapsibleCard} from '../../components/CollapsibleCard';
 import {Chart as HighchartsChart} from '@highcharts/react';
 import {VortexIndicator as VortexIndicatorClass} from 'trading-signals';
@@ -11,8 +12,10 @@ import {formatDate} from '../../utils/formatDate';
 import {collectPriceData} from '../../utils/renderUtils';
 import type {IndicatorConfig} from '../../utils/types';
 
+const createVortexIndicator = indicatorExample(VortexIndicatorClass, 14);
+
 const renderVortexIndicator = (config: IndicatorConfig, selectedCandles: Candle[]) => {
-  const vortex = new VortexIndicatorClass(14);
+  const vortex = createVortexIndicator();
   const chartDataPlus: ChartDataPoint[] = [];
   const chartDataMinus: ChartDataPoint[] = [];
   const priceData: PriceData[] = [];
@@ -128,7 +131,7 @@ const renderVortexIndicator = (config: IndicatorConfig, selectedCandles: Candle[
 
 export const VortexIndicator: IndicatorConfig = {
   color: '#10b981',
-  createIndicator: () => new VortexIndicatorClass(14),
+  createIndicator: createVortexIndicator,
   customRender: renderVortexIndicator,
   description: 'Vortex Indicator',
   details:

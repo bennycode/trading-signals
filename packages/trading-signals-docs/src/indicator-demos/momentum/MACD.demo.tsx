@@ -1,3 +1,4 @@
+import {indicatorExample} from '../../utils/indicatorExample';
 import {Chart as HighchartsChart} from '@highcharts/react';
 import {EMA, MACD as MACDClass} from 'trading-signals';
 import type {ReactNode} from 'react';
@@ -11,8 +12,15 @@ import {formatDate} from '../../utils/formatDate';
 import {collectPriceData} from '../../utils/renderUtils';
 import type {IndicatorConfig} from '../../utils/types';
 
+const createMACD = indicatorExample(
+  MACDClass,
+  indicatorExample(EMA, 12),
+  indicatorExample(EMA, 26),
+  indicatorExample(EMA, 9)
+);
+
 const renderMACD = (config: IndicatorConfig, selectedCandles: Candle[]) => {
-  const macd = new MACDClass(new EMA(12), new EMA(26), new EMA(9));
+  const macd = createMACD();
   const chartDataMACD: ChartDataPoint[] = [];
   const chartDataSignal: ChartDataPoint[] = [];
   const chartDataHistogram: ChartDataPoint[] = [];
@@ -131,7 +139,7 @@ const renderMACD = (config: IndicatorConfig, selectedCandles: Candle[]) => {
 
 export const MACD: IndicatorConfig = {
   color: '#3b82f6',
-  createIndicator: () => new MACDClass(new EMA(12), new EMA(26), new EMA(9)),
+  createIndicator: createMACD,
   customRender: renderMACD,
   description: 'Moving Average Convergence Divergence',
   id: 'macd',

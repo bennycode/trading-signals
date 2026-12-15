@@ -1,3 +1,4 @@
+import {indicatorExample} from '../../utils/indicatorExample';
 import {Chart as HighchartsChart} from '@highcharts/react';
 import {StochasticOscillator as StochasticOscillatorClass} from 'trading-signals';
 import type {ReactNode} from 'react';
@@ -11,8 +12,14 @@ import {formatDate} from '../../utils/formatDate';
 import {collectPriceData} from '../../utils/renderUtils';
 import type {IndicatorConfig} from '../../utils/types';
 
+const createStochasticOscillator = indicatorExample(StochasticOscillatorClass, {
+  dPeriod: 3,
+  kPeriod: 14,
+  kSlowingPeriod: 3,
+});
+
 const renderStochastic = (config: IndicatorConfig, selectedCandles: Candle[]) => {
-  const stoch = new StochasticOscillatorClass({dPeriod: 3, kPeriod: 14, kSlowingPeriod: 3});
+  const stoch = createStochasticOscillator();
   const chartDataK: ChartDataPoint[] = [];
   const chartDataD: ChartDataPoint[] = [];
   const chartDataJ: ChartDataPoint[] = [];
@@ -145,7 +152,7 @@ const renderStochastic = (config: IndicatorConfig, selectedCandles: Candle[]) =>
 
 export const StochasticOscillator: IndicatorConfig = {
   color: '#ec4899',
-  createIndicator: () => new StochasticOscillatorClass({dPeriod: 3, kPeriod: 14, kSlowingPeriod: 3}),
+  createIndicator: createStochasticOscillator,
   customRender: renderStochastic,
   description: 'Stochastic Oscillator',
   id: 'stoch',

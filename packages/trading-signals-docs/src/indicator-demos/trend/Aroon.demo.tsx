@@ -1,3 +1,4 @@
+import {indicatorExample} from '../../utils/indicatorExample';
 import {CollapsibleCard} from '../../components/CollapsibleCard';
 import {Chart as HighchartsChart} from '@highcharts/react';
 import {Aroon as AroonClass} from 'trading-signals';
@@ -10,8 +11,10 @@ import {formatDate} from '../../utils/formatDate';
 import {collectPriceData} from '../../utils/renderUtils';
 import type {IndicatorConfig} from '../../utils/types';
 
+const createAroon = indicatorExample(AroonClass, 14);
+
 const renderAroon = (config: IndicatorConfig, selectedCandles: Candle[]) => {
-  const aroon = new AroonClass(14);
+  const aroon = createAroon();
   const chartDataUp: ChartDataPoint[] = [];
   const chartDataDown: ChartDataPoint[] = [];
   const priceData: PriceData[] = [];
@@ -116,7 +119,7 @@ const renderAroon = (config: IndicatorConfig, selectedCandles: Candle[]) => {
 
 export const Aroon: IndicatorConfig = {
   color: '#10b981',
-  createIndicator: () => new AroonClass(14),
+  createIndicator: createAroon,
   customRender: renderAroon,
   description: 'Aroon',
   details:

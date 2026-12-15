@@ -1,3 +1,4 @@
+import {indicatorExample} from '../../utils/indicatorExample';
 import {CollapsibleCard} from '../../components/CollapsibleCard';
 import {Chart as HighchartsChart} from '@highcharts/react';
 import {DMA as DMAClass, SMA} from 'trading-signals';
@@ -11,8 +12,10 @@ import {formatDate} from '../../utils/formatDate';
 import {collectPriceData} from '../../utils/renderUtils';
 import type {IndicatorConfig} from '../../utils/types';
 
+const createDMA = indicatorExample(DMAClass, 5, 9, SMA);
+
 const renderDMA = (config: IndicatorConfig, selectedCandles: Candle[]) => {
-  const dma = new DMAClass(5, 9, SMA);
+  const dma = createDMA();
   const chartDataShort: ChartDataPoint[] = [];
   const chartDataLong: ChartDataPoint[] = [];
   const priceData: PriceData[] = [];
@@ -129,7 +132,7 @@ const renderDMA = (config: IndicatorConfig, selectedCandles: Candle[]) => {
 
 export const DMA: IndicatorConfig = {
   color: '#22d3ee',
-  createIndicator: () => new DMAClass(5, 9, SMA),
+  createIndicator: createDMA,
   customRender: renderDMA,
   description: 'Dual Moving Average',
   details:

@@ -1,3 +1,4 @@
+import {indicatorExample} from '../../utils/indicatorExample';
 import {LinearRegression as LinearRegressionClass} from 'trading-signals';
 import {NotAvailable} from '../../components/NotAvailable';
 import {buildTableColumns} from '../../utils/tableColumns';
@@ -6,7 +7,7 @@ import type {SingleIndicatorConfig} from '../../utils/types';
 export const LinearRegression: SingleIndicatorConfig<LinearRegressionClass> = {
   chartTitle: 'Linear Regression (14)',
   color: '#ec4899',
-  createIndicator: () => new LinearRegressionClass(14),
+  createIndicator: indicatorExample(LinearRegressionClass, 14),
   description: 'Linear Regression',
   details:
     'Fits a straight line to recent prices using least-squares. The prediction is the point on the line at the latest bar; the slope indicates trend direction and strength.',

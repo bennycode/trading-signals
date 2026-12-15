@@ -8,6 +8,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as tradingSignals from 'trading-signals';
 import {categories, categoryMeta} from '../src/indicator-demos/registry.js';
+import {isIndicatorExample, type IndicatorExample} from '../src/utils/indicatorExample.js';
 import type {IndicatorConfig} from '../src/utils/types.js';
 
 const indicatorsDir = path.join(import.meta.dirname, '../src/pages/indicators');
@@ -31,63 +32,44 @@ function toVariableName(className: string): string {
   return className.charAt(0).toLowerCase() + className.slice(1);
 }
 
-/**
- * Extracts the constructor arguments from a demo's `createIndicator` source, e.g.
- * `() => new RSIClass(14)` yields `14`. The demos alias their imports, so the class name comes
- * from the created instance instead.
- */
-function extractConstructorArgs(config: IndicatorConfig): string | undefined {
-  const source = config.createIndicator.toString();
-  const match = /new\s+[A-Za-z_$][\w$]*\s*(\(?)/.exec(source);
-  if (!match) {
-    return undefined;
+const parameters = tradingSignals.INDICATOR_PARAMETERS;
+const names = Object.keys(parameters) as tradingSignals.IndicatorName[];
+const exportsByClass = new Map<unknown, tradingSignals.IndicatorName>(names.map(name => [tradingSignals[name], name]));
+
+function exportedName(ctor: unknown, imports: Set<string>) {
+  const name = exportsByClass.get(ctor);
+  if (!name) {
+    throw new Error('An indicator demo uses a class missing from the public catalogue.');
   }
-  // `new Foo` without parens is how the transpiler prints zero-argument constructors.
-  if (match[1] !== '(') {
-    return '';
-  }
-  const start = match.index + match[0].length;
-  let depth = 1;
-  let position = start;
-  while (position < source.length && depth > 0) {
-    if (source[position] === '(') {
-      depth += 1;
-    } else if (source[position] === ')') {
-      depth -= 1;
-    }
-    position += 1;
-  }
-  if (depth !== 0) {
-    return undefined;
-  }
-  // The transpiled source drops spaces after commas and colons; restore them for readability.
-  return source
-    .slice(start, position - 1)
-    .trim()
-    .replace(/,(?=\S)/g, ', ')
-    .replace(/:(?=\S)/g, ': ');
+  imports.add(name);
+  return name;
 }
 
-/** Twoslash-checked usage snippet, or undefined when the class is not a public trading-signals export. */
-function buildUsageSnippet(config: IndicatorConfig, requiredInputs: number): string | undefined {
-  const className = config.createIndicator().constructor.name;
-  if (!(className in tradingSignals)) {
-    return undefined;
-  }
-  const args = extractConstructorArgs(config);
-  if (args === undefined) {
-    return undefined;
-  }
+function renderExample(example: IndicatorExample<unknown>, imports: Set<string>): string {
+  const name = exportedName(example.ctor, imports);
+  const args = example.args.map((arg, index) => {
+    const parameter = parameters[name][index];
+    if (parameter?.kind === 'averageClass') {
+      return exportedName(arg, imports);
+    }
+    if (isIndicatorExample(arg)) {
+      return renderExample(arg, imports);
+    }
+    return JSON.stringify(arg);
+  });
+  return `new ${name}(${args.join(', ')})`;
+}
+
+function buildUsageSnippet(config: IndicatorConfig, requiredInputs: number): string {
+  const imports = new Set<string>();
+  const example = config.createIndicator;
+  const className = exportedName(example.ctor, imports);
   const variableName = toVariableName(className);
-  // Constructor args may reference other public classes (e.g. MACD takes EMA instances).
-  const referencedExports = [...new Set(args.match(/\b[A-Z][\w$]*\b/g) ?? [])].filter(
-    name => name !== className && name in tradingSignals
-  );
-  const imports = [className, ...referencedExports].sort((a, b) => a.localeCompare(b));
-  return `import {${imports.join(', ')}} from 'trading-signals';
+  const usage = renderExample(example, imports);
+  return `import {${[...imports].sort().join(', ')}} from 'trading-signals';
 
 // ${className} yields results once ${requiredInputs} ${requiredInputs === 1 ? 'input has' : 'inputs have'} been added
-const ${variableName} = new ${className}(${args});`;
+const ${variableName} = ${usage};`;
 }
 
 // Only category directories are wiped; hand-written pages under `indicators/` survive.

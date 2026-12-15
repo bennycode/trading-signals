@@ -1,3 +1,4 @@
+import {indicatorExample} from '../../utils/indicatorExample';
 import {CollapsibleCard} from '../../components/CollapsibleCard';
 import {Chart as HighchartsChart} from '@highcharts/react';
 import {Alligator as AlligatorClass} from 'trading-signals';
@@ -10,8 +11,10 @@ import {formatDate} from '../../utils/formatDate';
 import {collectPriceData} from '../../utils/renderUtils';
 import type {IndicatorConfig} from '../../utils/types';
 
+const createAlligator = indicatorExample(AlligatorClass);
+
 const renderAlligator = (config: IndicatorConfig, selectedCandles: Candle[]) => {
-  const alligator = new AlligatorClass();
+  const alligator = createAlligator();
   const chartDataJaw: ChartDataPoint[] = [];
   const chartDataTeeth: ChartDataPoint[] = [];
   const chartDataLips: ChartDataPoint[] = [];
@@ -137,7 +140,7 @@ const renderAlligator = (config: IndicatorConfig, selectedCandles: Candle[]) => 
 
 export const Alligator: IndicatorConfig = {
   color: '#3b82f6',
-  createIndicator: () => new AlligatorClass(),
+  createIndicator: createAlligator,
   customRender: renderAlligator,
   description: 'Williams Alligator',
   details:

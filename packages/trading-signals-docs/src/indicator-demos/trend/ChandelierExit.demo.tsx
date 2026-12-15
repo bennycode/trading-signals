@@ -1,3 +1,4 @@
+import {indicatorExample} from '../../utils/indicatorExample';
 import {CollapsibleCard} from '../../components/CollapsibleCard';
 import {Chart as HighchartsChart} from '@highcharts/react';
 import {ChandelierExit as ChandelierExitClass} from 'trading-signals';
@@ -10,8 +11,10 @@ import {formatDate} from '../../utils/formatDate';
 import {collectPriceData} from '../../utils/renderUtils';
 import type {IndicatorConfig} from '../../utils/types';
 
+const createChandelierExit = indicatorExample(ChandelierExitClass);
+
 const renderChandelierExit = (config: IndicatorConfig, selectedCandles: Candle[]) => {
-  const ce = new ChandelierExitClass();
+  const ce = createChandelierExit();
   const chartDataClose: ChartDataPoint[] = [];
   const chartDataLong: ChartDataPoint[] = [];
   const chartDataShort: ChartDataPoint[] = [];
@@ -123,7 +126,7 @@ const renderChandelierExit = (config: IndicatorConfig, selectedCandles: Candle[]
 
 export const ChandelierExit: IndicatorConfig = {
   color: '#10b981',
-  createIndicator: () => new ChandelierExitClass(),
+  createIndicator: createChandelierExit,
   customRender: renderChandelierExit,
   description: 'Chandelier Exit',
   details:

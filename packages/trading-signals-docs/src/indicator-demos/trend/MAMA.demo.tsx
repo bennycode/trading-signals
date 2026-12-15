@@ -1,3 +1,4 @@
+import {indicatorExample} from '../../utils/indicatorExample';
 import {CollapsibleCard} from '../../components/CollapsibleCard';
 import {Chart as HighchartsChart} from '@highcharts/react';
 import {MAMA as MAMAClass} from 'trading-signals';
@@ -11,8 +12,10 @@ import {formatDate} from '../../utils/formatDate';
 import {collectPriceData} from '../../utils/renderUtils';
 import type {IndicatorConfig} from '../../utils/types';
 
+const createMAMA = indicatorExample(MAMAClass);
+
 const renderMAMA = (config: IndicatorConfig, selectedCandles: Candle[]) => {
-  const mama = new MAMAClass();
+  const mama = createMAMA();
   const chartDataMAMA: ChartDataPoint[] = [];
   const chartDataFAMA: ChartDataPoint[] = [];
   const priceData: PriceData[] = [];
@@ -128,7 +131,7 @@ const renderMAMA = (config: IndicatorConfig, selectedCandles: Candle[]) => {
 
 export const MAMA: IndicatorConfig = {
   color: '#3b82f6',
-  createIndicator: () => new MAMAClass(),
+  createIndicator: createMAMA,
   customRender: renderMAMA,
   description: 'MESA Adaptive Moving Average',
   details:

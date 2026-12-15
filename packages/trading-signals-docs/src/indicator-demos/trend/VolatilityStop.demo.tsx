@@ -1,3 +1,4 @@
+import {indicatorExample} from '../../utils/indicatorExample';
 import {CollapsibleCard} from '../../components/CollapsibleCard';
 import {Chart as HighchartsChart} from '@highcharts/react';
 import {TradingSignal, VolatilityStop as VolatilityStopClass} from 'trading-signals';
@@ -10,8 +11,10 @@ import {formatDate} from '../../utils/formatDate';
 import {collectPriceData} from '../../utils/renderUtils';
 import type {IndicatorConfig} from '../../utils/types';
 
+const createVolatilityStop = indicatorExample(VolatilityStopClass);
+
 const renderVolatilityStop = (config: IndicatorConfig, selectedCandles: Candle[]) => {
-  const vstop = new VolatilityStopClass();
+  const vstop = createVolatilityStop();
   const chartDataClose: ChartDataPoint[] = [];
   const chartDataSupport: ChartDataPoint[] = [];
   const chartDataResistance: ChartDataPoint[] = [];
@@ -123,7 +126,7 @@ const renderVolatilityStop = (config: IndicatorConfig, selectedCandles: Candle[]
 
 export const VolatilityStop: IndicatorConfig = {
   color: '#10b981',
-  createIndicator: () => new VolatilityStopClass(),
+  createIndicator: createVolatilityStop,
   customRender: renderVolatilityStop,
   description: 'Volatility Stop',
   details:

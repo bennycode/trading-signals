@@ -1,3 +1,4 @@
+import {indicatorExample} from '../../utils/indicatorExample';
 import {Chart as HighchartsChart} from '@highcharts/react';
 import {RelativeVigorIndex} from 'trading-signals';
 import type {ReactNode} from 'react';
@@ -11,8 +12,10 @@ import {formatDate} from '../../utils/formatDate';
 import {collectPriceData} from '../../utils/renderUtils';
 import type {IndicatorConfig} from '../../utils/types';
 
+const createRelativeVigorIndex = indicatorExample(RelativeVigorIndex, 10);
+
 const renderRVGI = (config: IndicatorConfig, selectedCandles: Candle[]) => {
-  const rvgi = new RelativeVigorIndex(10);
+  const rvgi = createRelativeVigorIndex();
   const chartDataRVGI: ChartDataPoint[] = [];
   const chartDataSignal: ChartDataPoint[] = [];
   const priceData: PriceData[] = [];
@@ -126,7 +129,7 @@ const renderRVGI = (config: IndicatorConfig, selectedCandles: Candle[]) => {
 
 export const RVGI: IndicatorConfig = {
   color: '#14b8a6',
-  createIndicator: () => new RelativeVigorIndex(10),
+  createIndicator: createRelativeVigorIndex,
   customRender: renderRVGI,
   description: 'Relative Vigor Index',
   id: 'rvgi',

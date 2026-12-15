@@ -1,3 +1,4 @@
+import {indicatorExample} from '../../utils/indicatorExample';
 import {CollapsibleCard} from '../../components/CollapsibleCard';
 import {Chart as HighchartsChart} from '@highcharts/react';
 import {GannHiLo as GannHiLoClass, TradingSignal} from 'trading-signals';
@@ -10,8 +11,10 @@ import {formatDate} from '../../utils/formatDate';
 import {collectPriceData} from '../../utils/renderUtils';
 import type {IndicatorConfig} from '../../utils/types';
 
+const createGannHiLo = indicatorExample(GannHiLoClass);
+
 const renderGannHiLo = (config: IndicatorConfig, selectedCandles: Candle[]) => {
-  const hilo = new GannHiLoClass();
+  const hilo = createGannHiLo();
   const chartDataClose: ChartDataPoint[] = [];
   const chartDataUptrend: ChartDataPoint[] = [];
   const chartDataDowntrend: ChartDataPoint[] = [];
@@ -126,7 +129,7 @@ const renderGannHiLo = (config: IndicatorConfig, selectedCandles: Candle[]) => {
 
 export const GannHiLo: IndicatorConfig = {
   color: '#10b981',
-  createIndicator: () => new GannHiLoClass(),
+  createIndicator: createGannHiLo,
   customRender: renderGannHiLo,
   description: 'Gann HiLo Activator',
   details:

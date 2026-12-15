@@ -1,3 +1,4 @@
+import {indicatorExample} from '../../utils/indicatorExample';
 import {Chart as HighchartsChart} from '@highcharts/react';
 import {WaddahAttarExplosion as WaddahAttarExplosionClass} from 'trading-signals';
 import type {ReactNode} from 'react';
@@ -16,8 +17,12 @@ import type {IndicatorConfig} from '../../utils/types';
  * indicator warms up within the 40-candle sample datasets; sensitivity, band width and dead zone
  * multiplier stay at their published defaults.
  */
-const createWaddahAttarExplosion = () =>
-  new WaddahAttarExplosionClass({atrInterval: 20, bandsInterval: 10, longInterval: 20, shortInterval: 10});
+const createWaddahAttarExplosion = indicatorExample(WaddahAttarExplosionClass, {
+  atrInterval: 20,
+  bandsInterval: 10,
+  longInterval: 20,
+  shortInterval: 10,
+});
 
 const renderWaddahAttarExplosion = (config: IndicatorConfig, selectedCandles: Candle[]) => {
   const wae = createWaddahAttarExplosion();
