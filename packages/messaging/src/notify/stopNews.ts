@@ -73,6 +73,11 @@ function lookbackStartIso(fill: Fill, lookbackDays: number, now: () => number): 
   return new Date(anchorMs - lookbackDays * ONE_DAY_IN_MS).toISOString();
 }
 
+export function unavailableStopNews(accountId: number, symbol: string, error: unknown): StopNews {
+  logger.warn({accountId, err: error, symbol}, 'Fetching news for stop fill failed');
+  return {kind: 'unavailable'};
+}
+
 export async function fetchStopNews(options: {
   account: AccountAttributes;
   accounts: readonly AccountAttributes[];
@@ -129,7 +134,6 @@ export async function fetchStopNews(options: {
 
     return {articles: [first, ...rest], kind: 'found', lookbackDays};
   } catch (error) {
-    logger.warn({accountId: account.id, err: error, symbol}, 'Fetching news for stop fill failed');
-    return {kind: 'unavailable'};
+    return unavailableStopNews(account.id, symbol, error);
   }
 }

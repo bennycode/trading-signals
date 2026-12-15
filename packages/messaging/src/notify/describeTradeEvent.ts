@@ -30,7 +30,7 @@ function describeStopNews(news: StopNews): string {
 /**
  * Formats a {@link TradeEvent}, naming the account, since a paper and a live one may hold the same:
  * "🛑 Stop filled on live: NET, 37.29 sh at 338.10 USD. Realised −412.30 EUR (−8.1%)."
- * When news context was checked, appends the headlines or the explicit reason none were shown.
+ * Appends the headlines or the explicit reason none were shown.
  */
 export function describeTradeEvent({accountName, fill, news}: TradeEvent): string {
   const size = new Big(fill.size).round(4, Big.roundDown).toFixed();
@@ -43,5 +43,5 @@ export function describeTradeEvent({accountName, fill, news}: TradeEvent): strin
     const percent = cost?.gt(0) ? ` (${signed(amount.div(cost).times(100), 1)}%)` : '';
     summary = `${sold} Realised ${signed(amount, 2)} ${realised.currency}${percent}.`;
   }
-  return news ? `${summary}\n\n${describeStopNews(news)}` : summary;
+  return `${summary}\n\n${describeStopNews(news)}`;
 }

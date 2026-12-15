@@ -19,6 +19,7 @@ const event = (userId: string): TradeEvent => ({
     size: '2',
   },
   kind: 'stopFilled',
+  news: {kind: 'unavailable'},
   userId,
 });
 
@@ -29,7 +30,7 @@ describe('EmailNotifier', () => {
     expect(sendMail).toHaveBeenCalledWith({
       from: 'owner@example.com',
       subject: 'Stop filled on live: NET',
-      text: '🛑 Stop filled on live: NET, 2 sh at 338.10 USD.',
+      text: '🛑 Stop filled on live: NET, 2 sh at 338.10 USD.\n\nNews lookup unavailable.',
       to: 'owner@example.com',
     });
   });

@@ -3,7 +3,7 @@ import {getAccountBrokerClient} from '../broker/getAccountBrokerClient.js';
 import {Account, type AccountAttributes} from '../database/models/Account.js';
 import {logger} from '../logger.js';
 import type {Notifier, StopNews, TradeEvent} from './Notifier.js';
-import {fetchStopNews} from './stopNews.js';
+import {fetchStopNews, unavailableStopNews} from './stopNews.js';
 
 /** What the reporter needs of a broker: its fills, and the errors of watching them. */
 type FillBroker = Pick<Broker, 'unwatchOrders' | 'watchOrders'> & {
@@ -11,11 +11,7 @@ type FillBroker = Pick<Broker, 'unwatchOrders' | 'watchOrders'> & {
   on(event: string, listener: Parameters<Broker['on']>[1]): unknown;
 };
 
-type NewsLookup = (
-  account: AccountAttributes,
-  fill: Fill,
-  accounts: readonly AccountAttributes[]
-) => Promise<StopNews | undefined>;
+type NewsLookup = (account: AccountAttributes, fill: Fill, accounts: readonly AccountAttributes[]) => Promise<StopNews>;
 
 /** How often the accounts are read again, so one added, removed or given new keys is followed. */
 const SYNC_INTERVAL_MS = 5 * 60_000;
@@ -141,16 +137,15 @@ export class StopFillReporter {
     if (!account) {
       return;
     }
-    const news = await this.#newsOf(account, fill, accounts).catch((error: unknown) => {
-      logger.warn({accountId: account.id, err: error, symbol: fill.pair.base}, 'Fetching news for stop fill failed');
-      return {kind: 'unavailable'} as const;
-    });
+    const news = await this.#newsOf(account, fill, accounts).catch((error: unknown) =>
+      unavailableStopNews(account.id, fill.pair.base, error)
+    );
     const event: TradeEvent = {
       accountId: account.id,
       accountName: account.name,
       fill,
       kind: 'stopFilled',
-      ...(news ? {news} : {}),
+      news,
       userId: account.userId,
     };
     // One channel that fails does not keep the others from telling.

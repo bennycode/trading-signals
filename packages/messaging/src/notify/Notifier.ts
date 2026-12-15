@@ -30,7 +30,7 @@ export type TradeEvent = {
   readonly fill: Fill;
   readonly kind: 'stopFilled';
   /** Recent headlines for the symbol, or why none are shown. */
-  readonly news?: StopNews | undefined;
+  readonly news: StopNews;
   /** The account's owner, e.g. `telegram:123`. */
   readonly userId: string;
 };
