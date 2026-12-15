@@ -1,3 +1,5 @@
+/// <reference types="node" preserve="true" />
+
 export * from './candle/index.js';
 export * from './broker/index.js';
 export * from './broker/alpaca/index.js';

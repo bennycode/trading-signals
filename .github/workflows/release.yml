@@ -35,6 +35,8 @@ jobs:
           npm test
       - name: 'Build Packages'
         run: npm run dist
+      - name: 'Test Packed Packages'
+        run: npm run test:packages
       - name: 'Upload Verified Packages'
         uses: actions/upload-artifact@v7
         with:

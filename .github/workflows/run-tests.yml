@@ -32,3 +32,5 @@ jobs:
         run: |
           npm run lint
           npm test
+      - name: 'Test Packed Packages'
+        run: npm run test:packages
