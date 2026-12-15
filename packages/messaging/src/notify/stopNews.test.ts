@@ -28,6 +28,7 @@ function makeAccount(overrides: Partial<AccountAttributes> = {}): AccountAttribu
   return {
     apiKey: 'key',
     apiSecret: 'secret',
+    brokerAccountId: null,
     createdAt: null,
     exchange: AlpacaBroker.NAME,
     id: 1,
