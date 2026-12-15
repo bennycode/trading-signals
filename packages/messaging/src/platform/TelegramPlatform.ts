@@ -6,7 +6,7 @@ import type {CommandHandler, MessageContext, MessagingPlatform, PlatformInfo} fr
 import {markdownToTelegramHtml, replyWithMarkdown, splitForTelegram} from './telegramMarkdown.js';
 import {registerReportAddFlow} from './reportAddFlow.js';
 import {lowercaseCommandMiddleware} from './lowercaseCommandMiddleware.js';
-import type {ReportScheduler, StrategyMonitor, WatchMonitor} from '../service/index.js';
+import type {AccountLifecycle} from '../service/index.js';
 import {logger} from '../logger.js';
 import {
   ACCOUNT_ADD_WIZARD_ID,
@@ -41,9 +41,7 @@ export class TelegramPlatform implements MessagingPlatform {
   readonly #ownerIds: string[];
   readonly #commands: Map<string, CommandHandler> = new Map();
   #platformInfo: PlatformInfo = {botAddress: ''};
-  #reportScheduler?: ReportScheduler;
-  #watchMonitor?: WatchMonitor;
-  #strategyMonitor?: StrategyMonitor;
+  #lifecycle?: AccountLifecycle;
 
   constructor(botToken: string, ownerIds?: string) {
     this.#bot = new Bot<WizardContext>(botToken);
@@ -112,24 +110,26 @@ export class TelegramPlatform implements MessagingPlatform {
      * /cancel command could never fire while any wizard was active.
      */
     this.#bot.use(createConversation(tradeWizard, {id: TRADE_WIZARD_ID, parallel: true}));
-    this.#bot.use(createConversation(makeAccountAddWizard(), {id: ACCOUNT_ADD_WIZARD_ID, parallel: true}));
     this.#bot.use(
       createConversation(
-        makeAccountEditWizard({
-          strategyMonitor: () => this.#strategyMonitor,
-          watchMonitor: () => this.#watchMonitor,
-        }),
+        makeAccountAddWizard(() => this.#lifecycle),
+        {id: ACCOUNT_ADD_WIZARD_ID, parallel: true}
+      )
+    );
+    this.#bot.use(
+      createConversation(
+        makeAccountEditWizard(() => this.#lifecycle),
         {id: ACCOUNT_EDIT_WIZARD_ID, parallel: true}
       )
     );
     this.#bot.use(
-      createConversation(makeWatchAddWizard({watchMonitor: () => this.#watchMonitor}), {
+      createConversation(makeWatchAddWizard({watchMonitor: () => this.#lifecycle?.watchMonitor}), {
         id: WATCH_ADD_WIZARD_ID,
         parallel: true,
       })
     );
     this.#bot.use(
-      createConversation(makeStrategyAddWizard({strategyMonitor: () => this.#strategyMonitor}), {
+      createConversation(makeStrategyAddWizard({strategyMonitor: () => this.#lifecycle?.strategyMonitor}), {
         id: STRATEGY_ADD_WIZARD_ID,
         parallel: true,
       })
@@ -168,16 +168,8 @@ export class TelegramPlatform implements MessagingPlatform {
     });
   }
 
-  setReportScheduler(scheduler: ReportScheduler): void {
-    this.#reportScheduler = scheduler;
-  }
-
-  setWatchMonitor(monitor: WatchMonitor): void {
-    this.#watchMonitor = monitor;
-  }
-
-  setStrategyMonitor(monitor: StrategyMonitor): void {
-    this.#strategyMonitor = monitor;
+  setAccountLifecycle(lifecycle: AccountLifecycle): void {
+    this.#lifecycle = lifecycle;
   }
 
   registerCommand(name: string | string[], handler: CommandHandler): void {
@@ -191,7 +183,7 @@ export class TelegramPlatform implements MessagingPlatform {
     if (lowerNames.includes('reportadd')) {
       registerReportAddFlow(this.#bot, {
         authorizedUserId: ctx => this.#authorizedUserId(ctx),
-        reportScheduler: () => this.#reportScheduler,
+        reportScheduler: () => this.#lifecycle?.reportScheduler,
       });
       return;
     }

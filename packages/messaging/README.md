@@ -56,6 +56,14 @@ Command names are case-insensitive — `/reportAdd`, `/reportadd`, and `/REPORTA
 | `/reportRemove`   | Remove a scheduled report                                |
 | `/yourAddress`    | Show the bot's address on the current platform           |
 
+### Removing an account
+
+Use `/accountList` to find the ID, then `/accountRemove <id>` to remove that account from the bot. This stops its strategies, price watches, scheduled reports and stop-fill notifications. The bot waits for the broker to confirm cancellation of open orders managed by candle strategies. Orders placed by account-wide strategies, including protective stops, stay at the broker.
+
+If shutdown fails, the bot keeps the account and its order journal. Some sessions may already have stopped. Resolve the reported problem and retry the same command.
+
+If another account uses this account for market data, remove that account's strategies and watches before removing the feed. The linked account stays in the bot with its data source cleared.
+
 ### Starting a Strategy
 
 Use `/strategyAdd` to attach a trading strategy to an account. The format is:

@@ -19,6 +19,16 @@ export class Account {
     return db.select().from(accounts).where(eq(accounts.userId, userId)).orderBy(asc(accounts.id)).all();
   }
 
+  /** Find the accounts using a feed without loading their credentials. */
+  static findMarketDataConsumerIds(userId: string, sourceId: number): number[] {
+    return db
+      .select({id: accounts.id})
+      .from(accounts)
+      .where(and(eq(accounts.userId, userId), eq(accounts.marketDataAccountId, sourceId)))
+      .all()
+      .map(row => row.id);
+  }
+
   static findByUserIdAndId(userId: string, id: number): AccountType | undefined {
     return db
       .select()

@@ -7,18 +7,20 @@ import {Watch} from '../database/models/Watch.js';
 import {logger} from '../logger.js';
 import type {PlatformDispatcher} from './PlatformDispatcher.js';
 
-interface ActiveSubscription {
-  watchId: number;
-  topicId: string;
+interface Subscription {
+  accountId: number;
   broker: Broker & CandleFeed;
+  topicId?: string;
 }
 
 export class WatchMonitor {
   readonly #dispatcher: PlatformDispatcher;
-  readonly #subscriptions: Map<number, ActiveSubscription> = new Map();
+  readonly #removingAccounts: ReadonlySet<number>;
+  readonly #subscriptions = new Map<number, Subscription>();
 
-  constructor(dispatcher: PlatformDispatcher) {
+  constructor(dispatcher: PlatformDispatcher, removingAccounts: ReadonlySet<number> = new Set()) {
     this.#dispatcher = dispatcher;
+    this.#removingAccounts = removingAccounts;
   }
 
   /**
@@ -35,7 +37,9 @@ export class WatchMonitor {
        */
       try {
         await this.subscribeToWatch(watch);
-        await this.#dispatcher.sendToAccount(watch.accountId, `Watch "${watch.id}" started.`);
+        if (this.#subscriptions.get(watch.id)?.topicId !== undefined && !this.#removingAccounts.has(watch.accountId)) {
+          await this.#dispatcher.sendToAccount(watch.accountId, `Watch "${watch.id}" started.`);
+        }
       } catch (error) {
         logger.error({accountId: watch.accountId, err: error, watchId: watch.id}, 'Failed to start watch');
       }
@@ -46,18 +50,25 @@ export class WatchMonitor {
    * Stop all active subscriptions.
    */
   stop(): void {
-    for (const subscription of this.#subscriptions.values()) {
-      subscription.broker.unwatchCandles(subscription.topicId);
+    for (const watchId of this.#subscriptions.keys()) {
+      this.unsubscribeFromWatch(watchId);
     }
-    this.#subscriptions.clear();
+  }
+
+  /** Stop this account's watches, including any still waiting for the broker to open a stream. */
+  stopForAccount(accountId: number): void {
+    for (const [watchId, subscription] of this.#subscriptions) {
+      if (subscription.accountId === accountId) {
+        this.unsubscribeFromWatch(watchId);
+      }
+    }
   }
 
   /**
    * Subscribe to a new watch. Call this when a watch is created.
    */
   async subscribeToWatch(watch: WatchAttributes): Promise<void> {
-    // Skip if already subscribed
-    if (this.#subscriptions.has(watch.id)) {
+    if (this.#removingAccounts.has(watch.accountId) || this.#subscriptions.has(watch.id)) {
       return;
     }
 
@@ -75,7 +86,24 @@ export class WatchMonitor {
     const createdAtDate = watch.createdAt ? new Date(watch.createdAt) : null;
     const openTimeInISO =
       createdAtDate && !isNaN(createdAtDate.getTime()) ? createdAtDate.toISOString() : new Date().toISOString();
-    const topicId = await exchange.watchCandles(pair, watch.intervalMs, openTimeInISO);
+
+    // A feed can retry forever. Remember the watch now so removal can release a topic that arrives late.
+    const subscription: Subscription = {accountId: watch.accountId, broker: exchange};
+    this.#subscriptions.set(watch.id, subscription);
+    let topicId: string;
+    try {
+      topicId = await exchange.watchCandles(pair, watch.intervalMs, openTimeInISO);
+    } catch (error) {
+      if (this.#subscriptions.get(watch.id) === subscription) {
+        this.#subscriptions.delete(watch.id);
+      }
+      throw error;
+    }
+    if (this.#subscriptions.get(watch.id) !== subscription) {
+      exchange.unwatchCandles(topicId);
+      return;
+    }
+    subscription.topicId = topicId;
 
     // Set up listener for candle events
     exchange.on(topicId, async (candle: Candle) => {
@@ -85,20 +113,16 @@ export class WatchMonitor {
 
         const triggered = watch.thresholdDirection === 'up' ? currentPrice >= alertPrice : currentPrice <= alertPrice;
 
-        if (triggered) {
+        if (triggered && !this.#removingAccounts.has(watch.accountId)) {
           await this.#sendAlert(watch, currentPrice);
-          this.unsubscribeFromWatch(watch.id);
-          Watch.destroy(watch.id);
+          if (this.#subscriptions.get(watch.id) === subscription) {
+            this.unsubscribeFromWatch(watch.id);
+            Watch.destroy(watch.id);
+          }
         }
       } catch (error) {
         logger.error({err: error, watchId: watch.id}, 'Error processing candle');
       }
-    });
-
-    this.#subscriptions.set(watch.id, {
-      broker: exchange,
-      topicId,
-      watchId: watch.id,
     });
 
     logger.info({pair: watch.pair, watchId: watch.id}, 'Subscribed to watch');
@@ -110,8 +134,10 @@ export class WatchMonitor {
   unsubscribeFromWatch(watchId: number): void {
     const subscription = this.#subscriptions.get(watchId);
     if (subscription) {
-      subscription.broker.unwatchCandles(subscription.topicId);
-      subscription.broker.removeAllListeners(subscription.topicId);
+      if (subscription.topicId !== undefined) {
+        subscription.broker.unwatchCandles(subscription.topicId);
+        subscription.broker.removeAllListeners(subscription.topicId);
+      }
       this.#subscriptions.delete(watchId);
       logger.info({watchId}, 'Unsubscribed from watch');
     }
@@ -124,9 +150,12 @@ export class WatchMonitor {
    * the freshly loaded row.
    */
   async restartForAccount(accountId: number): Promise<void> {
+    if (this.#removingAccounts.has(accountId)) {
+      return;
+    }
     const watches = Watch.findByAccountIds([accountId]);
     for (const watch of watches) {
-      if (!this.#subscriptions.has(watch.id)) {
+      if (this.#removingAccounts.has(accountId) || !this.#subscriptions.has(watch.id)) {
         continue;
       }
       try {

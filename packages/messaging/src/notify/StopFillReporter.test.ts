@@ -155,6 +155,43 @@ describe('StopFillReporter', () => {
     expect(brokers.get(5)?.watchOrders).toHaveBeenCalledOnce();
   });
 
+  it('detaches only the removed account immediately, before the next sync', async () => {
+    const {brokers, events, reporter} = setup([account(3), account(4)]);
+    await reporter.sync();
+    const removed = brokers.get(3);
+    const other = brokers.get(4);
+
+    reporter.stopForAccount(3);
+    reporter.stopForAccount(3);
+    removed?.hear(fill());
+    other?.hear(fill());
+
+    expect(removed?.unwatchOrders).toHaveBeenCalledOnce();
+    expect(removed?.eventNames()).toEqual([]);
+    expect(other?.unwatchOrders).not.toHaveBeenCalled();
+    expect(events).toMatchObject([{accountId: 4}]);
+  });
+
+  it.each(['removed', 'stopped'])('releases a subscription that starts after the account was %s', async reason => {
+    const accounts = [account(3)];
+    const slow = new FakeBroker();
+    const started = Promise.withResolvers<string>();
+    slow.watchOrders.mockReturnValue(started.promise);
+    const reporter = new StopFillReporter([], {accounts: () => accounts, brokerOf: () => slow});
+
+    const syncing = reporter.sync();
+    if (reason === 'removed') {
+      accounts.pop();
+    } else {
+      reporter.stopForAccount(3);
+    }
+    started.resolve('fills');
+    await syncing;
+
+    expect(slow.unwatchOrders).toHaveBeenCalledWith('fills');
+    expect(slow.eventNames()).toEqual([]);
+  });
+
   it('watches each account once however often it syncs', async () => {
     const {brokers, reporter} = setup([account(3)]);
     await reporter.sync();
