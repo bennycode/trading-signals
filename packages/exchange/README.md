@@ -89,13 +89,13 @@ const orders = await api.getHistoryOrders(); // auto-paginates
 
 Every broker integration exports its raw client the same way (`AlpacaAPI`, `Trading212API`, ...).
 
-## Rate Limiting
+## Retries and order reconciliation
 
-Brokers enforce rate limits. The package respects them automatically:
+Reads retry transient failures such as network errors, HTTP 429 and server errors. Trading212 uses a separate delay for each endpoint, including two seconds for account cash and one minute for order history. An IBKR order preview also retries because it only estimates the cost.
 
-- **Automatic retries with broker-aware delays.** Every client uses `axios-retry`, with retry delays calibrated per endpoint to the broker's documented limits (e.g. Trading212 account cash: 1 req / 2s, order history: 1 req / 60s), so a rate-limited request waits exactly as long as it must.
-- **Polling matches documented limits.** Where the package polls (Trading212's `watchOrders`), the interval defaults to the broker's documented rate limit rather than hammering the API.
-- **Transient network errors** (`EAI_AGAIN`, HTTP 429/5xx) are retried transparently; non-retryable errors (401, 403, validation failures) surface immediately.
+Order submissions, confirmations and replacements can succeed even when the response is lost. If the connection drops, the server times out or fails, or the client cannot parse the answer, the SDK throws `AmbiguousOrderError` without replaying the request. The error carries the original failure in `cause` and the `clientOrderId` when available. Explicit refusals, including rate limits, surface directly. IBKR can reopen its session and send the order again when the gateway explicitly reports that it could not route the request.
+
+Check the broker's orders and fills before sending another order. With Alpaca you can use `broker.findOrderByClientId(pair, error.clientOrderId)`. Trading212 has no client order id. If a stop replacement is uncertain, check the position's protection immediately. The broker skips automatic restoration because both stops could otherwise become active.
 
 ## Bring Your Own Broker
 

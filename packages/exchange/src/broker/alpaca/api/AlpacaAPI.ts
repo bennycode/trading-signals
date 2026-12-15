@@ -7,6 +7,7 @@ import {BarsResponseSchema, LatestBarsResponseSchema} from './schema/BarSchema.j
 import {ClockSchema} from './schema/ClockSchema.js';
 import {OrderCommitmentSchema, OrderSchema, type AlpacaAssetClass} from './schema/OrderSchema.js';
 import {PositionSchema} from './schema/PositionSchema.js';
+import {readOrderResponse} from '../../AmbiguousOrderError.js';
 import {simplifyError} from '../../../util/simplifyError.js';
 import {SimplifiedHttpError} from '../../../util/SimplifiedHttpError.js';
 import {SnapshotsResponseSchema} from './schema/SnapshotSchema.js';
@@ -46,7 +47,8 @@ export function shouldRetryAlpacaRequest(error: AxiosError) {
   if (isNotAllowedToShort(error)) {
     return false;
   }
-  return axiosRetry.isRetryableError(error);
+  // A network failure alone cannot justify replaying a submission or replacement.
+  return axiosRetry.isIdempotentRequestError(error);
 }
 
 export class AlpacaAPI {
@@ -225,8 +227,9 @@ export class AlpacaAPI {
       time_in_force?: string | undefined;
     }
   ) {
-    const response = await this.#tradingClient.patch(`/v2/orders/${orderId}`, params);
-    return OrderSchema.parse(response.data);
+    return readOrderResponse(this.#tradingClient.patch(`/v2/orders/${orderId}`, params), OrderSchema, {
+      operation: `Alpaca replacement of order ${orderId}`,
+    });
   }
 
   /**
@@ -246,8 +249,10 @@ export class AlpacaAPI {
     time_in_force: string;
     type: string;
   }) {
-    const response = await this.#tradingClient.post('/v2/orders', params);
-    return OrderSchema.parse(response.data);
+    return readOrderResponse(this.#tradingClient.post('/v2/orders', params), OrderSchema, {
+      clientOrderId: params.client_order_id,
+      operation: `Alpaca order for ${params.symbol}`,
+    });
   }
 
   /** @see https://docs.alpaca.markets/reference/get-v2-assets */

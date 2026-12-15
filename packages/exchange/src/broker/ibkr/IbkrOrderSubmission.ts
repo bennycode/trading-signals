@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {AmbiguousOrderError} from '../AmbiguousOrderError.js';
 import {OrderType, type OrderOptions, type PendingOrder} from '../Broker.js';
 import type {TradingPair} from '../TradingPair.js';
 import type {IbkrAPI} from './api/IbkrAPI.js';
@@ -87,7 +88,7 @@ export async function submitIbkrOrder(input: {
     ...(isStopLimit ? {auxPrice: Number(options.stopPrice)} : {}),
   };
 
-  let response = await submitOrAnnotate(() => api.submitOrder(accountId, request), request.cOID, pair);
+  let response = await api.submitOrder(accountId, request);
 
   /*
    * One more response is read than there are replies to send: the answer to the last allowed
@@ -98,10 +99,6 @@ export async function submitIbkrOrder(input: {
   const MAX_CONFIRMATIONS = 5;
   let unanswered = '';
   for (let repliesSent = 0; repliesSent <= MAX_CONFIRMATIONS; repliesSent++) {
-    if (response.length === 0) {
-      throw new Error(`IBKR returned an empty response when placing an order for ${pair.asString('/')}.`);
-    }
-
     /*
      * The whole array is examined rather than just its first entry, because IBKR can answer with
      * several: two prompts at once, or a prompt next to a rejection. The precedence below is what
@@ -134,7 +131,7 @@ export async function submitIbkrOrder(input: {
       console.warn(
         `IBKR asked for confirmation when placing an order for ${pair.asString('/')} and was answered yes: ${describePrompt(prompt)}`
       );
-      response = await submitOrAnnotate(() => api.replyToOrderMessage(prompt.id, true), request.cOID, pair);
+      response = await api.replyToOrderMessage(prompt.id, true, request.cOID);
       continue;
     }
 
@@ -153,7 +150,11 @@ export async function submitIbkrOrder(input: {
       }
     }
 
-    throw new Error(`IBKR returned an unrecognised order response for ${pair.asString('/')}.`);
+    throw new AmbiguousOrderError({
+      cause: new Error('IBKR returned an empty or unrecognised order response.'),
+      clientOrderId: request.cOID,
+      operation: `IBKR order for ${pair.asString('/')}`,
+    });
   }
 
   throw new Error(
@@ -165,39 +166,4 @@ export async function submitIbkrOrder(input: {
 function describePrompt(prompt: {id: string; message?: string[] | null | undefined}): string {
   const lines = prompt.message?.filter(line => line.trim()) ?? [];
   return lines.length ? lines.join(' ') : `(prompt ${prompt.id} carried no message)`;
-}
-
-/**
- * Raised when a submission neither succeeded nor was refused, so whether an order exists is
- * unknown.
- *
- * It carries the `cOID` because that is the only handle on the order IBKR may have created:
- * `simplifyError` strips Axios's request config from the thrown error, so without this the id
- * generated above dies with the call and the reconciliation it exists for is impossible. A caller
- * looks the order up by {@link clientOrderId} instead of resubmitting into a possible double fill.
- */
-export class IbkrAmbiguousOrderError extends Error {
-  readonly clientOrderId: string | undefined;
-
-  constructor(input: {cause: unknown; clientOrderId: string | undefined; pair: string}) {
-    const reason = input.cause instanceof Error ? input.cause.message : String(input.cause);
-    super(
-      `IBKR did not say whether the order for ${input.pair} was placed: ${reason}. Look it up by client order id ${input.clientOrderId ?? '(none generated)'} before placing it again.`
-    );
-    this.name = 'IbkrAmbiguousOrderError';
-    this.clientOrderId = input.clientOrderId;
-    this.cause = input.cause;
-  }
-}
-
-async function submitOrAnnotate<T>(
-  send: () => Promise<T>,
-  clientOrderId: string | undefined,
-  pair: TradingPair
-): Promise<T> {
-  try {
-    return await send();
-  } catch (error) {
-    throw new IbkrAmbiguousOrderError({cause: error, clientOrderId, pair: pair.asString('/')});
-  }
 }

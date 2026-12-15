@@ -1,6 +1,6 @@
 import Big from 'big.js';
 import {describe, expect, it} from 'vitest';
-import {AlpacaBrokerMock, OrderSide, OrderType, TradingPair} from '@typedtrader/exchange';
+import {AlpacaBrokerMock, AmbiguousOrderError, OrderSide, OrderType, TradingPair} from '@typedtrader/exchange';
 import type {Candle, LimitOrderOptions, PendingLimitOrder} from '@typedtrader/exchange';
 import {AllAvailableAmount} from '../trader/TradingSessionTypes.js';
 import type {OrderAdvice} from '../trader/TradingSessionTypes.js';
@@ -34,7 +34,7 @@ const timeout = Object.assign(new Error('socket hang up'), {status: 0});
 class TestBroker extends AlpacaBrokerMock {
   clientIds = true;
   /** `landed`: the order is placed and the answer lost. `lost`: the request never arrives. */
-  failNextLimit: 'landed' | 'lost' | undefined;
+  failNextLimit: 'landed' | 'lost' | 'throttled' | undefined;
   /** A venue that acknowledges cancels before it carries them out. */
   slowCancels = false;
 
@@ -54,12 +54,19 @@ class TestBroker extends AlpacaBrokerMock {
   ): Promise<PendingLimitOrder> {
     const failure = this.failNextLimit;
     this.failNextLimit = undefined;
+    if (failure === 'throttled') {
+      throw Object.assign(new Error('rate limit'), {status: 429});
+    }
     if (failure === 'lost') {
       throw timeout;
     }
     const placed = await super.placeLimitOrder(pair, options);
     if (failure === 'landed') {
-      throw timeout;
+      throw new AmbiguousOrderError({
+        cause: timeout,
+        clientOrderId: options.clientOrderId,
+        operation: `limit buy for ${pair.base}`,
+      });
     }
     return placed;
   }
@@ -169,6 +176,18 @@ describe('OrderRouter', () => {
     await expect(router.route('scalp', aapl, [{advice: limitBuy('91'), slot: 'entry'}])).rejects.toThrow(
       InstrumentOwnedError
     );
+  });
+
+  it('defers a rate-limited placement to the next decision without keeping it in the journal', async () => {
+    const {broker, journal, router} = createAccount();
+    broker.failNextLimit = 'throttled';
+    const desired = [{advice: limitBuy('90'), slot: 'entry'}];
+
+    const throttled = await router.route('scalp', aapl, desired);
+
+    expect(throttled[0]?.status).toBe('waiting');
+    expect(await journal.all()).toHaveLength(0);
+    expect((await router.route('scalp', aapl, desired))[0]?.status).toBe('placed');
   });
 
   it('finds an order whose answer was lost, rather than placing it again', async () => {

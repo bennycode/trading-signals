@@ -1,4 +1,5 @@
 import Big from 'big.js';
+import {AmbiguousOrderError} from '../AmbiguousOrderError.js';
 import type {TradingPair} from '../TradingPair.js';
 import {
   OrderPosition,
@@ -25,6 +26,14 @@ import type {HistoryOrder, WalletImpact} from './api/schema/HistoryOrderSchema.j
 import type {Order} from './api/schema/OrderSchema.js';
 import {Trading212OrderStatus} from './api/schema/OrderSchema.js';
 
+/** An incomplete acknowledgement still names a real order. A replacement could duplicate it. */
+function incompleteOrder(order: Order, field: string) {
+  return new AmbiguousOrderError({
+    cause: new Error(`Trading212 omitted ${field} from the order response.`),
+    operation: `Trading212 order ${order.id} for ${order.ticker}`,
+  });
+}
+
 /**
  * Trading212 uses vendor tickers like "AAPL_US_EQ" for equities.
  *
@@ -48,12 +57,12 @@ export class Trading212BrokerMapper {
      * would corrupt the neutral `PendingOrder.size` (which is interpreted in base units).
      */
     if (order.quantity == null) {
-      throw new Error(`Trading212 returned an order without a quantity (id: ${order.id}).`);
+      throw incompleteOrder(order, 'quantity');
     }
     const size = `${Math.abs(order.quantity)}`;
     if (options.type === OrderType.LIMIT) {
       if (order.limitPrice == null) {
-        throw new Error(`Trading212 returned a LIMIT order without a limitPrice (id: ${order.id}).`);
+        throw incompleteOrder(order, 'limitPrice');
       }
       const limit: PendingLimitOrder = {
         id: `${order.id}`,
@@ -72,7 +81,7 @@ export class Trading212BrokerMapper {
        * of a protective stop is knowing where it actually sits.
        */
       if (order.stopPrice == null) {
-        throw new Error(`Trading212 returned a ${options.type} order without a stopPrice (id: ${order.id}).`);
+        throw incompleteOrder(order, 'stopPrice');
       }
       if (options.type === OrderType.STOP) {
         const stop: PendingStopOrder = {
@@ -86,7 +95,7 @@ export class Trading212BrokerMapper {
         return stop;
       }
       if (order.limitPrice == null) {
-        throw new Error(`Trading212 returned a STOP_LIMIT order without a limitPrice (id: ${order.id}).`);
+        throw incompleteOrder(order, 'limitPrice');
       }
       const stopLimit: PendingStopLimitOrder = {
         id: `${order.id}`,
