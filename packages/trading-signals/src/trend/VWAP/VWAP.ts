@@ -25,6 +25,10 @@ export class VWAP extends TrendIndicatorSeries<HighLowCloseVolume<number>> {
   #previousVolume = 0;
   #lastClose?: number;
 
+  constructor() {
+    super();
+  }
+
   override getRequiredInputs() {
     return 1;
   }
