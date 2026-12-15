@@ -158,8 +158,6 @@ export const IbkrOrderSubmitResponseSchema = z.preprocess(
   z.array(IbkrOrderSubmitEntrySchema).min(1)
 );
 
-export const IbkrOrderReplyResponseSchema = IbkrOrderSubmitResponseSchema;
-
 /**
  * What a `whatif` preview reports. `commission` is IBKR's own projection for this exact order,
  * which beats modelling the tiered per-share schedule locally.

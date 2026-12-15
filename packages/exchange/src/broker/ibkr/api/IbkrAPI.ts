@@ -15,7 +15,6 @@ import {IbkrContractInfoSchema, IbkrSecdefSearchResponseSchema} from './schema/C
 import {
   IbkrLiveOrdersResponseSchema,
   IbkrOrderPreviewSchema,
-  IbkrOrderReplyResponseSchema,
   IbkrOrderSubmitResponseSchema,
   type IbkrOrderRequest,
 } from './schema/OrderSchema.js';
@@ -339,7 +338,7 @@ export class IbkrAPI {
    */
   async replyToOrderMessage(replyId: string, confirmed: boolean, clientOrderId?: string) {
     const request = this.#httpClient.post(`${URL.REPLY}/${replyId}`, {confirmed});
-    return readOrderResponse(request, IbkrOrderReplyResponseSchema, {
+    return readOrderResponse(request, IbkrOrderSubmitResponseSchema, {
       clientOrderId,
       operation: `IBKR order confirmation ${replyId}`,
     });
