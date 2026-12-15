@@ -3,17 +3,19 @@ import {execFile, type ExecFileException} from 'node:child_process';
 import Big from 'big.js';
 import {describe, expect, it, vi} from 'vitest';
 import {
+  AlpacaAPI,
+  AlpacaMarketData,
   OrderPosition,
   OrderSide,
   OrderType,
+  Trading212API,
+  Trading212Broker,
   TradingPair,
   type Broker,
   type Candle,
-  type Fill,
   type CandleFeed,
-  type MarketDataSource,
+  type Fill,
 } from '@typedtrader/exchange';
-import {AlpacaAPI, Trading212API, Trading212Broker} from '@typedtrader/exchange';
 import {createCliBroker, readCredentials} from './cliBroker.js';
 import {runCli, type CliDeps} from './runCli.js';
 
@@ -73,32 +75,10 @@ function setup() {
       feeAsset: 'USD',
       total: new Big(0),
     }),
-    /*
-     * The time window a dated card walks back through, served off the same series as the probe
-     * above so that a cutoff lands on the bar of that day.
-     */
-    getCandles: vi
-      .fn<CandleFeed['getCandles']>()
-      .mockImplementation(async (pair, request) =>
-        dailySeries(pair.base, index => 100 + index, 400).filter(
-          candle =>
-            candle.openTimeInMillis >= Date.parse(request.startTimeFirstCandle) &&
-            candle.openTimeInMillis <= Date.parse(request.startTimeLastCandle)
-        )
-      ),
     getFeeRates: vi.fn<Broker['getFeeRates']>().mockResolvedValue({LIMIT: new Big(0), MARKET: new Big(0)}),
     getFillByOrderId: vi.fn<Broker['getFillByOrderId']>().mockResolvedValue(undefined),
     getFills: vi.fn<Broker['getFills']>().mockResolvedValue([FILL]),
-    getLatestCandle: vi.fn<MarketDataSource['getLatestCandle']>().mockResolvedValue(CANDLE),
     getOpenOrders: vi.fn<Broker['getOpenOrders']>().mockResolvedValue([]),
-    /*
-     * Enough history for the average range behind a protective stop, since that is what a buy
-     * fetches. A test that cares about the candles themselves narrows this to its own series.
-     */
-    getRecentCandles: vi
-      .fn<MarketDataSource['getRecentCandles']>()
-      .mockImplementation(async pair => dailySeries(pair.base, index => 100 + index, 60)),
-    getSmallestInterval: vi.fn<Broker['getSmallestInterval']>().mockReturnValue(60_000),
     getTime: vi.fn<Broker['getTime']>().mockResolvedValue(CANDLE.openTimeInISO),
     getTradingRules: vi.fn<Broker['getTradingRules']>().mockResolvedValue({
       base_increment: '0.1',
@@ -144,25 +124,48 @@ function setup() {
       stopPrice,
       type: 'STOP',
     })),
+    replaceStopOrder: vi.fn<Broker['replaceStopOrder']>(),
     supportsStopLimitOrders: true,
     supportsStopOrders: true,
-    unwatchCandles: vi.fn(),
     unwatchOrders: vi.fn(),
     verifyCredentials: vi.fn<Broker['verifyCredentials']>().mockResolvedValue(undefined),
-    watchCandles: vi.fn<MarketDataSource['watchCandles']>().mockResolvedValue('candles'),
     watchOrders: vi.fn<Broker['watchOrders']>().mockResolvedValue('orders'),
+  });
+  const candles = Object.assign(new EventEmitter(), {
+    // A dated card walks back through the same series up to its cutoff.
+    getCandles: vi
+      .fn<CandleFeed['getCandles']>()
+      .mockImplementation(async (pair, request) =>
+        dailySeries(pair.base, index => 100 + index, 400).filter(
+          candle =>
+            candle.openTimeInMillis >= Date.parse(request.startTimeFirstCandle) &&
+            candle.openTimeInMillis <= Date.parse(request.startTimeLastCandle)
+        )
+      ),
+    getLatestCandle: vi.fn<CandleFeed['getLatestCandle']>().mockResolvedValue(CANDLE),
+    /*
+     * Enough history for the average range behind a protective stop, since that is what a buy
+     * fetches. A test that cares about the candles themselves narrows this to its own series.
+     */
+    getRecentCandles: vi
+      .fn<CandleFeed['getRecentCandles']>()
+      .mockImplementation(async pair => dailySeries(pair.base, index => 100 + index, 60)),
+    getSmallestInterval: vi.fn<Broker['getSmallestInterval']>().mockReturnValue(60_000),
+    unwatchCandles: vi.fn(),
+    watchCandles: vi.fn<CandleFeed['watchCandles']>().mockResolvedValue('candles'),
   });
   const listInstruments = vi.fn<ReturnType<typeof createCliBroker>['listInstruments']>().mockResolvedValue(INSTRUMENTS);
   const deps = {
-    createBroker: vi.fn<CliDeps['createBroker']>().mockReturnValue({
-      broker: broker as unknown as Broker & CandleFeed,
-      listInstruments,
-    }),
+    createBroker: vi
+      .fn<CliDeps['createBroker']>()
+      .mockImplementation((_key, _live, _env, withCandles) =>
+        withCandles ? {broker, candles, listInstruments} : {broker, listInstruments}
+      ),
     env: {},
     writeEvent: vi.fn<CliDeps['writeEvent']>(),
   };
   const run = (args: string[]) => runCli([...args, '--broker', 'alpaca'], deps);
-  return {broker, deps, listInstruments, run};
+  return {broker, candles, deps, listInstruments, run};
 }
 
 /*
@@ -262,7 +265,7 @@ describe('runCli', {concurrent: false}, () => {
   it('accepts ibkr as a broker name', async () => {
     const {broker, deps} = setup();
     await runCli(['--broker', 'IBKR', '--live', 'balances'], deps);
-    expect(deps.createBroker).toHaveBeenCalledWith('ibkr', true, deps.env);
+    expect(deps.createBroker).toHaveBeenCalledWith('ibkr', true, deps.env, false);
     expect(broker.listBalances).toHaveBeenCalledOnce();
   });
 
@@ -270,15 +273,15 @@ describe('runCli', {concurrent: false}, () => {
     const {deps, run} = setup();
     deps.env = {ALPACA_USE_PAPER: 'false'};
     await run(['balances']);
-    expect(deps.createBroker).toHaveBeenCalledWith('alpaca', false, deps.env);
+    expect(deps.createBroker).toHaveBeenCalledWith('alpaca', false, deps.env, false);
     await run(['balances', '--live']);
-    expect(deps.createBroker).toHaveBeenLastCalledWith('alpaca', true, deps.env);
+    expect(deps.createBroker).toHaveBeenLastCalledWith('alpaca', true, deps.env, false);
   });
 
   it('accepts global options before a command and normalizes the broker name', async () => {
     const {broker, deps} = setup();
     await runCli(['--broker', 'ALPACA', '--live', 'balances'], deps);
-    expect(deps.createBroker).toHaveBeenCalledWith('alpaca', true, deps.env);
+    expect(deps.createBroker).toHaveBeenCalledWith('alpaca', true, deps.env, false);
     expect(broker.listBalances).toHaveBeenCalledOnce();
   });
 
@@ -484,7 +487,6 @@ describe('runCli', {concurrent: false}, () => {
     {flags: ['--limit', '120'], notional: '240', type: OrderType.LIMIT},
   ])('previews a $type order without submitting it', async ({flags, notional, type}) => {
     const {broker, run} = setup();
-    broker.getRecentCandles.mockImplementation(async pair => dailySeries(pair.base, index => 100 + index, 60));
 
     const result = await run(['buy', 'AAPL', '2', '--dry-run', ...flags]);
     expect(result).toMatchObject({json: {dryRun: true, estimatedNotional: new Big(notional)}});
@@ -510,8 +512,8 @@ describe('runCli', {concurrent: false}, () => {
   });
 
   it.each([[], ['--limit', '0.99']])('rejects a preview below the minimum order value: %j', async (...flags) => {
-    const {broker, run} = setup();
-    broker.getLatestCandle.mockResolvedValue({...CANDLE, close: '0.99'});
+    const {broker, candles, run} = setup();
+    candles.getLatestCandle.mockResolvedValue({...CANDLE, close: '0.99'});
     await expect(run(['buy', 'AAPL', '1', '--dry-run', ...flags])).rejects.toThrow(
       'Order value must be at least 1 USD'
     );
@@ -527,8 +529,8 @@ describe('runCli', {concurrent: false}, () => {
   });
 
   it('does not apply the limit-price increment to a market-price estimate', async () => {
-    const {broker, run} = setup();
-    broker.getLatestCandle.mockResolvedValue({...CANDLE, close: '100.001'});
+    const {broker, candles, run} = setup();
+    candles.getLatestCandle.mockResolvedValue({...CANDLE, close: '100.001'});
     expect(await run(['buy', 'AAPL', '1', '--dry-run'])).toMatchObject({json: {dryRun: true}});
     expect(broker.estimateFee).toHaveBeenCalledWith(PAIR, OrderType.MARKET, new Big('100.001'));
   });
@@ -537,7 +539,6 @@ describe('runCli', {concurrent: false}, () => {
     const {broker, run} = setup();
     const rules = await broker.getTradingRules(PAIR);
     broker.getTradingRules.mockResolvedValue({...rules, counter_increment: '0'});
-    broker.getRecentCandles.mockImplementation(async pair => dailySeries(pair.base, index => 100 + index, 60));
 
     expect(await run(['buy', 'AAPL', '1', '--dry-run', '--limit', '100.001'])).toMatchObject({json: {dryRun: true}});
   });
@@ -559,7 +560,7 @@ describe('runCli', {concurrent: false}, () => {
   });
 
   it('reports a failing call and still runs the rest, with a non-zero exit code', async () => {
-    const {broker, run} = setup();
+    const {broker, candles, run} = setup();
     broker.getTradingRules.mockRejectedValue(new Error('No market data subscription'));
 
     const result = await run(['smoke', 'AAPL', '--interval', '1h']);
@@ -574,44 +575,44 @@ describe('runCli', {concurrent: false}, () => {
       result,
       'an unentitled endpoint is one broken call, not a broken broker, so the others still have to be reported'
     ).toMatchObject({code: 1, json: {checks: expectedChecks, ok: false}});
-    expect(broker.getRecentCandles).toHaveBeenCalledWith(PAIR, 3, 3_600_000);
+    expect(candles.getRecentCandles).toHaveBeenCalledWith(PAIR, 3, 3_600_000);
   });
 
   it('quotes the most recent candle close and passes candle parameters through', async () => {
-    const {broker, run} = setup();
+    const {candles, run} = setup();
     expect(await run(['quote', 'AAPL'])).toEqual({
       json: {base: 'AAPL', counter: 'USD', price: '100', time: CANDLE.openTimeInISO},
     });
-    broker.getRecentCandles.mockResolvedValue([CANDLE]);
+    candles.getRecentCandles.mockResolvedValue([CANDLE]);
     expect(await run(['candles', 'AAPL', '--count', '3', '--interval', '5m'])).toEqual({json: [CANDLE]});
-    expect(broker.getRecentCandles).toHaveBeenCalledWith(PAIR, 3, 300_000);
+    expect(candles.getRecentCandles).toHaveBeenCalledWith(PAIR, 3, 300_000);
   });
 
   it.each([
     {command: 'candles', interval: '90m', millis: 5_400_000},
     {command: 'watch-candles', interval: '1 hour', millis: 3_600_000},
   ])('passes parsed durations to $command: $interval', async ({command, interval, millis}) => {
-    const {broker, run} = setup();
+    const {candles, run} = setup();
     if (command === 'candles') {
       await run([command, 'AAPL', '--interval', interval]);
-      expect(broker.getRecentCandles).toHaveBeenCalledWith(PAIR, 10, millis);
+      expect(candles.getRecentCandles).toHaveBeenCalledWith(PAIR, 10, millis);
     } else {
-      broker.watchCandles.mockImplementation(async () => {
-        setTimeout(() => broker.emit('topic', CANDLE), 0);
+      candles.watchCandles.mockImplementation(async () => {
+        setTimeout(() => candles.emit('topic', CANDLE), 0);
         return 'topic';
       });
       await run([command, 'AAPL', '--interval', interval, '--take', '1']);
-      expect(broker.watchCandles).toHaveBeenCalledWith(PAIR, millis, expect.any(String));
+      expect(candles.watchCandles).toHaveBeenCalledWith(PAIR, millis, expect.any(String));
     }
   });
 
   it('scores chart health on daily bars', async () => {
-    const {broker, run} = setup();
-    broker.getRecentCandles.mockImplementation(async pair => dailySeries(pair.base, index => 100 + index));
+    const {candles, run} = setup();
+    candles.getRecentCandles.mockImplementation(async pair => dailySeries(pair.base, index => 100 + index));
 
     const result = await run(['health', 'AAPL']);
 
-    expect(broker.getRecentCandles).toHaveBeenCalledWith(PAIR, 120, 86_400_000);
+    expect(candles.getRecentCandles).toHaveBeenCalledWith(PAIR, 120, 86_400_000);
     expect(result).toHaveProperty('json');
     if ('json' in result) {
       expect(result.json).toMatchObject({health: 100, timeframe: '1d', verdict: 'noise'});
@@ -619,11 +620,11 @@ describe('runCli', {concurrent: false}, () => {
   });
 
   it('reads the card as of a given day, counting every period back from there', async () => {
-    const {broker, run} = setup();
+    const {candles, run} = setup();
 
     const result = await run(['health', 'AAPL', '--date', '2026-09-01']);
 
-    expect(broker.getRecentCandles, 'a dated card reads a window, not the newest bars').not.toHaveBeenCalled();
+    expect(candles.getRecentCandles, 'a dated card reads a window, not the newest bars').not.toHaveBeenCalled();
     expect(result).toHaveProperty('json');
     if ('json' in result) {
       expect(result.json, 'the last bar on the card is the session that was asked for').toMatchObject({
@@ -664,12 +665,12 @@ describe('runCli', {concurrent: false}, () => {
   );
 
   it('leaves relative strength unread until a benchmark is named', async () => {
-    const {broker, run} = setup();
+    const {candles, run} = setup();
     /*
      * The instrument creeps up in a zigzag rather than a straight line, so that every other check
      * has both up and down bars to read and relative strength is the only unanswered one.
      */
-    broker.getRecentCandles.mockImplementation(async pair =>
+    candles.getRecentCandles.mockImplementation(async pair =>
       dailySeries(pair.base, index =>
         pair.base === 'SPY' ? 400 + index * 2 : 100 + index * 0.2 + (index % 2 === 0 ? 0 : 0.5)
       )
@@ -678,7 +679,7 @@ describe('runCli', {concurrent: false}, () => {
     const alone = await run(['health', 'AAPL']);
     const compared = await run(['health', 'AAPL', '--benchmark', 'SPY']);
 
-    expect(broker.getRecentCandles).toHaveBeenCalledWith(new TradingPair('SPY', 'USD'), 120, 86_400_000);
+    expect(candles.getRecentCandles).toHaveBeenCalledWith(new TradingPair('SPY', 'USD'), 120, 86_400_000);
     if ('json' in alone && 'json' in compared) {
       expect(alone.json, 'the check that needs a second series has nothing to read').toMatchObject({
         health: 90,
@@ -692,8 +693,8 @@ describe('runCli', {concurrent: false}, () => {
   });
 
   it('lays the card out for a reader with --table', async () => {
-    const {broker, run} = setup();
-    broker.getRecentCandles.mockImplementation(async pair => dailySeries(pair.base, index => 400 - index));
+    const {candles, run} = setup();
+    candles.getRecentCandles.mockImplementation(async pair => dailySeries(pair.base, index => 400 - index));
 
     const result = await run(['health', 'AAPL', '--table']);
 
@@ -713,8 +714,8 @@ describe('runCli', {concurrent: false}, () => {
   });
 
   it('names the warm-up it needs when too little history arrives', async () => {
-    const {broker, run} = setup();
-    broker.getRecentCandles.mockResolvedValue([CANDLE]);
+    const {candles, run} = setup();
+    candles.getRecentCandles.mockResolvedValue([CANDLE]);
 
     await expect(run(['health', 'AAPL'])).rejects.toThrow(/at least 69 daily candles, but 1 arrived/);
   });
@@ -759,23 +760,24 @@ describe('runCli', {concurrent: false}, () => {
   });
 
   it.each(['watch-orders', 'watch-candles'])('streams exactly --take events and cleans up: %s', async command => {
-    const {broker, deps, run} = setup();
-    const candles = command === 'watch-candles';
-    const subscribe = candles ? broker.watchCandles : broker.watchOrders;
+    const {broker, candles, deps, run} = setup();
+    const isCandle = command === 'watch-candles';
+    const emitter = isCandle ? candles : broker;
+    const subscribe = isCandle ? candles.watchCandles : broker.watchOrders;
     subscribe.mockImplementation(async () => {
-      setTimeout(() => [1, 2, 3].forEach(value => broker.emit('topic', {value})), 0);
+      setTimeout(() => [1, 2, 3].forEach(value => emitter.emit('topic', {value})), 0);
       return 'topic';
     });
-    expect(await run([command, ...(candles ? ['AAPL', '--interval', '2h'] : []), '--take', '2'])).toEqual({
+    expect(await run([command, ...(isCandle ? ['AAPL', '--interval', '2h'] : []), '--take', '2'])).toEqual({
       json: {events: 2},
     });
-    if (candles) {
-      expect(broker.watchCandles).toHaveBeenCalledWith(PAIR, 7_200_000, expect.any(String));
+    if (isCandle) {
+      expect(candles.watchCandles).toHaveBeenCalledWith(PAIR, 7_200_000, expect.any(String));
     }
     expect(deps.writeEvent.mock.calls).toEqual([['{"value":1}'], ['{"value":2}']]);
-    expect(candles ? broker.unwatchCandles : broker.unwatchOrders).toHaveBeenCalledWith('topic');
-    expect(broker.listenerCount('topic')).toBe(0);
-    expect(broker.listenerCount('error')).toBe(0);
+    expect(isCandle ? candles.unwatchCandles : broker.unwatchOrders).toHaveBeenCalledWith('topic');
+    expect(emitter.listenerCount('topic')).toBe(0);
+    expect(emitter.listenerCount('error')).toBe(0);
     expect(broker.disconnect).toHaveBeenCalledOnce();
   });
 
@@ -865,19 +867,79 @@ describe('runCli', {concurrent: false}, () => {
     trading212.broker.disconnect();
   });
 
-  it('supports Trading212 account composition without Alpaca credentials', async () => {
-    // Brokers share one list per process, so one cached by another test would answer instead.
-    Trading212Broker.forgetInstruments();
-    vi.spyOn(Trading212API.prototype, 'getInstruments').mockResolvedValue([]);
-    const {broker} = createCliBroker('trading212', false, {
+  it('uses Trading212 alone for execution even when Alpaca credentials are present', () => {
+    const {broker, candles} = createCliBroker('trading212', false, {
+      ALPACA_PAPER_API_KEY: 'test-key',
+      ALPACA_PAPER_API_SECRET: 'test-secret',
       TRADING212_PAPER_API_KEY: 'test-key',
       TRADING212_PAPER_API_SECRET: 'test-secret',
     });
-    await expect(
-      broker.getLatestCandle(PAIR, 60_000),
-      'the borrowed feed is the only thing missing, so the failure names the variables that would supply it'
-    ).rejects.toThrow('Set ALPACA_PAPER_API_KEY and ALPACA_PAPER_API_SECRET');
+    expect(candles).toBeUndefined();
+    expect(broker).not.toHaveProperty('getLatestCandle');
     broker.disconnect();
+  });
+
+  it.each([false, true])('names the missing Trading212 feed credentials (live = %s)', async live => {
+    const prefix = live ? 'LIVE' : 'PAPER';
+    const env = {
+      [`TRADING212_${prefix}_API_KEY`]: 'test-key',
+      [`TRADING212_${prefix}_API_SECRET`]: 'test-secret',
+    };
+    const exchanges = vi.spyOn(Trading212API.prototype, 'getExchanges').mockResolvedValue([]);
+    const args = ['quote', 'AAPL', '--broker', 'trading212', ...(live ? ['--live'] : [])];
+    await expect(runCli(args, {env})).rejects.toThrow(`Set ALPACA_${prefix}_API_KEY and ALPACA_${prefix}_API_SECRET`);
+    expect(exchanges).not.toHaveBeenCalled();
+  });
+
+  it('translates a Trading212 ticker for the configured Alpaca feed', async () => {
+    Trading212Broker.forgetInstruments();
+    vi.spyOn(Trading212API.prototype, 'getInstruments').mockResolvedValue([]);
+    const quote = vi.spyOn(AlpacaMarketData.prototype, 'getLatestCandle').mockResolvedValue(CANDLE);
+    const env = {
+      ALPACA_PAPER_API_KEY: 'feed-key',
+      ALPACA_PAPER_API_SECRET: 'feed-secret',
+      TRADING212_PAPER_API_KEY: 'test-key',
+      TRADING212_PAPER_API_SECRET: 'test-secret',
+    };
+
+    await runCli(['quote', 'AAPL_US_EQ', '--broker', 'trading212', '--counter', 'USD'], {env});
+    expect(quote).toHaveBeenCalledWith(PAIR, 60_000);
+  });
+
+  it.each([
+    ['verify'],
+    ['balances'],
+    ['orders', 'AAPL'],
+    ['buy', 'AAPL', '1'],
+    ['sell', 'AAPL', '1', '--limit', '100', '--dry-run'],
+  ])('runs an execution command with no candle feed: %j', async (...args) => {
+    const {broker, deps, listInstruments} = setup();
+    deps.createBroker.mockReturnValue({broker, listInstruments});
+    await runCli([...args, '--broker', 'trading212', '--counter', 'USD'], deps);
+    expect(deps.createBroker).toHaveBeenCalledWith('trading212', false, deps.env, false);
+    expect(broker.disconnect).toHaveBeenCalledOnce();
+  });
+
+  it.each([['--stop-atr'], ['--dry-run']])('rejects a buy requiring a missing price source: %s', async flag => {
+    const {broker, deps, listInstruments} = setup();
+    deps.createBroker.mockReturnValue({broker, listInstruments});
+    await expect(
+      runCli(['buy', 'AAPL', '1', flag, '--broker', 'trading212', '--counter', 'USD'], deps)
+    ).rejects.toThrow('ALPACA_PAPER_API_KEY');
+    expect(broker.placeMarketOrder).not.toHaveBeenCalled();
+    expect(broker.disconnect).toHaveBeenCalledOnce();
+  });
+
+  it('still reports execution checks when smoke cannot read candles', async () => {
+    const {broker, deps, listInstruments} = setup();
+    deps.createBroker.mockReturnValue({broker, listInstruments});
+    const report = await runCli(['smoke', 'AAPL', '--broker', 'trading212', '--counter', 'USD'], deps);
+    const checks: unknown = expect.arrayContaining([
+      expect.objectContaining({check: 'getFills', ok: true}),
+      expect.objectContaining({check: 'getLatestCandle', ok: false}),
+      expect.objectContaining({check: 'getRecentCandles', ok: false}),
+    ]);
+    expect(report).toMatchObject({code: 1, json: {checks}});
   });
 });
 

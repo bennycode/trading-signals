@@ -4,7 +4,7 @@ import type {Broker} from './Broker.js';
 import {IbkrBroker} from './ibkr/IbkrBroker.js';
 import {getIbkrClient} from './ibkr/getIbkrClient.js';
 import type {CandleFeed, MarketDataSource} from './MarketDataSource.js';
-import {Trading212Broker} from './trading212/Trading212Broker.js';
+import {Trading212Execution} from './trading212/Trading212Broker.js';
 import {getTrading212Client} from './trading212/getTrading212Client.js';
 
 /**
@@ -51,15 +51,28 @@ export interface BrokerClientOptions {
    */
   gatewayUrl?: string | undefined;
   /**
-   * Where candles come from, for a broker that serves none itself — Trading212 has no candle
-   * endpoints and cannot work without this. Brokers that do serve their own accept it as an
-   * override, which is how an instrument they have no bars for still gets a feed.
+   * Source for candle reads and streams. Required for Trading212 when using getBrokerClient.
+   * For brokers with a native feed this overrides the default.
    */
   marketData?: MarketDataSource | undefined;
   /** Persists an IBKR account identity discovered after a credentialed login. */
   onAccountIdResolved?: ((accountId: string) => void) | undefined;
 }
 
+/** Account and order access without requiring a market-data provider. */
+export function getExecutionClient(account: BrokerAccount, options?: Omit<BrokerClientOptions, 'marketData'>): Broker {
+  if (account.exchangeId === Trading212Execution.NAME) {
+    return new Trading212Execution({
+      apiKey: account.apiKey,
+      apiSecret: account.apiSecret,
+      usePaperTrading: account.isPaper,
+    });
+  }
+
+  return getBrokerClient(account, options);
+}
+
+/** A broker with a candle feed for strategies that consume both capabilities. */
 export function getBrokerClient(account: BrokerAccount, options?: BrokerClientOptions): Broker & CandleFeed {
   switch (account.exchangeId) {
     case AlpacaBroker.NAME:
@@ -69,7 +82,7 @@ export function getBrokerClient(account: BrokerAccount, options?: BrokerClientOp
         marketData: options?.marketData,
         usePaperTrading: account.isPaper,
       });
-    case Trading212Broker.NAME: {
+    case Trading212Execution.NAME: {
       if (!options?.marketData) {
         throw new Error(
           `Trading212 has no market-data endpoints; pass \`options.marketData\` (e.g. an AlpacaMarketData instance constructed from separate Alpaca credentials).`

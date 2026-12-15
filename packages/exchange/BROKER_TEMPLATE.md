@@ -87,10 +87,10 @@ Every broker has a thin outer class that owns `rest` + `ws`/`stream`, exposes en
 ## The neutral `Broker` base
 
 - `Broker` covers **brokerage capabilities only** — orders, fills, balances, trading rules, fee rates, order-stream watchers. Market data lives in a separate `MarketDataSource` abstract class.
-- **Every broker class takes a mandatory `marketData: MarketDataSource` in its constructor** and delegates the candle methods to it. There is no "optional, throws if missing" path — the contract is honest at the type level. A broker that ships its own data constructs a default source inside its `get…Client` factory; one without any requires the caller to pass one.
+- Use `getExecutionClient(account)` for account and order access without requiring a data provider. Use `getBrokerClient(account, {marketData})` for combined clients. Only expose `CandleFeed` when a native or injected source can serve it.
 - The market-data class is independent: it lives next to its broker but can be instantiated alone and reused as the data source for a different broker, and one instance can feed several.
 - Lifecycle of the market-data source is owned by **whoever constructed it**. A broker's `disconnect()` closes the trading-side connections it owns and leaves an injected source alone, so each factory distinguishes a caller-injected source from one it created itself.
-- Strategies depend on `Broker`, `MarketDataSource`, or `Broker & MarketDataSource` — never on a concrete broker class.
+- Consumers depend on the methods they call from `Broker` or `CandleFeed`. Strategies that need both can accept `Broker & CandleFeed`.
 - Domain types (`Candle`, `Fill`, `PendingOrder`, `Balance`, `TradingRules`, `FeeRate`, `OrderSide`/`OrderType`/`OrderPosition`) are broker-neutral. Resist leaking vendor fields into them.
 - `disconnect()` is the single shutdown seam — every async resource the class owns is reachable from one method.
 - `getSmallestInterval()` + `CandleBatcher`: when the wire format has a fixed granularity (e.g. 1-minute bars only), expose it honestly and aggregate locally rather than pretending the broker streams what it doesn't.

@@ -1,19 +1,22 @@
+import type {EventEmitter} from 'node:events';
 import {
   AlpacaAPI,
   AlpacaAssetClass,
   AlpacaMarketData,
   IbkrBroker,
-  MarketDataSource,
   Trading212API,
-  Trading212Broker,
+  Trading212Execution,
   getBrokerClient,
-  type Candle,
+  getExecutionClient,
+  type Broker,
+  type BrokerAccount,
+  type CandleFeed,
 } from '@typedtrader/exchange';
 
 export const BROKERS = {
   alpaca: {id: 'Alpaca', pollInterval: 5_000},
   ibkr: {id: IbkrBroker.NAME, pollInterval: IbkrBroker.ORDER_POLL_INTERVAL_MS},
-  trading212: {id: 'Trading212', pollInterval: Trading212Broker.ORDER_POLL_INTERVAL_MS},
+  trading212: {id: Trading212Execution.NAME, pollInterval: Trading212Execution.ORDER_POLL_INTERVAL_MS},
 } as const;
 
 export type BrokerKey = keyof typeof BROKERS;
@@ -48,53 +51,49 @@ export interface Instrument {
   tradable?: boolean | undefined;
 }
 
-/*
- * Trading212's factory requires a data source even for account and order commands, so this
- * stands in when no Alpaca credentials are around to build a real one. It fails on the candle
- * calls alone, which keeps `balances` and `orders` working for a Trading212-only setup.
- */
-class UnavailableMarketData extends MarketDataSource {
-  readonly #reason: string;
+type CliExecution = EventEmitter &
+  Pick<
+    Broker,
+    | 'cancelOpenOrders'
+    | 'cancelOrderById'
+    | 'disconnect'
+    | 'estimateFee'
+    | 'getFeeRates'
+    | 'getFillByOrderId'
+    | 'getFills'
+    | 'getOpenOrders'
+    | 'getTime'
+    | 'getTradingRules'
+    | 'listBalances'
+    | 'placeLimitOrder'
+    | 'placeMarketOrder'
+    | 'placeStopLimitOrder'
+    | 'replaceStopOrder'
+    | 'supportsStopLimitOrders'
+    | 'unwatchOrders'
+    | 'verifyCredentials'
+    | 'watchOrders'
+  >;
 
-  constructor(prefix: string) {
-    super();
-    this.#reason = `Trading212 publishes no candles of its own, so the CLI borrows Alpaca's feed. Set ${prefix}_API_KEY and ${prefix}_API_SECRET to use it.`;
-  }
+type CliCandles = EventEmitter &
+  Pick<Broker, 'getSmallestInterval'> &
+  Pick<CandleFeed, 'getCandles' | 'getLatestCandle' | 'getRecentCandles' | 'unwatchCandles' | 'watchCandles'>;
 
-  async getCandles(): Promise<Candle[]> {
-    throw new Error(this.#reason);
-  }
-
-  protected override async getNewestCandles(): Promise<Candle[]> {
-    throw new Error(this.#reason);
-  }
-
-  async watchCandles(): Promise<string> {
-    throw new Error(this.#reason);
-  }
-
-  unwatchCandles(): void {}
-  disconnect(): void {}
+export interface CliBroker {
+  broker: CliExecution;
+  candles?: CliCandles | undefined;
+  listInstruments(query?: string): Promise<Instrument[]>;
 }
 
-/**
- * The feed Trading212 borrows, because it publishes no bars and no public stream of its own.
- *
- * Alpaca's, in the same environment as the command: its paper and live keys are separate and
- * serve different data hosts, so a `--live` Trading212 command pairs with the live Alpaca keys.
- * The vendor ticker is Trading212's own problem — {@link Trading212Broker.toSymbolPair}
- * turns `FB_US_EQ` into `META` before anything reaches this.
- */
-function borrowedMarketData(live: boolean, env: NodeJS.ProcessEnv): MarketDataSource {
-  const prefix = `ALPACA_${live ? 'LIVE' : 'PAPER'}`;
-  const apiKey = env[`${prefix}_API_KEY`];
-  const apiSecret = env[`${prefix}_API_SECRET`];
-
-  if (!apiKey || !apiSecret) {
-    return new UnavailableMarketData(prefix);
+/** A missing feed is an error only for commands that depend on candles. */
+export function requireCandles(candles: CliCandles | undefined, live: boolean): CliCandles {
+  if (!candles) {
+    const prefix = `ALPACA_${live ? 'LIVE' : 'PAPER'}`;
+    throw new Error(
+      `Trading212 publishes no candles of its own, so the CLI borrows Alpaca's feed. Set ${prefix}_API_KEY and ${prefix}_API_SECRET to use it.`
+    );
   }
-
-  return new AlpacaMarketData({apiKey, apiSecret, usePaperTrading: !live});
+  return candles;
 }
 
 /**
@@ -137,14 +136,13 @@ export function readCredentials(key: BrokerKey, live: boolean, env: NodeJS.Proce
 }
 
 /** Uses the existing PAPER/LIVE credential names; loading env files belongs to the caller. */
-export function createCliBroker(key: BrokerKey, live: boolean, env: NodeJS.ProcessEnv) {
+export function createCliBroker(key: BrokerKey, live: boolean, env: NodeJS.ProcessEnv, withCandles = false): CliBroker {
   const {apiKey, apiSecret} = readCredentials(key, live, env);
 
   const options = {apiKey, apiSecret, usePaperTrading: !live};
-  const broker = getBrokerClient(
-    {apiKey, apiSecret, exchangeId: BROKERS[key].id, isPaper: !live},
-    key === 'trading212' ? {marketData: borrowedMarketData(live, env)} : undefined
-  );
+  const account = {apiKey, apiSecret, exchangeId: BROKERS[key].id, isPaper: !live};
+  const candles = withCandles ? brokerWithCandles(account, env) : undefined;
+  const broker = candles ?? getExecutionClient(account);
 
   /*
    * Instrument discovery is not part of Broker; adapt the existing REST methods here.
@@ -168,7 +166,7 @@ export function createCliBroker(key: BrokerKey, live: boolean, env: NodeJS.Proce
         ticker: contract.symbol ?? '',
       }));
     }
-    if (broker instanceof Trading212Broker) {
+    if (broker instanceof Trading212Execution) {
       const api = new Trading212API(options);
       /*
        * An instrument names a working schedule rather than a venue, and the schedule belongs to an
@@ -207,5 +205,21 @@ export function createCliBroker(key: BrokerKey, live: boolean, env: NodeJS.Proce
     }));
   };
 
-  return {broker, listInstruments};
+  return {broker, candles, listInstruments};
+}
+
+/** Trading212 borrows Alpaca's feed from the same paper or live environment. */
+function brokerWithCandles(account: BrokerAccount, env: NodeJS.ProcessEnv) {
+  if (account.exchangeId !== Trading212Execution.NAME) {
+    return getBrokerClient(account);
+  }
+
+  const prefix = `ALPACA_${account.isPaper ? 'PAPER' : 'LIVE'}`;
+  const apiKey = env[`${prefix}_API_KEY`];
+  const apiSecret = env[`${prefix}_API_SECRET`];
+  if (!apiKey || !apiSecret) {
+    return undefined;
+  }
+  const marketData = new AlpacaMarketData({apiKey, apiSecret, usePaperTrading: account.isPaper});
+  return getBrokerClient(account, {marketData});
 }

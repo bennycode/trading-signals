@@ -3,7 +3,7 @@ import Big from 'big.js';
 import {ms} from 'ms';
 import {OrderSide, OrderType, type Candle} from '../Broker.js';
 import {TradingPair} from '../TradingPair.js';
-import {MarketDataSource} from '../MarketDataSource.js';
+import {AlpacaMarketData} from '../alpaca/AlpacaMarketData.js';
 import type {Trading212API} from './api/Trading212API.js';
 import {Trading212OrderStatus} from './api/schema/OrderSchema.js';
 
@@ -41,27 +41,8 @@ vi.mock(import('./api/Trading212API.js'), () => ({
 }));
 
 // Import after mocking
-const {Trading212Broker} = await import('./Trading212Broker.js');
+const {Trading212Broker, Trading212Execution} = await import('./Trading212Broker.js');
 const {SimplifiedHttpError} = await import('../../util/SimplifiedHttpError.js');
-
-/** `verifyCredentials` never touches market data, so every member can stay unimplemented. */
-class MarketDataSourceStub extends MarketDataSource {
-  async getCandles(): Promise<Candle[]> {
-    throw new Error('Not implemented');
-  }
-
-  protected override async getNewestCandles(): Promise<Candle[]> {
-    throw new Error('Not implemented');
-  }
-
-  watchCandles() {
-    return Promise.reject<string>(new Error('Not implemented'));
-  }
-
-  unwatchCandles(): void {}
-
-  disconnect(): void {}
-}
 
 /** Listings named as on Trading212, where a ticker can keep a name the company has since dropped. */
 const LISTINGS = [
@@ -76,24 +57,23 @@ const LISTINGS = [
 ].map(listing => ({...listing, addedOn: '2018-07-12T07:10:11.000+03:00', type: 'STOCK' as const}));
 
 describe('Trading212Broker', {concurrent: false}, () => {
-  let broker: InstanceType<typeof Trading212Broker>;
+  let broker: InstanceType<typeof Trading212Execution>;
 
   beforeEach(() => {
     vi.clearAllMocks();
     Trading212Broker.forgetInstruments();
     mockMethods.getInstruments.mockResolvedValue(LISTINGS);
     mockMethods.getOrders.mockResolvedValue([]);
-    broker = new Trading212Broker({
+    broker = new Trading212Execution({
       apiKey: 'test',
       apiSecret: 'test',
-      marketData: new MarketDataSourceStub(),
       usePaperTrading: true,
     });
   });
 
   describe('getRecentCandlesForPairs', () => {
     it('keys the candles by the pairs asked for, not by the tickers the data source knows them as', async () => {
-      const marketData = new MarketDataSourceStub();
+      const marketData = new AlpacaMarketData({apiKey: 'test', apiSecret: 'test', usePaperTrading: true});
       const candles: Candle[] = [];
       const asked = vi.spyOn(marketData, 'getRecentCandlesForPairs').mockResolvedValue(
         new Map([
@@ -146,16 +126,14 @@ describe('Trading212Broker', {concurrent: false}, () => {
       onTestFinished(() => {
         vi.useRealTimers();
       });
-      const other = new Trading212Broker({
+      const other = new Trading212Execution({
         apiKey: 'other',
         apiSecret: 'other',
-        marketData: new MarketDataSourceStub(),
         usePaperTrading: true,
       });
-      const live = new Trading212Broker({
+      const live = new Trading212Execution({
         apiKey: 'live',
         apiSecret: 'live',
-        marketData: new MarketDataSourceStub(),
         usePaperTrading: false,
       });
 
@@ -253,10 +231,9 @@ describe('Trading212Broker', {concurrent: false}, () => {
       mockMethods.getAccountInfo.mockResolvedValue({currencyCode: 'EUR', id: 1});
       mockMethods.getHistoryOrdersPage.mockResolvedValue({items: [], nextPagePath: null});
       const twin = (apiSecret: string) =>
-        new Trading212Broker({
+        new Trading212Execution({
           apiKey: 'test',
           apiSecret,
-          marketData: new MarketDataSourceStub(),
           usePaperTrading: true,
         });
       const same = twin('test');

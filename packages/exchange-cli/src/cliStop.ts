@@ -1,6 +1,6 @@
 import Big from 'big.js';
 import {ms} from 'ms';
-import type {MarketDataSource, TradingPair} from '@typedtrader/exchange';
+import type {CandleFeed, TradingPair} from '@typedtrader/exchange';
 import {
   AtrPercent,
   atrMultipleToPercent,
@@ -53,7 +53,7 @@ function decimals(value: Big, places = 4): string {
 }
 
 /** Reads the instrument's average range off its own daily bars. */
-export async function readTrueRange(broker: Pick<MarketDataSource, 'getRecentCandles'>, pair: TradingPair) {
+export async function readTrueRange(broker: Pick<CandleFeed, 'getRecentCandles'>, pair: TradingPair) {
   const candles = await broker.getRecentCandles(pair, WARM_UP_BARS, ms(TIMEFRAME));
   const average = new AtrPercent(TRUE_RANGE_PERIOD);
 

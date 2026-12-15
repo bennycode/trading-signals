@@ -44,7 +44,7 @@ The command resolves the installed executable, so it works the same for a global
 
 ### Trading212
 
-Trading212 publishes no historical bars and no public stream, so `candles`, `watch-candles` and `quote` borrow Alpaca's feed: set `ALPACA_PAPER_API_KEY` / `ALPACA_PAPER_API_SECRET` (or the `ALPACA_LIVE_*` pair with `--live`) alongside the Trading212 credentials. Account and order commands need no Alpaca keys, and the candle commands say so when they are missing.
+Trading212 credentials alone cover account commands, order placement and limit order previews. Trading212 publishes no historical bars or public candle stream. For `quote`, `candles`, `watch-candles`, `health`, `trail`, `buy --stop-atr` and market order previews, set `ALPACA_PAPER_API_KEY` and `ALPACA_PAPER_API_SECRET` (or the `ALPACA_LIVE_*` pair with `--live`). Without those keys, `smoke` still reports the account and order checks and marks the candle checks as failed.
 
 Name an instrument by its symbol (`META`), as Alpaca does, or by its Trading212 ticker (`FB_US_EQ`). The two can differ, since a ticker keeps the name an instrument was listed under. A symbol listed in several currencies means the US listing; pass `--counter` for another one.
 

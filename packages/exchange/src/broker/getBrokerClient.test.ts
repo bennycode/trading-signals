@@ -1,6 +1,31 @@
-import {describe, expect, it} from 'vitest';
-import {getBrokerClient} from './getBrokerClient.js';
+import {describe, expect, expectTypeOf, it} from 'vitest';
+import {getBrokerClient, getExecutionClient} from './getBrokerClient.js';
 import {IbkrBroker} from './ibkr/IbkrBroker.js';
+import {Trading212Execution} from './trading212/Trading212Broker.js';
+import type {Broker} from './Broker.js';
+import {AlpacaMarketData} from './alpaca/AlpacaMarketData.js';
+
+describe('Trading212 capabilities', () => {
+  const account = {apiKey: 'key', apiSecret: 'secret', exchangeId: Trading212Execution.NAME, isPaper: true};
+
+  it('constructs an execution client without any candle methods', () => {
+    const broker = getExecutionClient(account);
+    expectTypeOf(broker).toEqualTypeOf<Broker>();
+    expect(broker).toBeInstanceOf(Trading212Execution);
+    expect(broker).not.toHaveProperty('getLatestCandle');
+    expect(broker).not.toHaveProperty('watchCandles');
+    broker.disconnect();
+  });
+
+  it('requires an external source when a strategy requests both execution and candles', () => {
+    expect(() => getBrokerClient(account)).toThrow('options.marketData');
+    const marketData = new AlpacaMarketData({apiKey: 'feed', apiSecret: 'secret', usePaperTrading: true});
+    const client = getBrokerClient(account, {marketData});
+    expect(client).toBeInstanceOf(Trading212Execution);
+    expect(client.watchCandles).toBeTypeOf('function');
+    client.disconnect();
+  });
+});
 
 /**
  * IBKR has no API keys, so the credential pair carries the Pro username and password instead.

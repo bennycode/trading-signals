@@ -9,9 +9,9 @@ import {
 } from '@typedtrader/exchange';
 import {DEFAULT_ATR_TRAIL_MULTIPLE, classifyAtrMultiple} from 'trading-strategies';
 import {DEFAULT_STOP_LIMIT_ATR_MULTIPLE, planStop, planTrail, previewDistance, readTrueRange} from './cliStop.js';
-import {BROKERS, createCliBroker, type Instrument} from './cliBroker.js';
+import {BROKERS, createCliBroker, requireCandles, type Instrument} from './cliBroker.js';
 import {formatHealthReport, scoreChartHealth} from './cliHealth.js';
-import {placeCliOrder, waitForOrder} from './cliOrders.js';
+import {placeCliOrder, previewOrder, waitForOrder} from './cliOrders.js';
 import {runSmokeChecks} from './cliSmoke.js';
 import {parseCliArgs} from './parseCliArgs.js';
 import {streamEvents} from './streamEvents.js';
@@ -40,11 +40,18 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
     return {text: invocation.help};
   }
   const {args, command, count, interval, key, poll, take, timeout, values} = invocation;
-  const {broker, listInstruments} = (overrides.createBroker ?? createCliBroker)(
+  const live = values.live ?? false;
+  const withCandles =
+    ['quote', 'candles', 'watch-candles', 'health', 'smoke', 'trail'].includes(command) ||
+    values.stopAtr !== undefined ||
+    (values.dryRun === true && !values.limit);
+  const {broker, candles, listInstruments} = (overrides.createBroker ?? createCliBroker)(
     key,
-    values.live ?? false,
-    overrides.env ?? process.env
+    live,
+    overrides.env ?? process.env,
+    withCandles
   );
+  const feed = () => requireCandles(candles, live);
   const write = overrides.writeEvent ?? (line => process.stdout.write(`${line}\n`));
   try {
     switch (command) {
@@ -78,6 +85,10 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
         };
     }
 
+    // Fail before looking up a currency. Smoke reports each missing capability separately.
+    if (withCandles && command !== 'smoke') {
+      feed();
+    }
     const ticker = argument(args, 0, 'ticker');
     const counter =
       values.counter ??
@@ -91,15 +102,19 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
       throw new Error(`Cannot resolve currency for "${ticker}". Use instruments <query> or --counter <currency>.`);
     }
     const pair = new TradingPair(ticker, counter);
+    const latestCandle = () => {
+      const source = feed();
+      return source.getLatestCandle(pair, source.getSmallestInterval());
+    };
     switch (command) {
       case 'quote': {
-        const candle = await broker.getLatestCandle(pair, broker.getSmallestInterval());
+        const candle = await latestCandle();
         return {json: {base: pair.base, counter: pair.counter, price: candle.close, time: candle.openTimeInISO}};
       }
       case 'candles':
-        return {json: await broker.getRecentCandles(pair, count, interval)};
+        return {json: await feed().getRecentCandles(pair, count, interval)};
       case 'health': {
-        const report = await scoreChartHealth(broker, pair, {
+        const report = await scoreChartHealth(feed(), pair, {
           asOf: values.date,
           benchmark: values.benchmark === undefined ? undefined : new TradingPair(values.benchmark, counter),
           count,
@@ -115,7 +130,6 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
       case 'buy':
       case 'sell': {
         const request = {
-          dryRun: values.dryRun,
           limit: values.limit,
           side: command === 'buy' ? OrderSide.BUY : OrderSide.SELL,
           size: argument(args, 1, 'order size'),
@@ -123,7 +137,11 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
         const atrMultiple = command === 'buy' ? values.stopAtr : undefined;
 
         if (atrMultiple === undefined) {
-          return {json: await placeCliOrder(broker, pair, request)};
+          return {
+            json: values.dryRun
+              ? await previewOrder(broker, pair, request, latestCandle)
+              : await placeCliOrder(broker, pair, request),
+          };
         }
 
         /*
@@ -138,8 +156,8 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
 
         if (values.dryRun) {
           // The preview's own rule checks come first, so a rejected order says why it was rejected.
-          const preview = await placeCliOrder(broker, pair, request);
-          const planned = await readTrueRange(broker, pair);
+          const preview = await previewOrder(broker, pair, request, latestCandle);
+          const planned = await readTrueRange(feed(), pair);
 
           return {
             json: {
@@ -155,12 +173,8 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
           };
         }
 
-        const trueRange = await readTrueRange(broker, pair);
+        const trueRange = await readTrueRange(feed(), pair);
         const order = await placeCliOrder(broker, pair, request);
-
-        if (!('id' in order)) {
-          throw new Error('The order was previewed rather than placed, so there is nothing to protect.');
-        }
 
         const {fill} = await waitForOrder(broker, pair, order.id, timeout, poll);
         const placement = planStop({
@@ -203,7 +217,7 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
           );
         }
 
-        const trueRange = await readTrueRange(broker, pair);
+        const trueRange = await readTrueRange(feed(), pair);
         const move = planTrail({
           atr: trueRange.atr,
           atrMultiple: values.stopAtr ?? `${DEFAULT_ATR_TRAIL_MULTIPLE}`,
@@ -235,20 +249,22 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
       case 'wait':
         return {json: await waitForOrder(broker, pair, argument(args, 1, 'order id'), timeout, poll)};
       case 'smoke': {
-        const report = await runSmokeChecks(broker, pair, interval);
+        const report = await runSmokeChecks(broker, feed, pair, interval);
         // A failing check has to reach a shell's exit code, or a broken integration reads as a pass.
         return {code: report.ok ? 0 : 1, json: report};
       }
-      case 'watch-candles':
+      case 'watch-candles': {
+        const source = feed();
         return {
           json: await streamEvents(
-            broker,
-            () => broker.watchCandles(pair, interval, new Date().toISOString()),
-            topic => broker.unwatchCandles(topic),
+            source,
+            () => source.watchCandles(pair, interval, new Date().toISOString()),
+            topic => source.unwatchCandles(topic),
             take,
             write
           ),
         };
+      }
       default:
         throw new Error(`Unknown command "${command}".`);
     }

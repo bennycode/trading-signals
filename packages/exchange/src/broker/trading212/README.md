@@ -1,6 +1,21 @@
 # Trading212
 
-13,000+ UK, European and US stocks and ETFs, commission-free. Trading212's API has no historical bars and no WebSocket, so this broker needs an external market-data source. For US equities Alpaca's feed is the natural choice: free, works with a paper account, and streams minute bars over WebSocket.
+13,000+ UK, European and US stocks and ETFs, commission-free. Trading212 credentials alone cover balances, orders and fills.
+
+```ts
+import {getExecutionClient} from '@typedtrader/exchange';
+
+const broker = getExecutionClient({
+  exchangeId: 'Trading212',
+  apiKey: 'TRADING212_API_KEY',
+  apiSecret: 'TRADING212_API_SECRET',
+  isPaper: true,
+});
+
+await broker.listBalances();
+```
+
+Trading212's API has no historical bars or public candle stream. For strategies that need candles, pair Trading212 with an external source. Alpaca provides US equity minute bars over WebSocket and works with a paper account.
 
 ```ts
 import {AlpacaMarketData, getTrading212Client, TradingPair} from '@typedtrader/exchange';

@@ -24,7 +24,18 @@ const ESTIMATE_NOTIONAL = new Big(1_000);
  * Places no orders and cancels nothing, so it is safe to point at a live account.
  */
 export async function runSmokeChecks(
-  broker: Broker & CandleFeed,
+  broker: Pick<
+    Broker,
+    | 'verifyCredentials'
+    | 'getTime'
+    | 'listBalances'
+    | 'getTradingRules'
+    | 'getFeeRates'
+    | 'estimateFee'
+    | 'getOpenOrders'
+    | 'getFills'
+  >,
+  candles: () => Pick<CandleFeed, 'getLatestCandle' | 'getRecentCandles'>,
   pair: TradingPair,
   interval: number
 ): Promise<{checks: SmokeCheck[]; ok: boolean; pair: string}> {
@@ -51,8 +62,8 @@ export async function runSmokeChecks(
   );
   await run('getOpenOrders', () => broker.getOpenOrders(pair));
   await run('getFills', async () => (await broker.getFills(pair)).slice(0, 3));
-  await run('getLatestCandle', () => broker.getLatestCandle(pair, interval));
-  await run('getRecentCandles', () => broker.getRecentCandles(pair, 3, interval));
+  await run('getLatestCandle', () => candles().getLatestCandle(pair, interval));
+  await run('getRecentCandles', () => candles().getRecentCandles(pair, 3, interval));
 
   return {checks, ok: checks.every(check => check.ok), pair: pair.asString('/')};
 }

@@ -35,7 +35,14 @@ import {InstrumentLists} from './InstrumentLists.js';
 import {remembered} from './remembered.js';
 import type {Trading212Symbols} from './Trading212Symbols.js';
 
-export class Trading212Broker extends Broker implements CandleFeed {
+interface Trading212Options {
+  apiKey: string;
+  apiSecret: string;
+  usePaperTrading: boolean;
+}
+
+/** Account and order access using only the Trading212 API. */
+export class Trading212Execution extends Broker {
   static readonly NAME = 'Trading212';
 
   /**
@@ -90,33 +97,19 @@ export class Trading212Broker extends Broker implements CandleFeed {
   readonly #accountInfo = remembered(() => this.#api.getAccountInfo());
   /** The call that leaves each fill watch, by topic. */
   readonly #orderWatchers = new Map<string, () => void>();
-  readonly #marketData: MarketDataSource;
   /** Exchange rates by currency: shared while being looked up, then kept for a minute. */
   readonly #rates = new Map<string, {at?: number; rate: Promise<Big>}>();
-  readonly #candleListenerByTopic = new Map<string, (candle: unknown) => void>();
 
-  constructor(options: {
-    apiKey: string;
-    apiSecret: string;
-    usePaperTrading: boolean;
-    /**
-     * Market-data source. Required: candle methods delegate here. Trading212's public API
-     * exposes no historical bars and no public WebSocket, so the data source has to come
-     * from outside (e.g. `AlpacaMarketData`). Lifecycle is owned by the caller —
-     * `disconnect()` on this class does not close it.
-     */
-    marketData: MarketDataSource;
-  }) {
-    super(Trading212Broker.NAME);
+  constructor(options: Trading212Options) {
+    super(Trading212Execution.NAME);
     this.#api = new Trading212API(options);
     this.#environment = options.usePaperTrading ? 'demo' : 'live';
     // The secret too, so a broker with new credentials never joins a poll still asking with the old ones.
     this.#pollKey = `${this.#environment}:${options.apiKey}:${options.apiSecret}`;
-    this.#marketData = options.marketData;
   }
 
   getName() {
-    return Trading212Broker.NAME;
+    return Trading212Execution.NAME;
   }
 
   /**
@@ -146,64 +139,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
   }
 
   override async toSymbolPair(pair: TradingPair): Promise<TradingPair> {
-    return (await this.#getSymbols()).pairOf(pair);
-  }
-
-  async #marketPair(pair: TradingPair): Promise<TradingPair> {
-    return (await this.#getSymbols()).marketPairOf(pair);
-  }
-
-  async getCandles(pair: TradingPair, request: CandleImportRequest): Promise<Candle[]> {
-    return this.#marketData.getCandles(await this.#marketPair(pair), request);
-  }
-
-  async getLatestCandle(pair: TradingPair, intervalInMillis: number): Promise<Candle> {
-    return this.#marketData.getLatestCandle(await this.#marketPair(pair), intervalInMillis);
-  }
-
-  async getRecentCandles(pair: TradingPair, count: number, intervalInMillis: number): Promise<Candle[]> {
-    return this.#marketData.getRecentCandles(await this.#marketPair(pair), count, intervalInMillis);
-  }
-
-  /** Keyed by the pairs asked for, not by the tickers the data source was asked with. */
-  async getRecentCandlesForPairs(
-    pairs: readonly TradingPair[],
-    count: number,
-    intervalInMillis: number
-  ): Promise<Map<string, Candle[]>> {
-    const symbols = await this.#getSymbols();
-    const asked = pairs.map(pair => ({pair, ticker: symbols.marketPairOf(pair)}));
-    const byTicker = await this.#marketData.getRecentCandlesForPairs(
-      asked.map(({ticker}) => ticker),
-      count,
-      intervalInMillis
-    );
-    const byPair = new Map<string, Candle[]>();
-    for (const {pair, ticker} of asked) {
-      const candles = byTicker.get(ticker.asString('/'));
-      if (candles) {
-        byPair.set(pair.asString('/'), candles);
-      }
-    }
-    return byPair;
-  }
-
-  async watchCandles(pair: TradingPair, intervalInMillis: number, openTimeInISO: string) {
-    const topicId = await this.#marketData.watchCandles(await this.#marketPair(pair), intervalInMillis, openTimeInISO);
-    const forwarder = (candle: unknown) => this.emit(topicId, candle);
-    this.#marketData.on(topicId, forwarder);
-    this.#candleListenerByTopic.set(topicId, forwarder);
-    return topicId;
-  }
-
-  unwatchCandles(topicId: string): void {
-    const forwarder = this.#candleListenerByTopic.get(topicId);
-    if (forwarder) {
-      this.#marketData.off(topicId, forwarder);
-      this.#candleListenerByTopic.delete(topicId);
-    }
-    this.#marketData.unwatchCandles(topicId);
-    this.removeAllListeners(topicId);
+    return (await this.getSymbols()).pairOf(pair);
   }
 
   /**
@@ -221,7 +157,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
    * ticker nobody lists, and fail as an order or look like an empty one, so a key needs the `metadata`
    * scope, which reading trading rules always needed anyway.
    */
-  #getSymbols(): Promise<Trading212Symbols> {
+  protected getSymbols(): Promise<Trading212Symbols> {
     return this.#instrumentList().symbols;
   }
 
@@ -241,10 +177,10 @@ export class Trading212Broker extends Broker implements CandleFeed {
    *
    * The first tick takes a baseline snapshot so historical fills are not replayed.
    */
-  async watchOrders(intervalInMillis: number = Trading212Broker.ORDER_POLL_INTERVAL_MS) {
+  async watchOrders(intervalInMillis: number = Trading212Execution.ORDER_POLL_INTERVAL_MS) {
     const topicId = randomUUID();
     // The names are read up front, so a key that cannot read them fails here rather than on a later poll.
-    await Promise.all([this.#accountInfo(), this.#getSymbols()]);
+    await Promise.all([this.#accountInfo(), this.getSymbols()]);
     const leave = await watchTrading212Fills(
       this.#pollKey,
       {
@@ -252,7 +188,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
         api: this.#api,
         intervalMs: intervalInMillis,
         // Read on every poll, so names that were unavailable when watching began are used once they are known.
-        symbols: () => this.#getSymbols(),
+        symbols: () => this.getSymbols(),
       },
       {error: error => this.emit('error', error), fill: fill => this.emit(topicId, fill)}
     );
@@ -270,16 +206,6 @@ export class Trading212Broker extends Broker implements CandleFeed {
     for (const topicId of [...this.#orderWatchers.keys()]) {
       this.unwatchOrders(topicId);
     }
-
-    /*
-     * Tear down active candle subscriptions. The injected `marketData` itself is owned
-     * by the caller and intentionally not disconnected here — but the forwarders,
-     * listeners, and remote topic subscriptions that this broker registered against it
-     * do need cleanup. Snapshot the keys so `unwatchCandles` can mutate the map safely.
-     */
-    for (const topicId of [...this.#candleListenerByTopic.keys()]) {
-      this.unwatchCandles(topicId);
-    }
   }
 
   /**
@@ -296,7 +222,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
       this.#api.getPositions(),
       this.#api.getAccountCash(),
       this.#accountInfo(),
-      this.#getSymbols(),
+      this.getSymbols(),
     ]);
 
     const balances = positions.map(position => ({
@@ -334,7 +260,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
       console.warn(error instanceof Error ? error.message : error);
       return new Big(0);
     });
-    return {base, counter: cash.times(rate).div(Trading212Broker.CURRENCY_CONVERSION_FEE_RATE.plus(1))};
+    return {base, counter: cash.times(rate).div(Trading212Execution.CURRENCY_CONVERSION_FEE_RATE.plus(1))};
   }
 
   /**
@@ -343,14 +269,14 @@ export class Trading212Broker extends Broker implements CandleFeed {
    */
   #rate(currency: string, accountCurrency: string): Promise<Big> {
     const known = this.#rates.get(currency);
-    if (known && (known.at === undefined || Date.now() - known.at < Trading212Broker.FX_RATE_TTL_MS)) {
+    if (known && (known.at === undefined || Date.now() - known.at < Trading212Execution.FX_RATE_TTL_MS)) {
       return known.rate;
     }
     let timer: NodeJS.Timeout | undefined;
     const slow = new Promise<never>((_, reject) => {
       timer = setTimeout(
         () => reject(new Error(`Trading212 took too long to tell the rate into ${currency}.`)),
-        Trading212Broker.FX_RATE_WAIT_MS
+        Trading212Execution.FX_RATE_WAIT_MS
       );
     });
     const entry: {at?: number; rate: Promise<Big>} = {
@@ -379,10 +305,10 @@ export class Trading212Broker extends Broker implements CandleFeed {
     }
     let nextPath: string | undefined;
     // ponytail: a few pages of history at most, since the endpoint allows 20 requests a minute.
-    for (let page = 0; page < Trading212Broker.FX_HISTORY_PAGES; page++) {
+    for (let page = 0; page < Trading212Execution.FX_HISTORY_PAGES; page++) {
       const {items, nextPagePath} = await this.#api.getHistoryOrdersPage({nextPath});
       for (const {fill, order} of items) {
-        const recent = Date.now() - new Date(fill?.filledAt ?? 0).getTime() < Trading212Broker.FX_FILL_MAX_AGE_MS;
+        const recent = Date.now() - new Date(fill?.filledAt ?? 0).getTime() < Trading212Execution.FX_FILL_MAX_AGE_MS;
         const rate =
           order?.instrument?.currency === currency && recent
             ? Trading212BrokerMapper.toFxRate(fill, accountCurrency)
@@ -438,7 +364,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
   }
 
   async getTradingRules(pair: TradingPair): Promise<TradingRules> {
-    const instrument = (await this.#getSymbols()).instrumentOf(pair);
+    const instrument = (await this.getSymbols()).instrumentOf(pair);
 
     if (!instrument) {
       throw new Error(`Could not find a Trading212 instrument for "${pair.asString('/')}".`);
@@ -452,7 +378,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
   }
 
   async #tickerOf(pair: TradingPair): Promise<string> {
-    return (await this.#getSymbols()).tickerOf(pair);
+    return (await this.getSymbols()).tickerOf(pair);
   }
 
   async getFeeRates(pair: TradingPair): Promise<FeeRate> {
@@ -466,8 +392,8 @@ export class Trading212Broker extends Broker implements CandleFeed {
      */
     const isCrossCurrency = accountInfo.currencyCode !== pair.counter;
     return {
-      ...Trading212Broker.DEFAULT_FEE_RATES,
-      ...(isCrossCurrency && {CURRENCY_CONVERSION_FEE: Trading212Broker.CURRENCY_CONVERSION_FEE_RATE}),
+      ...Trading212Execution.DEFAULT_FEE_RATES,
+      ...(isCrossCurrency && {CURRENCY_CONVERSION_FEE: Trading212Execution.CURRENCY_CONVERSION_FEE_RATE}),
     };
   }
 
@@ -505,7 +431,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
 
     // Trading212 encodes side in the sign of `quantity`: positive = BUY, negative = SELL.
     const signedQuantity = options.side === OrderSide.SELL ? -Number(options.size) : Number(options.size);
-    const instrument = (await this.#getSymbols()).instrumentOf(pair);
+    const instrument = (await this.getSymbols()).instrumentOf(pair);
     const ticker = instrument?.ticker ?? pair.base;
 
     /*
@@ -560,5 +486,81 @@ export class Trading212Broker extends Broker implements CandleFeed {
       ticker,
     });
     return Trading212BrokerMapper.toPendingOrder(order, pair, options);
+  }
+}
+
+/** A Trading212 account paired with a caller-owned candle source for strategies. */
+export class Trading212Broker extends Trading212Execution implements CandleFeed {
+  readonly #marketData: MarketDataSource;
+  readonly #candleListenerByTopic = new Map<string, (candle: unknown) => void>();
+
+  constructor(options: Trading212Options & {marketData: MarketDataSource}) {
+    super(options);
+    this.#marketData = options.marketData;
+  }
+
+  async #marketPair(pair: TradingPair): Promise<TradingPair> {
+    return (await this.getSymbols()).marketPairOf(pair);
+  }
+
+  async getCandles(pair: TradingPair, request: CandleImportRequest): Promise<Candle[]> {
+    return this.#marketData.getCandles(await this.#marketPair(pair), request);
+  }
+
+  async getLatestCandle(pair: TradingPair, intervalInMillis: number): Promise<Candle> {
+    return this.#marketData.getLatestCandle(await this.#marketPair(pair), intervalInMillis);
+  }
+
+  async getRecentCandles(pair: TradingPair, count: number, intervalInMillis: number): Promise<Candle[]> {
+    return this.#marketData.getRecentCandles(await this.#marketPair(pair), count, intervalInMillis);
+  }
+
+  /** Keyed by the pairs asked for, not by the tickers the data source was asked with. */
+  async getRecentCandlesForPairs(
+    pairs: readonly TradingPair[],
+    count: number,
+    intervalInMillis: number
+  ): Promise<Map<string, Candle[]>> {
+    const symbols = await this.getSymbols();
+    const asked = pairs.map(pair => ({pair, ticker: symbols.marketPairOf(pair)}));
+    const byTicker = await this.#marketData.getRecentCandlesForPairs(
+      asked.map(({ticker}) => ticker),
+      count,
+      intervalInMillis
+    );
+    const byPair = new Map<string, Candle[]>();
+    for (const {pair, ticker} of asked) {
+      const candles = byTicker.get(ticker.asString('/'));
+      if (candles) {
+        byPair.set(pair.asString('/'), candles);
+      }
+    }
+    return byPair;
+  }
+
+  async watchCandles(pair: TradingPair, intervalInMillis: number, openTimeInISO: string) {
+    const topicId = await this.#marketData.watchCandles(await this.#marketPair(pair), intervalInMillis, openTimeInISO);
+    const forwarder = (candle: unknown) => this.emit(topicId, candle);
+    this.#marketData.on(topicId, forwarder);
+    this.#candleListenerByTopic.set(topicId, forwarder);
+    return topicId;
+  }
+
+  unwatchCandles(topicId: string): void {
+    const forwarder = this.#candleListenerByTopic.get(topicId);
+    if (forwarder) {
+      this.#marketData.off(topicId, forwarder);
+      this.#candleListenerByTopic.delete(topicId);
+    }
+    this.#marketData.unwatchCandles(topicId);
+    this.removeAllListeners(topicId);
+  }
+
+  override disconnect(): void {
+    super.disconnect();
+    // Unsubscribe just this broker's topics. Other brokers can share the source.
+    for (const topicId of [...this.#candleListenerByTopic.keys()]) {
+      this.unwatchCandles(topicId);
+    }
   }
 }

@@ -64,10 +64,10 @@ await broker.placeLimitOrder(pair, {side: 'BUY', size: '1', price: latest.close}
 Swap `getAlpacaClient` for `getTrading212Client` or `getIbkrClient` and the rest of the code is unchanged. What differs per broker is how it authenticates, where its candles come from and which of them it needs supplied — each broker's README covers that:
 
 - [**Alpaca**](src/broker/alpaca/README.md) — API keys, its own free market data
-- [**Trading212**](src/broker/trading212/README.md) — API keys, needs an external market-data source
+- [**Trading212**](src/broker/trading212/README.md) — API keys, external market data for candle reads and streams
 - [**Interactive Brokers**](src/broker/ibkr/README.md) — no API keys; a local gateway holds the session
 
-To pick a broker at runtime from stored credentials instead, `getBrokerClient({exchangeId, apiKey, apiSecret, isPaper})` constructs whichever one `exchangeId` names.
+For stored credentials, pass `{exchangeId, apiKey, apiSecret, isPaper}` as the account. Use `getExecutionClient(account)` for balances, orders and fills. Strategies that also need candles can use `getBrokerClient(account, {marketData})`. Trading212 requires the external source for candles. Alpaca and IBKR use their own feeds by default.
 
 ## Raw API Access
 
