@@ -8,6 +8,7 @@ export {
   type HostedAccountStrategy,
 } from './strategy/AccountStrategyRegistry.js';
 export * from './backtest/index.js';
+export * from './optimize/index.js';
 export * from './engine/index.js';
 export * from './strategy/index.js';
 export * from './trader/index.js';

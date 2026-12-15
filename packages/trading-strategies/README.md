@@ -234,6 +234,38 @@ Always backtest your strategies with historical data before deploying them in li
 6. **Manage Risk:** Include stop-loss limits and realistic profit targets
 7. **Handle Losses:** Accept that no strategy wins 100% of the time
 
+### Parameter Search
+
+`optimizeStrategy` backtests many configs of one strategy and ranks them. The settings to search are named against the strategy's own Zod schema: numeric ones get a range, enums and booleans can take `'each'` of their options, and any setting can take a list of distinct values. A setting that is an object itself can only be given a list of whole objects. A range whose steps JavaScript numbers cannot tell apart is refused. Combinations the schema refuses are skipped and listed. The search trains on the first part of the candles and runs its best candidates again on the rest, so a config that was only fitted to the training window shows it.
+
+```ts
+const result = await optimizeStrategy({
+  base: {buyBelow: '90'},
+  candles,
+  // Called once per run. A broker mock changes the balance map it is given, so build a new one every time.
+  createBroker: history =>
+    new AlpacaBrokerMock({
+      balances: new Map([
+        ['BTC', {available: new Big(0), hold: new Big(0)}],
+        ['USD', {available: new Big(10_000), hold: new Big(0)}],
+      ]),
+      // The candles before the window being run, batched to whatever bar size the strategy warms up on.
+      marketData: marketDataFrom(tradingPair, history),
+    }),
+  fitness: 'sharpeRatio', // or 'returnPercentage', 'sortinoRatio', 'maxDrawdownPercentage'
+  method: {kind: 'random', samples: 50, seed: 1}, // defaults to {kind: 'grid'}
+  search: {sellAbove: {max: 130, min: 100, step: 1}, stopLossOrder: 'each'},
+  strategy: BuyBelowSellAbove,
+  tradingPair,
+});
+
+for (const {config, training, validation} of result.validated) {
+  console.log(config, training.fitness, validation.fitness, training.trades);
+}
+```
+
+Every run has to start from the same balances, held amounts included; a factory that hands out a broker twice or starts a run from other balances stops the search with an error. A training run that an order refused for good ends before its last candle, e.g. one below the minimum order size, is listed in `stopped` rather than ranked, since it measured a shorter stretch. A validation run that ends that way is still reported, with the reason in `stoppedBy`. A run that completes without a single fill is ranked: it never draws down, so it wins a search by `maxDrawdownPercentage`. Each run reports its number of `trades` to tell the two apart.
+
 ## Disclaimer
 
 The information and publications of [trading-strategies](https://github.com/bennycode/trading-signals) do not constitute financial advice, investment advice, trading advice or any other form of advice. All results from [trading-strategies](https://github.com/bennycode/trading-signals) are intended for information purposes only.
