@@ -1,4 +1,4 @@
-import {testIndicatorContract} from '../../fixtures/testIndicatorContract.js';
+import {expectReplacementMatchesReplay, testIndicatorContract} from '../../fixtures/testIndicatorContract.js';
 import {VWMA} from './VWMA.js';
 import {TradingSignal} from '../../base/index.js';
 import {EMA} from '../../trend/EMA/EMA.js';
@@ -168,6 +168,36 @@ describe('VWMA', () => {
   });
 
   describe('replace', () => {
+    const traded = {close: 10, high: 10, low: 10, volume: 100};
+    const untraded = {close: 20, high: 20, low: 20, volume: 0};
+
+    it('drops a withdrawn reading from the signal line, even after more zero-volume candles', () => {
+      expectReplacementMatchesReplay({
+        create: () => new VWMA(2),
+        divergentInput: {close: 5, high: 5, low: 5, volume: 100},
+        inputs: [untraded, untraded, untraded, traded, traded],
+        replacementIndex: 1,
+      });
+    });
+
+    it('keeps the previous signal when a correction removes all volume from a later window', () => {
+      expectReplacementMatchesReplay({
+        create: () => new VWMA(2, EMA, 2),
+        divergentInput: traded,
+        inputs: [traded, untraded, untraded, traded],
+        replacementIndex: 2,
+      });
+    });
+
+    it('adds a new signal reading when a correction restores volume to an empty window', () => {
+      expectReplacementMatchesReplay({
+        create: () => new VWMA(2),
+        divergentInput: untraded,
+        inputs: [traded, untraded, {close: 5, high: 5, low: 5, volume: 100}, traded],
+        replacementIndex: 2,
+      });
+    });
+
     it('replaces the most recently added value', () => {
       const vwma = new VWMA(3);
       vwma.add({close: 10, high: 11, low: 9, volume: 100});
