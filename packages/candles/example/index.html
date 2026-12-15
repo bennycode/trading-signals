@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Explore candle datasets</title>
+    <style>
+      body { max-width: 72rem; margin: 1rem auto; padding: 0 1rem; font: 1rem/1.5 system-ui, sans-serif; }
+      h1 { font-size: 1.3rem; }
+      input, select { max-width: 100%; font: inherit; }
+      #chart { height: clamp(340px, 65vh, 720px); }
+    </style>
+  </head>
+  <body>
+    <h1>Explore candle datasets</h1>
+    <label>Market regime and dataset <select id="dataset"></select></label>
+    <p id="description" role="status"></p>
+    <p id="span"></p>
+    <p>Volume per price level is estimated from each bar's range.</p>
+    <div id="chart"></div>
+
+    <script type="module">
+      import { datasets } from '@typedtrader/candles';
+      import { createDingerChart } from 'dinger-charts';
+      import 'dinger-charts/style.css';
+
+      const menu = document.querySelector('#dataset');
+      for (const { id, regime, name } of datasets) {
+        menu.add(new Option(regime + ' · ' + name, id));
+      }
+
+      const chart = createDingerChart(document.querySelector('#chart'), {
+        view: 'heatmap', timeZone: 'UTC', observations: false, theme: { mode: 'light' },
+      });
+
+      function inspect() {
+        const { candles, description } = datasets.find(item => item.id === menu.value);
+        const first = candles[0];
+        const last = candles.at(-1);
+        document.querySelector('#description').textContent = description;
+        document.querySelector('#span').textContent = [
+          first.base + '/' + first.counter,
+          candles.length + ' bars',
+          first.openTimeInISO + ' to ' + last.openTimeInISO,
+        ].join(' · ');
+
+        chart.setOptions({ priceUnit: first.counter });
+        chart.setData(candles.map(bar => ({
+          timestamp: bar.openTimeInMillis,
+          open: Number(bar.open),
+          high: Number(bar.high),
+          low: Number(bar.low),
+          close: Number(bar.close),
+          volume: Number(bar.volume),
+        }))).fitContent();
+      }
+
+      menu.addEventListener('change', inspect);
+      inspect();
+    </script>
+  </body>
+</html>
