@@ -145,7 +145,13 @@ export abstract class MarketDataSource extends EventEmitter implements CandleFee
     return candle;
   }
 
-  abstract watchCandles(pair: TradingPair, intervalInMillis: number, openTimeInISO: string): Promise<string>;
+  /** A source that supports cancellation can use the signal while the caller waits for a topic. */
+  abstract watchCandles(
+    pair: TradingPair,
+    intervalInMillis: number,
+    openTimeInISO: string,
+    signal?: AbortSignal
+  ): Promise<string>;
   abstract unwatchCandles(topicId: string): void;
   abstract disconnect(): void;
 }

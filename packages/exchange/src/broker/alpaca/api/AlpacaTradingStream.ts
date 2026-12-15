@@ -49,6 +49,8 @@ export class AlpacaTradingStream extends EventEmitter {
         if (message.stream === 'authorization' && message.data?.status === 'authorized') {
           this.#authenticated = true;
           this.emit('authenticated', this);
+        } else if (message.stream === 'authorization' && message.data?.status === 'unauthorized') {
+          this.emit('error', {code: 'unauthorized', msg: 'Trading stream authorization failed.'});
         } else if (message.stream === 'listening') {
           this.emit('listening', message);
         } else if (message.stream === 'trade_updates') {

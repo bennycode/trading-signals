@@ -1,46 +1,9 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {alpacaTradingWebSocket} from './AlpacaTradingWebSocket.js';
+import {FakeAlpacaSocket as FakeSocket} from '../../fixtures/FakeAlpacaSocket.js';
+import {getAlpacaClient} from './getAlpacaClient.js';
 
-/** Stands in for Alpaca's trading stream: authorizes every login and lets a test drop the socket. */
-class FakeSocket extends EventTarget {
-  static opened: FakeSocket[] = [];
-  /** Leaves logins unanswered until {@link authorize}, like a network that is slow to come back. */
-  static holdLogins = false;
-  binaryType = 'blob';
-  closed = false;
-
-  constructor() {
-    super();
-    FakeSocket.opened.push(this);
-    queueMicrotask(() => this.dispatchEvent(new Event('open')));
-  }
-
-  send(raw: string): void {
-    const sent: unknown = JSON.parse(raw);
-    if (
-      typeof sent === 'object' &&
-      sent !== null &&
-      'action' in sent &&
-      sent.action === 'auth' &&
-      !FakeSocket.holdLogins
-    ) {
-      this.authorize();
-    }
-  }
-
-  authorize(): void {
-    this.receive({data: {status: 'authorized'}, stream: 'authorization'});
-  }
-
-  receive(message: unknown): void {
-    this.dispatchEvent(new MessageEvent('message', {data: JSON.stringify(message)}));
-  }
-
-  close(): void {
-    this.closed = true;
-    this.dispatchEvent(new Event('close'));
-  }
-}
+const credentials = {apiKey: 'key', apiSecret: 'secret', usePaperTrading: true};
+const listen = {action: 'listen', data: {streams: ['trade_updates']}};
 
 const tradeUpdate = {
   data: {
@@ -78,81 +41,165 @@ const tradeUpdate = {
   stream: 'trade_updates',
 };
 
-// Sequential: the socket stand-in is one global, and both tests count what it opened.
-describe('alpacaTradingWebSocket', {concurrent: false}, () => {
-  let authenticated: ReturnType<typeof vi.spyOn>;
-
+// The socket stand-in is global. Each test drives its own authentication and transport events.
+describe('Alpaca trading stream', {concurrent: false}, () => {
   beforeEach(() => {
     FakeSocket.opened = [];
     FakeSocket.holdLogins = false;
     vi.stubGlobal('WebSocket', FakeSocket);
-    authenticated = vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
-  it('reconnects a dropped socket, and its listeners hear trade updates again', async () => {
-    const credentials = {apiKey: 'reconnect-key', apiSecret: 'secret', usePaperTrading: true};
-    const {connectionId} = await alpacaTradingWebSocket.connect(credentials);
+  it('shares one opening socket across brokers and closes it only when the last watch leaves', async () => {
+    const first = getAlpacaClient(credentials);
+    const second = getAlpacaClient(credentials);
+    const [a, b, c] = await Promise.all([first.watchOrders(), first.watchOrders(), second.watchOrders()]);
+    const socket = FakeSocket.opened[0]!;
+    expect(FakeSocket.opened).toHaveLength(1);
+    expect(socket.requests).toEqual([listen]);
+
     const heard = vi.fn();
-    alpacaTradingWebSocket.onTradeUpdate(connectionId, heard);
+    const removed = vi.fn();
+    first.on(a, removed);
+    first.on(b, removed);
+    second.on(c, heard);
+    first.unwatchOrders(a);
+    first.unwatchOrders(a);
+    socket.receive(tradeUpdate);
+    expect(removed).toHaveBeenCalledOnce();
+    first.disconnect();
+    first.disconnect();
+    expect(first.listenerCount(b)).toBe(0);
+    expect(socket.closed).toBe(false);
+    socket.receive(tradeUpdate);
+    expect(removed).toHaveBeenCalledOnce();
+    expect(heard).toHaveBeenCalledTimes(2);
 
-    FakeSocket.opened[0]?.close();
-    await vi.waitFor(() => expect(authenticated, 'logged in once more on a new socket').toHaveBeenCalledTimes(2));
-    FakeSocket.opened[1]?.receive(tradeUpdate);
-
-    expect(heard, 'the listener follows the connection to its new socket').toHaveBeenCalledTimes(1);
-    expect((await alpacaTradingWebSocket.connect(credentials)).connectionId, 'the same connection, not a new one').toBe(
-      connectionId
-    );
-    expect(FakeSocket.opened, 'asking again reuses the reconnected socket').toHaveLength(2);
-    alpacaTradingWebSocket.disconnect(connectionId);
+    second.unwatchOrders(c);
+    second.disconnect();
+    expect(FakeSocket.opened.map(s => s.closed)).toEqual([true]);
   });
 
-  it('opens one socket for a key asked for twice while it is still logging in', async () => {
+  it('restores active listeners and joins a new watch to the same reconnect', async () => {
+    const first = getAlpacaClient(credentials);
+    const second = getAlpacaClient(credentials);
+    const heard = vi.fn();
+    first.on(await first.watchOrders(), heard);
+
     FakeSocket.holdLogins = true;
-    const credentials = {apiKey: 'twice-key', apiSecret: 'secret', usePaperTrading: true};
+    const stale = FakeSocket.opened[0]!;
+    stale.close();
+    const joining = second.watchOrders();
+    expect(FakeSocket.opened).toHaveLength(2);
+    const current = FakeSocket.opened[1]!;
+    current.authorize();
+    const alsoHeard = vi.fn();
+    second.on(await joining, alsoHeard);
+    expect(current.requests).toEqual([listen]);
 
-    const first = alpacaTradingWebSocket.connect(credentials);
-    const second = alpacaTradingWebSocket.connect(credentials);
-    await vi.waitFor(() => expect(FakeSocket.opened).toHaveLength(1));
-    FakeSocket.opened[0]?.authorize();
-    const [a, b] = await Promise.all([first, second]);
-
-    expect(FakeSocket.opened, 'Alpaca allows one connection per key').toHaveLength(1);
-    expect(b.connectionId).toBe(a.connectionId);
-    alpacaTradingWebSocket.disconnect(a.connectionId);
+    stale.receive(tradeUpdate);
+    current.receive(tradeUpdate);
+    expect(heard).toHaveBeenCalledOnce();
+    expect(alsoHeard).toHaveBeenCalledOnce();
+    first.disconnect();
+    second.disconnect();
   });
 
-  it('stays closed once disconnected on purpose', async () => {
-    const {connectionId} = await alpacaTradingWebSocket.connect({
-      apiKey: 'disconnect-key',
-      apiSecret: 'secret',
-      usePaperTrading: true,
-    });
-
-    alpacaTradingWebSocket.disconnect(connectionId);
-    await new Promise(resolve => setTimeout(resolve, 10));
-
-    expect(FakeSocket.opened.map(socket => socket.closed)).toEqual([true]);
-  });
-
-  it('closes a socket that comes back after the connection was disconnected', async () => {
-    const {connectionId} = await alpacaTradingWebSocket.connect({
-      apiKey: 'late-key',
-      apiSecret: 'secret',
-      usePaperTrading: true,
-    });
+  it('closes a pending reconnect without reviving it on late authorization', async () => {
+    const broker = getAlpacaClient(credentials);
+    await broker.watchOrders();
     FakeSocket.holdLogins = true;
-    FakeSocket.opened[0]?.close();
-    await vi.waitFor(() => expect(FakeSocket.opened).toHaveLength(2));
+    FakeSocket.opened[0]!.close();
+    const pending = FakeSocket.opened[1]!;
+    broker.disconnect();
+    pending.authorize();
+    expect(pending.requests).toEqual([]);
+    expect(FakeSocket.opened.map(s => s.closed)).toEqual([true, true]);
+  });
 
-    alpacaTradingWebSocket.disconnect(connectionId);
-    FakeSocket.opened[1]?.authorize();
+  it('can cancel one pending login without cancelling another broker', async () => {
+    FakeSocket.holdLogins = true;
+    const first = getAlpacaClient(credentials);
+    const second = getAlpacaClient(credentials);
+    const cancelled = first.watchOrders();
+    const active = second.watchOrders();
+    first.disconnect();
+    await expect(cancelled).rejects.toThrow('cancelled');
+    const socket = FakeSocket.opened[0]!;
+    socket.authorize();
+    await active;
+    expect(socket.requests).toEqual([listen]);
+    expect(socket.closed).toBe(false);
+    second.disconnect();
+    expect(socket.closed).toBe(true);
+  });
 
-    expect(FakeSocket.opened[1]?.closed, 'nobody is listening on it any more').toBe(true);
+  it('rejects unauthorized watches and lets a later attempt start cleanly', async () => {
+    FakeSocket.holdLogins = true;
+    const broker = getAlpacaClient(credentials);
+    const pending = broker.watchOrders();
+    FakeSocket.opened[0]!.receive({data: {status: 'unauthorized'}, stream: 'authorization'});
+    await expect(pending).rejects.toMatchObject({code: 'unauthorized'});
+    expect(FakeSocket.opened[0]!.closed).toBe(true);
+    FakeSocket.holdLogins = false;
+    await broker.watchOrders();
+    expect(FakeSocket.opened[1]!.requests).toEqual([listen]);
+    broker.disconnect();
+  });
+
+  it('retries an interrupted login once per key and cancels the next retry on disconnect', async () => {
+    vi.useFakeTimers();
+    FakeSocket.holdLogins = true;
+    const broker = getAlpacaClient(credentials);
+    const pending = broker.watchOrders();
+    FakeSocket.opened[0]!.close();
+    const another = broker.watchOrders();
+    expect(FakeSocket.opened).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(FakeSocket.opened).toHaveLength(2);
+    FakeSocket.opened[1]!.close();
+    broker.disconnect();
+    await expect(pending).rejects.toThrow('cancelled');
+    await expect(another).rejects.toThrow('cancelled');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(FakeSocket.opened).toHaveLength(2);
+  });
+
+  it('retries a transient login error without restoring an abandoned listener', async () => {
+    vi.useFakeTimers();
+    FakeSocket.holdLogins = true;
+    const broker = getAlpacaClient(credentials);
+    const pending = broker.watchOrders();
+    const stale = FakeSocket.opened[0]!;
+    stale.dispatchEvent(new Event('error'));
+    expect(stale.closed).toBe(true);
+    stale.authorize();
+    expect(stale.requests).toEqual([]);
+    FakeSocket.holdLogins = false;
+    await vi.advanceTimersByTimeAsync(30_000);
+    const topic = await pending;
+    const heard = vi.fn();
+    broker.on(topic, heard);
+    FakeSocket.opened[1]!.receive(tradeUpdate);
+    expect(heard).toHaveBeenCalledOnce();
+    broker.disconnect();
+    expect(FakeSocket.opened.map(s => s.closed)).toEqual([true, true]);
+  });
+
+  it('isolates paper and live trading streams', async () => {
+    const paper = getAlpacaClient(credentials);
+    const live = getAlpacaClient({...credentials, usePaperTrading: false});
+    await Promise.all([paper.watchOrders(), live.watchOrders()]);
+    expect(FakeSocket.opened.map(s => s.url)).toEqual([
+      'wss://paper-api.alpaca.markets/stream',
+      'wss://api.alpaca.markets/stream',
+    ]);
+    paper.disconnect();
+    live.disconnect();
   });
 });
