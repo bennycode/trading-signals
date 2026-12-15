@@ -32,7 +32,7 @@ exchange-cli candles AAPL --broker alpaca --count 50 | trading-signals-cli macd 
 
 ### Indicator arguments
 
-Indicators are discovered from the library's own exports, so every indicator it ships is available here and `list` always matches the installed version. Arguments are passed through as the indicator's constructor expects them:
+The CLI reads `INDICATOR_PARAMETERS` from the installed library. Each entry describes the arguments for one constructor, including optional settings and nested configuration. The CLI applies the same checks to nested indicators such as `EMA:12` in a MACD calculation.
 
 ```sh
 trading-signals-cli sma 20                                  # an interval
@@ -48,7 +48,7 @@ An indicator that takes its settings in one config object has to be given JSON. 
 
 ```sh
 $ trading-signals-cli supertrend 14
-SuperTrend takes its settings in a config object, so "14" would leave those defaults in place. Pass JSON instead, for example {"interval":…, "multiplier":…}.
+SuperTrend takes its settings in a config object. Pass JSON such as {"interval":…, "multiplier":…}.
 ```
 
 The same holds for a setting that arrives in a later position, such as the thresholds an oscillator reads its signal from: `cci 20 1` is rejected rather than run with the default band. An argument beyond the ones a constructor declares (`sma 5 999`), a key it does not read (`supertrend '{"intervall":14}'`), and a misspelling nested inside a config (`rmi '{"signalThresholds":{"overbougt":80}}'`) are refused for the same reason — each would otherwise be dropped without a word and the reading would come from settings you did not ask for.
@@ -60,6 +60,6 @@ $ trading-signals-cli rsi 14 --input candles.json
 {"indicator":"RSI","input":"close","inputs":1235,"required":15,"result":39.15918894698538,"stable":true,"signal":{"hasChanged":false,"state":"SIDEWAYS"}}
 ```
 
-`input` reports what the indicator was fed: whole candles, or one value per bar taken from that field. Each indicator declares which part of a candle it consumes, so the command feeds exactly that. A value series is a plain number per bar and nothing in the library says which series it is, so the handful of indicators that mean volume rather than price (`vroc`, `pvo`, `rvol`) are named here and fed volumes. `required` is the number of inputs it needs before it emits anything, and `result` is `null` while it is still warming up. `signal` appears for indicators that derive a trend from their result.
+`input` reports which part of each candle the indicator received. The configured indicator declares its `inputShape`, so even a scalar indicator such as `zscore` can select volume with `{"inputShape":"volume"}`. `required` is the number of inputs it needs before it emits anything, and `result` is `null` while it is still warming up. `signal` appears for indicators that derive a trend from their result.
 
 An indicator that reads a candle field the input does not carry is reported as an error rather than computed from missing values. One that stays silent although the input is long enough is flagged with a `hint`: either it emits only at an event the data does not contain, such as a swing or a breakout, or a setting never reached it.

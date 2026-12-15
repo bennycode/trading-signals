@@ -82,9 +82,9 @@ export function runCli(argv: string[], overrides: Partial<CliDeps> = {}): CliRes
     return {text: names.join('\n')};
   }
 
-  const {create, name} = createIndicator(command, args);
+  const {indicator, name} = createIndicator(command, args);
   const series = parseSeries((overrides.readInput ?? readInput)(values.input));
-  const {indicator, input, required, results} = runIndicator(create, series, parsePriceField(values.price));
+  const {input, required, results} = runIndicator(indicator, series, parsePriceField(values.price));
 
   if (values.all) {
     // Every reading is printed here, so every reading has to be one that survives JSON.
@@ -98,14 +98,9 @@ export function runCli(argv: string[], overrides: Partial<CliDeps> = {}): CliRes
    */
   const result = indicator.getResult() ?? null;
   const signal = indicator.getSignal?.();
-  /*
-   * Past the warm-up an empty reading has two causes that cannot be told apart from here: an
-   * indicator that emits only at an event the data may not contain, or a setting it never received
-   * and read as undefined. Both are named, because guessing at one of them misdiagnoses the other.
-   */
   const hint =
     result === null && series.candles.length >= required
-      ? `No result from ${series.candles.length} inputs although ${required} would be enough. Either ${name} emits only at an event this input does not contain, such as a swing or a breakout, or one of its settings is missing.`
+      ? `No result from ${series.candles.length} inputs although ${required} would be enough. Check whether ${name} emits only at an event this input does not contain, such as a swing or a breakout.`
       : undefined;
   return {
     json: {

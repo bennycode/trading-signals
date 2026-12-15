@@ -1,4 +1,4 @@
-import {INPUT_SHAPE_FIELDS, IndicatorInputShape} from 'trading-signals';
+import {INPUT_SHAPE_FIELDS, IndicatorInputShape, SCALAR_INPUT_FIELD} from 'trading-signals';
 import type {Indicator} from './indicators.js';
 import type {PriceField, Series} from './parseSeries.js';
 
@@ -60,18 +60,12 @@ function requireField(series: Series, field: PriceField, chosenByCaller = false)
 }
 
 function feed(indicator: Indicator, inputs: readonly unknown[]) {
-  /*
-   * An argument of the wrong shape can pass every check and still break here, because an indicator
-   * may keep it untouched until a bar arrives: StochasticRSI stores its pair of smoothing averages
-   * and reaches for them on the first update. The raw failure says nothing about where it came
-   * from, so it is given its context back.
-   */
   try {
     const results = inputs.map(input => indicator.update(input, false));
     return {indicator, required: indicator.getRequiredInputs(), results};
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(`The indicator failed on the input: ${reason}. One of its arguments has the wrong shape.`);
+    throw new Error(`The indicator failed on the input: ${reason}`);
   }
 }
 
@@ -81,8 +75,7 @@ function feed(indicator: Indicator, inputs: readonly unknown[]) {
  * series. That declaration is the only way to tell the last two apart, because both take a plain
  * number, and feeding closes to Volume Rate of Change yields a reading that looks perfectly sound.
  */
-export function runIndicator(create: () => Indicator, series: Series, price: PriceField): IndicatorRun {
-  const indicator = create();
+export function runIndicator(indicator: Indicator, series: Series, price: PriceField): IndicatorRun {
   const shape = indicator.inputShape;
   if (shape === undefined) {
     throw new Error('The indicator does not declare which input it takes. Update the trading-signals package.');
@@ -108,7 +101,7 @@ export function runIndicator(create: () => Indicator, series: Series, price: Pri
 
   // A volume series is fed volumes whatever --price says, because the indicator states which it reads.
   const readsVolume = shape === IndicatorInputShape.VOLUME;
-  const field: PriceField = readsVolume ? 'volume' : price;
+  const field: PriceField = readsVolume ? SCALAR_INPUT_FIELD[shape] : price;
   requireField(series, field, !readsVolume);
   const run = feed(
     indicator,

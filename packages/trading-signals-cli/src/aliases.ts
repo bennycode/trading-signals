@@ -1,9 +1,11 @@
+import type {IndicatorName} from 'trading-signals';
+
 /**
  * The library files each indicator under its short code (STOCH), which is what traders type, but
  * exports some under a long name (StochasticOscillator). The exports carry no trace of the code, so
  * it is mapped here, and a test checks that every indicator folder of the library resolves.
  */
-export const ALIASES: Readonly<Record<string, string>> = {
+export const ALIASES: Readonly<Record<string, IndicatorName>> = {
   ABANDS: 'AccelerationBands',
   BBANDS: 'BollingerBands',
   BBW: 'BollingerBandsWidth',

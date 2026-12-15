@@ -3,7 +3,7 @@ import {readdirSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {describe, expect, it} from 'vitest';
-import {ATR, CG, IndicatorInputShape, NVI, RSI, SMA, VROC} from 'trading-signals';
+import {ATR, CG, IndicatorInputShape, NVI, RSI, SMA, VROC, ZScore} from 'trading-signals';
 import {ALIASES} from './aliases.js';
 import {findIndicator, listIndicators} from './indicators.js';
 import {parseSeries} from './parseSeries.js';
@@ -214,7 +214,7 @@ describe('runCli', () => {
   });
 
   it.each([
-    ['psar', '{"accelerationStep":…, "accelerationMax":…}'],
+    ['psar', '{"accelerationMax":…, "accelerationStep":…}'],
     ['stoch', '{"dPeriod":…, "kPeriod":…, "kSlowingPeriod":…}'],
   ])('names the config a %s call without arguments left out', (name, shape) => {
     expect(() => run([name], CANDLES), 'the missing config is named instead of a crash reading it').toThrow(
@@ -280,6 +280,23 @@ describe('runCli', () => {
     expect(run(['rvol', '10'], CANDLES)).toMatchObject({input: 'volume'});
   });
 
+  it('matches direct volume updates at a constant close, including a configurable scalar indicator', () => {
+    const candles = [
+      {close: 10, volume: 100},
+      {close: 10, volume: 200},
+    ];
+    const volumes = candles.map(candle => candle.volume);
+    const volumeScore = new ZScore(2, {inputShape: IndicatorInputShape.VOLUME});
+    expect(run(['vroc', '1'], candles)).toMatchObject({
+      input: 'volume',
+      result: new VROC(1).updates(volumes, false).at(-1),
+    });
+    expect(run(['zscore', '2', '{"inputShape":"volume"}', '--price', 'close'], candles)).toMatchObject({
+      input: 'volume',
+      result: volumeScore.updates(volumes, false).at(-1),
+    });
+  });
+
   it('feeds prices to a price indicator even when the input is candles', () => {
     expect(
       run(['cg', '10', '3'], CANDLES),
@@ -333,15 +350,13 @@ describe('runCli', () => {
     });
   });
 
-  it('reports an indicator that stays silent although the input is long enough', () => {
-    const result = run(['stochasticoscillator', '{"dPeriod":3,"kPeriod":4}'], CANDLES);
-    expect(
-      JSON.stringify(result),
-      'an incomplete config cannot be told apart from a complete one, so without kSlowingPeriod the smoothing never produces a value however much data arrives'
-    ).toContain('one of its settings is missing');
+  it('identifies required fields missing from an otherwise valid config', () => {
+    expect(() => run(['stochasticoscillator', '{"dPeriod":3,"kPeriod":4}'], CANDLES)).toThrow(
+      '"kSlowingPeriod" is required'
+    );
   });
 
-  it('names the harmless cause of an empty reading as well', () => {
+  it('reports a missing event after warm-up', () => {
     const rising = PRICES.map((_, index) => ({close: 100 + index, high: 101 + index, low: 99 + index}));
     const result = run(['swinglow', '{"lookback":3}'], rising);
     expect(
@@ -483,11 +498,36 @@ describe('runCli', () => {
     ).toThrow('infinite value');
   });
 
-  it('gives a failure raised while reading the input its context back', () => {
-    expect(
-      () => run(['stochasticrsi', '10', 'SMA', '5'], PRICES),
-      'StochasticRSI keeps its pair of smoothing averages untouched until a bar arrives, so a wrong shape passes every check and breaks on the first update'
-    ).toThrow('The indicator failed on the input');
+  it('checks nested indicators as strictly as top-level arguments', () => {
+    expect(() => run(['bollingerbandswidth', 'BollingerBands:3,2,1'], PRICES)).toThrow(
+      'BollingerBands takes 2 arguments'
+    );
+    expect(() => run(['macd', 'EMA:12', 'EMA:26', 'EMA:0'], PRICES)).toThrow('EMA cannot run');
+    expect(() => run(['macd', 'EMA:12', 'EMA:26', 'EMA:9,5'], PRICES)).toThrow('EMA takes 1 argument');
+    expect(() => run(['macd', 'EMA:12', 'EMA:26', 'SMA:9'], PRICES)).toThrow('moving average instance');
+    expect(() => run(['atr', '5', 'VROC'], CANDLES)).toThrow('moving average class');
+    expect(() => run(['rmi', '{"signalThresholds":{"overbought":true}}'], PRICES)).toThrow('expects a number');
+    expect(() => run(['zscore', '3', '{"inputShape":"open"}'], PRICES)).toThrow('must be "price" or "volume"');
+    expect(run(['macd', 'EMA:2', 'EMA:3', 'EMA:2'], PRICES)).toMatchObject({stable: true});
+  });
+
+  it('validates the whole constructor before reading input', () => {
+    expect(() =>
+      runCli(['macd', 'EMA:2,3', 'EMA:4', 'EMA:5'], {
+        readInput: () => {
+          throw new Error('input read too early');
+        },
+      })
+    ).toThrow('EMA takes 1 argument');
+  });
+
+  it('validates smoothing settings before the first candle', () => {
+    expect(() => run(['atr', '3', 'SMA15'], CANDLES)).toThrow('moving average class');
+    expect(run(['stochasticrsi', '3', 'SMA', '{"k":"SMA:3","d":"SMA:3"}'], PRICES)).toMatchObject({stable: true});
+    expect(() => run(['stochasticrsi', '3', 'SMA', '{"k":"SMA:3,2","d":"SMA:3"}'], PRICES)).toThrow(
+      'SMA takes 1 argument'
+    );
+    expect(() => run(['stochasticrsi', '10', 'SMA', '5'], PRICES)).toThrow('expects a config object in position 3');
     expect(run(['stochasticrsi', '10'], PRICES), 'the forms the command can express still work').toMatchObject({
       stable: true,
     });
@@ -527,7 +567,7 @@ describe('runCli', () => {
 
 describe('runIndicator', () => {
   /** A price indicator whose reading is whatever it is handed, to reach results the library will not produce. */
-  const fake = (result: unknown) => () => ({
+  const fake = (result: unknown) => ({
     getRequiredInputs: () => 1,
     getResult: () => result,
     inputShape: IndicatorInputShape.PRICE,
@@ -561,7 +601,7 @@ describe('runIndicator', () => {
   it('rejects an indicator without an input shape declaration', () => {
     expect(() =>
       runIndicator(
-        () => ({
+        {
           getRequiredInputs: () => 1,
           getResult: () => {
             throw new Error('getResult should not be reached without inputShape');
@@ -569,7 +609,7 @@ describe('runIndicator', () => {
           update: () => {
             throw new Error('update should not be reached without inputShape');
           },
-        }),
+        },
         parseSeries('1 2 3'),
         'close'
       )
