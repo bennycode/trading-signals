@@ -1,7 +1,6 @@
-import {describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {TradingPair} from '../TradingPair.js';
 import type {AlpacaAPI} from './api/AlpacaAPI.js';
-import type * as AlpacaWebSocketModule from './AlpacaWebSocket.js';
 
 const mockMethods = {
   // An empty response means "not a crypto symbol", so the pairs below are treated as stocks.
@@ -20,18 +19,36 @@ vi.mock(import('./api/AlpacaAPI.js'), () => ({
   } as unknown as typeof AlpacaAPI,
 }));
 
-const mockWebSocket = {
-  connect: vi.fn<(credentials: unknown, source: string) => Promise<{connectionId: string}>>().mockResolvedValue({
-    connectionId: 'connection-1',
-  }),
-  subscribeToBars: vi.fn(),
-  unsubscribeFromBars: vi.fn(),
-};
+/** Accepts the login, then records the subscription changes sent to Alpaca. */
+class FakeSocket extends EventTarget {
+  static opened: FakeSocket[] = [];
+  readonly requests: unknown[] = [];
+  readonly url: string;
 
-vi.mock(
-  import('./AlpacaWebSocket.js'),
-  () => ({alpacaWebSocket: mockWebSocket}) as unknown as typeof AlpacaWebSocketModule
-);
+  constructor(url: string) {
+    super();
+    this.url = url;
+    FakeSocket.opened.push(this);
+    queueMicrotask(() => this.dispatchEvent(new Event('open')));
+  }
+
+  send(raw: string) {
+    const request: unknown = JSON.parse(raw);
+    if (typeof request === 'object' && request !== null && 'action' in request && request.action === 'auth') {
+      this.receive({msg: 'authenticated', T: 'success'});
+      return;
+    }
+    this.requests.push(request);
+  }
+
+  bar(symbol: string) {
+    this.receive({c: 100, h: 101, l: 99, n: 1, o: 100, S: symbol, t: '2026-03-03T15:00:00Z', T: 'b', v: 10, vw: 100});
+  }
+
+  private receive(message: unknown) {
+    this.dispatchEvent(new MessageEvent('message', {data: JSON.stringify([message])}));
+  }
+}
 
 const {AlpacaMarketData} = await import('./AlpacaMarketData.js');
 
@@ -119,22 +136,90 @@ describe('AlpacaMarketData', () => {
 
   // Sequential: the tests share one mocked API, so a queued probe result must not land in the other test.
   describe('watchCandles', {concurrent: false}, () => {
+    const start = '2025-12-01T00:00:00.000Z';
+
+    beforeEach(() => {
+      FakeSocket.opened = [];
+      vi.stubGlobal('WebSocket', FakeSocket);
+    });
+
+    afterEach(() => vi.unstubAllGlobals());
+
     const watch = async () => {
       const marketData = new AlpacaMarketData(credentials);
-      await marketData.watchCandles(pair, 60_000, '2025-12-01T00:00:00.000Z');
-      return mockWebSocket.connect.mock.calls.at(-1)?.[1];
+      await marketData.watchCandles(pair, 60_000, start);
+      marketData.disconnect();
+      return FakeSocket.opened[0]?.url;
     };
 
     it('streams SIP when the subscription allows it', async () => {
       mockMethods.getStockBarsLatest.mockResolvedValue({bars: {}});
 
-      expect(await watch()).toBe('v2/sip');
+      expect(await watch()).toBe('wss://stream.data.alpaca.markets/v2/sip');
     });
 
     it('falls back to the IEX stream without a SIP subscription', async () => {
       mockMethods.getStockBarsLatest.mockRejectedValue(new Error('subscription does not permit'));
 
-      expect(await watch()).toBe('v2/iex');
+      expect(await watch()).toBe('wss://stream.data.alpaca.markets/v2/iex');
+    });
+
+    it('keeps a shared symbol streaming until the last account leaves, without disturbing another symbol', async () => {
+      mockMethods.getStockBarsLatest.mockResolvedValue({bars: {}});
+      const feed = {...credentials, apiKey: 'shared-feed'};
+      const first = new AlpacaMarketData(feed);
+      const second = new AlpacaMarketData(feed);
+      const firstTopic = await first.watchCandles(pair, 60_000, start);
+      const secondTopic = await second.watchCandles(pair, 60_000, start);
+      const otherTopic = await first.watchCandles(new TradingPair('MSFT', 'USD'), 60_000, start);
+      const firstEmit = vi.spyOn(first, 'emit');
+      const secondHeard = vi.fn();
+      const otherHeard = vi.fn();
+      second.on(secondTopic, secondHeard);
+      first.on(otherTopic, otherHeard);
+
+      expect(FakeSocket.opened).toHaveLength(1);
+      const socket = FakeSocket.opened[0]!;
+      socket.bar('AAPL');
+      expect(firstEmit).toHaveBeenCalledWith(firstTopic, expect.objectContaining({base: 'AAPL'}));
+      expect(secondHeard).toHaveBeenCalledTimes(1);
+      expect(otherHeard).not.toHaveBeenCalled();
+
+      first.unwatchCandles(firstTopic);
+      first.unwatchCandles(firstTopic);
+      expect(socket.requests).toEqual([
+        {action: 'subscribe', bars: ['AAPL']},
+        {action: 'subscribe', bars: ['MSFT']},
+      ]);
+      socket.bar('AAPL');
+      expect(firstEmit, 'the removed topic no longer processes bars').toHaveBeenCalledTimes(1);
+      expect(secondHeard).toHaveBeenCalledTimes(2);
+
+      second.disconnect();
+      expect(socket.requests.at(-1)).toEqual({action: 'unsubscribe', bars: ['AAPL']});
+      socket.bar('AAPL');
+      socket.bar('MSFT');
+      expect(secondHeard).toHaveBeenCalledTimes(2);
+      expect(otherHeard).toHaveBeenCalledTimes(1);
+      first.disconnect();
+      expect(socket.requests.at(-1)).toEqual({action: 'unsubscribe', bars: ['MSFT']});
+    });
+
+    it('can retry the last unsubscribe when the socket fails to send it', async () => {
+      mockMethods.getStockBarsLatest.mockResolvedValue({bars: {}});
+      const data = new AlpacaMarketData({...credentials, apiKey: 'retry-feed'});
+      const topic = await data.watchCandles(pair, 60_000, start);
+      const socket = FakeSocket.opened[0]!;
+      vi.spyOn(socket, 'send').mockImplementationOnce(() => {
+        throw new Error('Send failed');
+      });
+
+      expect(() => data.unwatchCandles(topic)).toThrow('Send failed');
+      data.unwatchCandles(topic);
+      expect(socket.requests).toEqual([
+        {action: 'subscribe', bars: ['AAPL']},
+        {action: 'unsubscribe', bars: ['AAPL']},
+      ]);
     });
   });
 

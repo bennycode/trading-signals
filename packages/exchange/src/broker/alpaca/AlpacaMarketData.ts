@@ -8,7 +8,6 @@ import type {TradingPair} from '../TradingPair.js';
 import {AlpacaBrokerMapper} from './AlpacaBrokerMapper.js';
 import {alpacaWebSocket, type AlpacaConnection} from './AlpacaWebSocket.js';
 import {AlpacaAPI} from './api/AlpacaAPI.js';
-import type {MinuteBarMessage} from './api/schema/StreamSchema.js';
 import {createAlpacaSymbol, isAlpacaCryptoSymbol} from './alpacaSymbol.js';
 
 export interface AlpacaMarketDataOptions {
@@ -44,7 +43,7 @@ export class AlpacaMarketData extends MarketDataSource {
 
   readonly #alpacaAPI: AlpacaAPI;
   readonly #connectStream: (source: string) => Promise<AlpacaConnection>;
-  readonly #candleTopics = new Map<string, {symbol: string; connectionId: string}>();
+  readonly #candleTopics = new Map<string, () => void>();
   #stockFeed: Promise<'iex' | 'sip'> | undefined;
 
   constructor(options: AlpacaMarketDataOptions) {
@@ -207,7 +206,7 @@ export class AlpacaMarketData extends MarketDataSource {
     const connection = await this.#connectStream(source);
     const smallestInterval = ms('1m');
 
-    alpacaWebSocket.subscribeToBars(connection.connectionId, symbol, (message: MinuteBarMessage) => {
+    const unsubscribe = alpacaWebSocket.subscribeToBars(connection.connectionId, symbol, message => {
       const isNewer = new Date(message.t).getTime() > new Date(openTimeInISO).getTime();
       if (!isNewer) {
         return;
@@ -223,24 +222,20 @@ export class AlpacaMarketData extends MarketDataSource {
       }
     });
 
-    this.#candleTopics.set(topicId, {connectionId: connection.connectionId, symbol});
+    this.#candleTopics.set(topicId, unsubscribe);
     return topicId;
   }
 
   unwatchCandles(topicId: string): void {
+    this.#candleTopics.get(topicId)?.();
+    this.#candleTopics.delete(topicId);
     this.removeAllListeners(topicId);
-    const topic = this.#candleTopics.get(topicId);
-    if (topic) {
-      alpacaWebSocket.unsubscribeFromBars(topic.connectionId, topic.symbol);
-      this.#candleTopics.delete(topicId);
-    }
   }
 
   disconnect(): void {
-    for (const topic of this.#candleTopics.values()) {
-      alpacaWebSocket.unsubscribeFromBars(topic.connectionId, topic.symbol);
+    for (const topicId of this.#candleTopics.keys()) {
+      this.unwatchCandles(topicId);
     }
-    this.#candleTopics.clear();
   }
 
   /*
