@@ -5,3 +5,4 @@ export * from './base/index.js';
 export * from './util/index.js';
 export * from './volatility/index.js';
 export * from './volume/index.js';
+export * from './indicatorParameters.js';

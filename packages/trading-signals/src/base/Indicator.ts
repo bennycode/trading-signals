@@ -73,6 +73,12 @@ export const INPUT_SHAPE_FIELDS: Record<
   [IndicatorInputShape.VOLUME]: [],
 };
 
+/** Which field supplies a scalar indicator when its input is a candle. */
+export const SCALAR_INPUT_FIELD = {
+  [IndicatorInputShape.PRICE]: 'close',
+  [IndicatorInputShape.VOLUME]: 'volume',
+} as const;
+
 interface Indicator<Result = number, Input = number> {
   isStable: boolean;
   add(input: Input): Nullable<Result>;
