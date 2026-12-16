@@ -1,4 +1,3 @@
-import type {Candle} from '@typedtrader/exchange';
 import downtrendRaw from '../json/downtrend.json' with {type: 'json'};
 import downtrendMsftRaw from '../json/downtrend-msft.json' with {type: 'json'};
 import sidewaysRaw from '../json/sideways.json' with {type: 'json'};
@@ -10,7 +9,23 @@ import urth2022Raw from '../json/urth-2022-1h.json' with {type: 'json'};
 import urth2024Raw from '../json/urth-2024-1h.json' with {type: 'json'};
 import urth2025Raw from '../json/urth-2025-1h.json' with {type: 'json'};
 
-export type {Candle};
+/** Keep the datasets usable without installing the exchange or its Node.js dependencies. */
+export type Candle = {
+  base: string;
+  close: string;
+  closeAsk?: string | undefined;
+  counter: string;
+  high: string;
+  highAsk?: string | undefined;
+  low: string;
+  lowAsk?: string | undefined;
+  open: string;
+  openAsk?: string | undefined;
+  openTimeInISO: string;
+  openTimeInMillis: number;
+  sizeInMillis: number;
+  volume: string;
+};
 
 /** The dominant market direction over a dataset's span. */
 export type MarketRegime = 'bear' | 'bull' | 'sideways';

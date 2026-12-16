@@ -1,8 +1,12 @@
-import {CandleSchema} from '@typedtrader/exchange';
-import {describe, expect, it} from 'vitest';
-import {datasets, getDataset} from './index.js';
+import {type Candle as ExchangeCandle, CandleSchema} from '@typedtrader/exchange';
+import {describe, expect, expectTypeOf, it} from 'vitest';
+import {type Candle, datasets, getDataset} from './index.js';
 
 describe('datasets', () => {
+  it('keeps the public candle type in sync with the exchange schema', () => {
+    expectTypeOf<Candle>().toEqualTypeOf<ExchangeCandle>();
+  });
+
   it('has a unique id for every dataset', () => {
     const ids = datasets.map(dataset => dataset.id);
 

@@ -27,6 +27,7 @@
     "pretest": "lerna run dist",
     "test": "npm run test:imports && tsc -p tsconfig.json && lerna run --no-sort --concurrency 8 test",
     "test:imports": "knip",
+    "test:packages": "node testPackages.ts",
     "test:types": "tsc -p tsconfig.json && lerna run --no-sort --concurrency 8 test:types",
     "version": "oxfmt packages/*/CHANGELOG.md"
   },
