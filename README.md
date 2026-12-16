@@ -1,4 +1,4 @@
-# [![Typed Trader — One strategy. Multiple brokers.](./docs/assets/typed-trader.webp)](https://typedtrader.com/)
+# [![Typed Trader — Your strategies, your brokers.](./docs/assets/typed-trader.webp)](https://typedtrader.com/)
 
 <p align="center">
   <strong>An open-source TypeScript trading ecosystem</strong>
@@ -10,41 +10,21 @@
   <a href="https://typedtrader.com/">Docs</a>
 </p>
 
-Start with [`trading-signals`](https://www.npmjs.com/package/trading-signals) and its [120+ technical indicators](./packages/trading-signals#supported-technical-indicators). Combine signals into a strategy, test it on historical prices, then run the same rules on **Alpaca**, **Trading 212**, or **Interactive Brokers**.
+**Build, backtest, and share trading strategies that others can run with their own brokers.** Typed Trader keeps your trading rules separate from the services that supply prices and execute orders.
 
-## Your first signal
+Your bot can stream prices from **Alpaca**, place orders through **Trading 212**, and notify you on **Telegram** when an order fills. Another developer can fork your strategy, change the exit rules, and run it on **Interactive Brokers**.
 
-Use a [dual moving average (DMA)](https://typedtrader.com/indicators/trend/dma/) to spot a change in direction. In this example, the fast average uses the last two closing prices and the slow average uses the last three.
+## What you can build
 
-```sh
-npm install trading-signals
-```
+- **Live charts and alerts.** [`trading-signals`](https://www.npmjs.com/package/trading-signals) gives you [120+ streaming indicators](./packages/trading-signals#supported-technical-indicators) with zero runtime dependencies. Update the current candle as prices change without recalculating the entire history.
+- **Strategies that combine signals.** Check a five-minute trend against one-minute momentum, or [combine four indicators](./packages/trading-strategies/src/strategy-multi-indicator-confluence/multiIndicatorConfluence.ts) in one entry rule. The engine builds candles for each timeframe and can initialize indicators with historical prices.
+- **Custom trading rules.** Pull data from your own API in an [async TypeScript strategy](./packages/trading-strategies#what-a-strategy-can-use). Add stop-loss and take-profit rules, or attach a [trailing stop](./packages/trading-strategies/src/strategy-trailing-stop/trailingStop.ts) to a position you opened manually.
+- **Portfolio automation.** Run several strategies on one account or have one strategy manage many instruments. The [Momentum Portfolio](./packages/trading-strategies/src/strategy-momentum-portfolio/MomentumPortfolio.ts) ranks S&P 500 stocks, plans a monthly rebalance, and previews the orders by default.
+- **A bot you can control from your phone.** Start and stop strategies, set price alerts, and schedule [market reports](./packages/trading-strategies#reports) through [Telegram](./packages/messaging#commands). Prefer the terminal? Pipe [broker data](./packages/exchange-cli) straight into the [indicator CLI](./packages/trading-signals-cli).
 
-Save this as `signal.mts` and run `node signal.mts` with Node.js 26.
+## Try a strategy in your browser
 
-```ts
-import {DMA} from 'trading-signals';
-
-const dma = new DMA(2, 3);
-
-dma.updates([104, 103, 102, 101]);
-console.log(dma.getSignal().state);
-
-dma.add(106);
-console.log(dma.getSignal());
-```
-
-The first signal is `BEARISH`. At `106`, the fast average rises to **103.5**, crossing above the slow average of **103**. The signal flips to `BULLISH` and `hasChanged` becomes `true`.
-
-Try replacing `106` with `100`. The signal stays bearish.
-
-## Backtest a strategy
-
-The built-in [SMA Crossover](./packages/trading-strategies/src/strategy-sma-crossover/smaCrossover.ts) strategy uses two simple moving averages. It buys when the fast average crosses above the slow one and sells when it drops back to or below it.
-
-1. Open the [visual backtester](https://typedtrader.com/backtest/) and select **Sideways (PG)**.
-2. Choose **SMA Crossover** and click **Run Backtest**.
-3. Compare the simulated trades and fees with the **Buy & Hold Baseline**.
+[Open the visual backtester](https://typedtrader.com/backtest/), choose **SMA Crossover** with **Sideways (PG)**, and click **Run Backtest** to reproduce the chart below. Upload your own price history, tune the strategy, and compare trades, fees, and returns with buying and holding. Everything runs in your browser without a broker account.
 
 <p>
   <a href="https://typedtrader.com/backtest/">
@@ -55,47 +35,7 @@ The built-in [SMA Crossover](./packages/trading-strategies/src/strategy-sma-cros
   </a>
 </p>
 
-In **Configuration**, change `fastPeriod` from `5` to `10` and run it again. On this dataset, the trade count jumps from **15 to 28**. What happens to the fees?
-
-<details>
-<summary><strong>Run the same backtest in TypeScript</strong></summary>
-
-The example uses historical prices and a simulated account with $10,000. It runs locally without broker credentials.
-
-```sh
-npm install trading-strategies @typedtrader/candles @typedtrader/exchange big.js
-```
-
-Save this as `backtest.mts` and run `node backtest.mts`.
-
-```ts
-import Big from 'big.js';
-import {sidewaysPgCandles} from '@typedtrader/candles';
-import {AlpacaBrokerMock, TradingPair} from '@typedtrader/exchange';
-import {BacktestExecutor, SmaCrossover} from 'trading-strategies';
-
-const broker = new AlpacaBrokerMock({
-  balances: new Map([['USD', {available: new Big(10_000), hold: new Big(0)}]]),
-});
-
-const result = await new BacktestExecutor({
-  broker,
-  candles: sidewaysPgCandles,
-  strategy: new SmaCrossover({
-    fastPeriod: 5,
-    fastTimeframe: '1m',
-    slowPeriod: 10,
-    slowTimeframe: '2m',
-  }),
-  tradingPair: new TradingPair('PG', 'USD'),
-}).execute();
-
-console.log(result.trades.length); // 15
-```
-
-If you also type-check with `tsc`, install `@types/node` as a development dependency and include `node` in your TypeScript `types` setting.
-
-</details>
+The [backtester](./packages/trading-strategies/src/backtest/BacktestExecutor.ts) and live bot use the same [account runtime](./packages/trading-strategies/src/account/AccountRuntime.ts). It tracks positions, sizes orders, and processes fills. You can take a strategy from historical prices to paper trading and live execution without rewriting its rules.
 
 ## Packages
 
@@ -112,9 +52,27 @@ Use each library on its own or [combine them into a trading bot](https://typedtr
 | [`@typedtrader/exchange-cli`](./packages/exchange-cli)    | Broker access from the terminal                |
 | [`trading-signals-docs`](./packages/trading-signals-docs) | Interactive demos and visual backtesting       |
 
+<details>
+<summary><strong>Try your first signal in TypeScript</strong></summary>
+
+Run `npm install trading-signals`. Save this as `signal.mts` and run `node signal.mts` with Node.js 26.
+
+```ts
+import {DMA} from 'trading-signals';
+
+const dma = new DMA(2, 3);
+dma.updates([104, 103, 102, 101]);
+dma.add(106);
+console.log(dma.getSignal());
+```
+
+The two-price average crosses above the three-price average. The [dual moving average](https://typedtrader.com/indicators/trend/dma/) reports `BULLISH` with `hasChanged` set to `true`. Replace `106` with `100` and the signal stays `BEARISH`.
+
+</details>
+
 ## Supported brokers
 
-Your strategy decides when to trade. The broker connector handles the order. [All three connectors support paper trading](./packages/exchange#supported-brokers), so you can test the integration with simulated funds.
+[All three connectors](./packages/exchange#supported-brokers) support paper and live trading through a common TypeScript API. Use it to read balances, estimate fees, place market and limit orders, and follow fills.
 
 | Broker | What you need |
 | :-- | :-- |
@@ -125,20 +83,15 @@ Your strategy decides when to trade. The broker connector handles the order. [Al
 ## Extend Typed Trader
 
 - **Add an indicator.** Follow the [simple moving average implementation and tests](./packages/trading-signals/src/trend/SMA).
-- **Write a strategy.** Use [`defineStrategy`](./packages/trading-strategies#how-a-strategy-works) to describe when to open and close a position.
-- **Connect a broker or data feed.** Follow the [broker integration guide](./packages/exchange/BROKER_TEMPLATE.md) or implement a [market data source](./packages/exchange/src/broker/MarketDataSource.ts).
+- **Share a strategy.** Use [`defineStrategy`](./packages/trading-strategies#how-a-strategy-works) to export your rules with typed settings. The [SMA Crossover strategy](./packages/trading-strategies/src/strategy-sma-crossover/smaCrossover.ts) lets anyone configure the period and timeframe of each average.
+- **Connect a broker or data feed.** Follow the [broker integration guide](./packages/exchange/BROKER_TEMPLATE.md) or implement a [market data source](./packages/exchange/src/broker/MarketDataSource.ts) that existing connectors can use.
 
 <details>
 <summary><strong>Develop locally</strong></summary>
 
-Clone the repository and use the Node.js version in [`.nvmrc`](./.nvmrc). From the repository root, install the dependencies and run the test suite.
+Clone the repository and use the Node.js version in [`.nvmrc`](./.nvmrc). Run `npm ci` at the repository root to install dependencies, then `npm test` to build and test the packages.
 
-```sh
-npm ci
-npm test
-```
-
-- Preview the site built by `npm test` with `npm run preview -w trading-signals-docs`.
+- Preview the built site with `npm run preview -w trading-signals-docs`.
 - Start the docs development server with `npm run start:docs`.
 - Follow the [Telegram setup guide](./packages/messaging#telegram), then run `npm run start:bot`.
 
