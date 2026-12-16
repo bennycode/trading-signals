@@ -1,13 +1,5 @@
 import {AlpacaMarketData, type AlpacaMarketDataOptions} from './AlpacaMarketData.js';
 
 export function getAlpacaMarketData(options: AlpacaMarketDataOptions) {
-  const marketData = new AlpacaMarketData(options);
-
-  process.on('SIGINT', () => {
-    console.log('Received signal interrupt...');
-    marketData.disconnect();
-    process.exit(0);
-  });
-
-  return marketData;
+  return new AlpacaMarketData(options);
 }

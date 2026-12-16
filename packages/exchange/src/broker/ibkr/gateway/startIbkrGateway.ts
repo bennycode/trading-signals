@@ -259,32 +259,18 @@ async function runWithOutput(command: string, args: string[]): Promise<string> {
 }
 
 /**
- * Starts the gateway, logs in, and keeps the session alive until interrupted.
+ * Logs in to the running gateway and keeps the session alive until interrupted.
  *
  * The session lapses roughly daily and IBKR then sends a fresh push, so this stays in the
  * foreground: it is a thing a human is expected to be near, not a daemon.
  */
-export async function runGateway(options: {
+export async function maintainGatewaySession(options: {
   account: string;
+  certificateSpki: string;
   paper?: boolean | undefined;
   password: string;
   twoFactorMethod?: string | undefined;
 }) {
-  await ensureGateway();
-  const child = await startGateway();
-
-  const shutdown = () => {
-    stopGateway(child);
-    process.exit(0);
-  };
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
-  // Without this a thrown login leaves the Java process running with nothing supervising it.
-  process.on('uncaughtException', error => {
-    console.error(error);
-    shutdown();
-  });
-
   const logIn = async () => {
     /*
      * A paper login carries no second factor, so telling somebody to wait for a push would have
@@ -297,7 +283,7 @@ export async function runGateway(options: {
     );
     await loginToIbkrGateway({
       account: options.account,
-      certificateSpki: child.certificateSpki,
+      certificateSpki: options.certificateSpki,
       gatewayUrl: GATEWAY_URL,
       paper: options.paper,
       password: options.password,

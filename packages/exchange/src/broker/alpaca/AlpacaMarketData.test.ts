@@ -1,4 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {FakeAlpacaSocket as FakeSocket} from '../../fixtures/FakeAlpacaSocket.js';
+import {getAlpacaClient} from './getAlpacaClient.js';
+import {getAlpacaMarketData} from './getAlpacaMarketData.js';
 import {TradingPair} from '../TradingPair.js';
 import type {AlpacaAPI} from './api/AlpacaAPI.js';
 
@@ -18,37 +21,6 @@ vi.mock(import('./api/AlpacaAPI.js'), () => ({
     getStockBarsLatest = mockMethods.getStockBarsLatest;
   } as unknown as typeof AlpacaAPI,
 }));
-
-/** Accepts the login, then records the subscription changes sent to Alpaca. */
-class FakeSocket extends EventTarget {
-  static opened: FakeSocket[] = [];
-  readonly requests: unknown[] = [];
-  readonly url: string;
-
-  constructor(url: string) {
-    super();
-    this.url = url;
-    FakeSocket.opened.push(this);
-    queueMicrotask(() => this.dispatchEvent(new Event('open')));
-  }
-
-  send(raw: string) {
-    const request: unknown = JSON.parse(raw);
-    if (typeof request === 'object' && request !== null && 'action' in request && request.action === 'auth') {
-      this.receive({msg: 'authenticated', T: 'success'});
-      return;
-    }
-    this.requests.push(request);
-  }
-
-  bar(symbol: string) {
-    this.receive({c: 100, h: 101, l: 99, n: 1, o: 100, S: symbol, t: '2026-03-03T15:00:00Z', T: 'b', v: 10, vw: 100});
-  }
-
-  private receive(message: unknown) {
-    this.dispatchEvent(new MessageEvent('message', {data: JSON.stringify([message])}));
-  }
-}
 
 const {AlpacaMarketData} = await import('./AlpacaMarketData.js');
 
@@ -140,6 +112,8 @@ describe('AlpacaMarketData', () => {
 
     beforeEach(() => {
       FakeSocket.opened = [];
+      FakeSocket.holdLogins = false;
+      vi.spyOn(console, 'error').mockImplementation(() => {});
       vi.stubGlobal('WebSocket', FakeSocket);
     });
 
@@ -169,8 +143,10 @@ describe('AlpacaMarketData', () => {
       const feed = {...credentials, apiKey: 'shared-feed'};
       const first = new AlpacaMarketData(feed);
       const second = new AlpacaMarketData(feed);
-      const firstTopic = await first.watchCandles(pair, 60_000, start);
-      const secondTopic = await second.watchCandles(pair, 60_000, start);
+      const [firstTopic, secondTopic] = await Promise.all([
+        first.watchCandles(pair, 60_000, start),
+        second.watchCandles(pair, 60_000, start),
+      ]);
       const otherTopic = await first.watchCandles(new TradingPair('MSFT', 'USD'), 60_000, start);
       const firstEmit = vi.spyOn(first, 'emit');
       const secondHeard = vi.fn();
@@ -203,6 +179,66 @@ describe('AlpacaMarketData', () => {
       expect(otherHeard).toHaveBeenCalledTimes(1);
       first.disconnect();
       expect(socket.requests.at(-1)).toEqual({action: 'unsubscribe', bars: ['MSFT']});
+      expect(socket.closed).toBe(true);
+      expect(FakeSocket.opened).toHaveLength(1);
+    });
+
+    it('restores only the symbols still owned when a dropped connection returns', async () => {
+      mockMethods.getStockBarsLatest.mockResolvedValue({bars: {}});
+      const data = new AlpacaMarketData(credentials);
+      const left = await data.watchCandles(pair, 60_000, start);
+      const stayed = await data.watchCandles(new TradingPair('MSFT', 'USD'), 60_000, start);
+      const heard = vi.fn();
+      data.on(stayed, heard);
+      FakeSocket.holdLogins = true;
+      const stale = FakeSocket.opened[0]!;
+      stale.close();
+      data.unwatchCandles(left);
+      const current = FakeSocket.opened[1]!;
+      current.authorize();
+      expect(current.requests).toEqual([{action: 'subscribe', bars: ['MSFT']}]);
+      stale.bar('MSFT');
+      current.bar('MSFT');
+      expect(heard).toHaveBeenCalledOnce();
+      data.disconnect();
+      data.disconnect();
+      expect(FakeSocket.opened.map(s => s.closed)).toEqual([true, true]);
+    });
+
+    it('leaves other users of an injected feed alone, including during login', async () => {
+      mockMethods.getStockBarsLatest.mockResolvedValue({bars: {}});
+      FakeSocket.holdLogins = true;
+      const feed = getAlpacaMarketData(credentials);
+      const broker = getAlpacaClient({...credentials, marketData: feed});
+      const cancelled = broker.watchCandles(pair, 60_000, start);
+      const active = feed.watchCandles(new TradingPair('MSFT', 'USD'), 60_000, start);
+      await vi.waitFor(() => expect(FakeSocket.opened).toHaveLength(1));
+      broker.disconnect();
+      await expect(cancelled).rejects.toThrow('cancelled');
+      const socket = FakeSocket.opened[0]!;
+      socket.authorize();
+      const topic = await active;
+      expect(socket.requests).toEqual([{action: 'subscribe', bars: ['MSFT']}]);
+      const brokerTopic = await broker.watchCandles(pair, 60_000, start);
+      broker.on(brokerTopic, vi.fn());
+      broker.disconnect();
+      broker.disconnect();
+      expect(broker.listenerCount(brokerTopic)).toBe(0);
+      expect(socket.requests.at(-1)).toEqual({action: 'unsubscribe', bars: ['AAPL']});
+      expect(socket.closed).toBe(false);
+      const heard = vi.fn();
+      feed.on(topic, heard);
+      socket.bar('MSFT');
+      expect(heard).toHaveBeenCalledOnce();
+      feed.disconnect();
+      expect(socket.closed).toBe(true);
+    });
+
+    it('keeps process shutdown under application control', () => {
+      const signals = process.listenerCount('SIGINT');
+      getAlpacaClient(credentials);
+      getAlpacaMarketData(credentials);
+      expect(process.listenerCount('SIGINT')).toBe(signals);
     });
 
     it('can retry the last unsubscribe when the socket fails to send it', async () => {

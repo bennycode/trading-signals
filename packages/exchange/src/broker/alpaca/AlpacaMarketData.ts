@@ -6,7 +6,8 @@ import {MarketDataSource} from '../MarketDataSource.js';
 import {isSessionBarForming} from '../sessionBar.js';
 import type {TradingPair} from '../TradingPair.js';
 import {AlpacaBrokerMapper} from './AlpacaBrokerMapper.js';
-import {alpacaWebSocket, type AlpacaConnection} from './AlpacaWebSocket.js';
+import {AlpacaTopics} from './AlpacaTopics.js';
+import {subscribeToBars} from './AlpacaWebSocket.js';
 import {AlpacaAPI} from './api/AlpacaAPI.js';
 import {createAlpacaSymbol, isAlpacaCryptoSymbol} from './alpacaSymbol.js';
 
@@ -18,7 +19,7 @@ export interface AlpacaMarketDataOptions {
 
 /**
  * Alpaca market-data layer: historical bars (`getCandles`, `getRecentCandles`) and the
- * WebSocket-driven candle stream (`watchCandles`). Owns subscriptions to `alpacaWebSocket`
+ * WebSocket-driven candle stream (`watchCandles`). Owns its subscriptions to the shared stream
  * and aggregates the always-1-minute Alpaca bars into the requested interval via
  * `CandleBatcher`.
  *
@@ -42,14 +43,14 @@ export class AlpacaMarketData extends MarketDataSource {
   static readonly #CALENDAR_SPAN_PER_BAR = 1.7;
 
   readonly #alpacaAPI: AlpacaAPI;
-  readonly #connectStream: (source: string) => Promise<AlpacaConnection>;
-  readonly #candleTopics = new Map<string, () => void>();
+  readonly #credentials: AlpacaMarketDataOptions;
+  readonly #candleTopics = new AlpacaTopics(this);
   #stockFeed: Promise<'iex' | 'sip'> | undefined;
 
   constructor(options: AlpacaMarketDataOptions) {
     super();
     this.#alpacaAPI = new AlpacaAPI(options);
-    this.#connectStream = source => alpacaWebSocket.connect(options, source);
+    this.#credentials = options;
   }
 
   async getCandles(pair: TradingPair, request: CandleImportRequest): Promise<Candle[]> {
@@ -193,7 +194,8 @@ export class AlpacaMarketData extends MarketDataSource {
   /**
    * @see https://docs.alpaca.markets/docs/real-time-stock-pricing-data#minute-bars-bars
    */
-  async watchCandles(pair: TradingPair, intervalInMillis: number, openTimeInISO: string) {
+  async watchCandles(pair: TradingPair, intervalInMillis: number, openTimeInISO: string, owner?: AbortSignal) {
+    const signal = owner ? AbortSignal.any([owner, this.#candleTopics.signal]) : this.#candleTopics.signal;
     const topicId = randomUUID();
     const isCrypto = await isAlpacaCryptoSymbol(this.#alpacaAPI, pair);
     const symbol = createAlpacaSymbol(pair, isCrypto);
@@ -202,11 +204,11 @@ export class AlpacaMarketData extends MarketDataSource {
       : (await this.#resolveStockFeed(symbol)) === 'sip'
         ? AlpacaMarketData.STOCK_STREAM_SOURCE_SIP
         : AlpacaMarketData.STOCK_STREAM_SOURCE_IEX;
+    signal.throwIfAborted();
     const cb = new CandleBatcher(intervalInMillis);
-    const connection = await this.#connectStream(source);
     const smallestInterval = ms('1m');
 
-    const unsubscribe = alpacaWebSocket.subscribeToBars(connection.connectionId, symbol, message => {
+    const subscription = subscribeToBars(this.#credentials, source, symbol, message => {
       const isNewer = new Date(message.t).getTime() > new Date(openTimeInISO).getTime();
       if (!isNewer) {
         return;
@@ -222,20 +224,15 @@ export class AlpacaMarketData extends MarketDataSource {
       }
     });
 
-    this.#candleTopics.set(topicId, unsubscribe);
-    return topicId;
+    return this.#candleTopics.watch(topicId, subscription, signal);
   }
 
   unwatchCandles(topicId: string): void {
-    this.#candleTopics.get(topicId)?.();
-    this.#candleTopics.delete(topicId);
-    this.removeAllListeners(topicId);
+    this.#candleTopics.unwatch(topicId);
   }
 
   disconnect(): void {
-    for (const topicId of this.#candleTopics.keys()) {
-      this.unwatchCandles(topicId);
-    }
+    this.#candleTopics.disconnect();
   }
 
   /*

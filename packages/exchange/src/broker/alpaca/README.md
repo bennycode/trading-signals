@@ -29,6 +29,12 @@ Create your keys at [Alpaca API keys](https://docs.alpaca.markets/us/docs/gettin
 - **[24/5 trading](https://docs.alpaca.markets/us/docs/245-trading)** of US stocks via an overnight session, so positions can be opened or closed from Sunday evening through Friday evening.
 - **Add funds commission-free** with [Revolut](https://www.revolut.com/), avoiding the transfer fees most banks charge.
 
+## Stream ownership
+
+Each `watchOrders()` or `watchCandles()` call returns its own topic. Pass it to `unwatchOrders(topic)` or `unwatchCandles(topic)` to stop that watch. Call `disconnect()` on shutdown to release all watches from that client. The application owns signal handling.
+
+Clients share one market-data socket per key and feed, and one trading socket per key and environment. The last watch closes the socket. After a network drop the stream reconnects and restores active subscriptions. Bars and fills sent during the outage are not replayed.
+
 ## Shorting needs enabling first
 
 A new account is a cash account, and a cash account cannot sell short at any balance — a `SELL` without a position is rejected with `403 {"code":40310000,"message":"account is not allowed to short"}`. Switch it on under [Account Configuration](https://app.alpaca.markets/account/configuration), for the paper account as well as the live one. Alpaca also requires USD 2,000 or more in account equity to trade on margin or sell short.
