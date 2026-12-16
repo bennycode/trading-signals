@@ -1,74 +1,149 @@
-# Trading Signals Monorepo
+# [![Typed Trader — One strategy. Multiple brokers.](./docs/assets/typed-trader.webp)](https://typedtrader.com/)
 
-**A fully-typed, modular toolkit for building algorithmic trading bots in TypeScript — from technical indicators up to a Telegram-controlled live bot.**
+<p align="center">
+  <strong>An open-source TypeScript trading ecosystem</strong>
+</p>
 
-This monorepo is home to the popular [`trading-signals`](https://www.npmjs.com/package/trading-signals) library (tested in production and trusted by [hundreds of projects](https://github.com/bennycode/trading-signals/network/dependents) worldwide) along with everything you need to turn those signals into a running trading bot: strategies, an exchange abstraction, and a chatbot front-end.
+<p align="center">
+  <a href="https://typedtrader.com/backtest/"><strong>Try the backtester →</strong></a> ·
+  <a href="#packages">Packages</a> ·
+  <a href="https://typedtrader.com/">Docs</a>
+</p>
 
-Every piece is independently usable. Pick a package, drop it into your app, or run the whole stack and command your bot from your phone.
+Start with [`trading-signals`](https://www.npmjs.com/package/trading-signals) and its [120+ technical indicators](./packages/trading-signals#supported-technical-indicators). Combine signals into a strategy, test it on historical prices, then run the same rules on **Alpaca**, **Trading 212**, or **Interactive Brokers**.
 
-## Highlights
+## Your first signal
 
-- **Streaming-first indicators** — SMA, EMA, RSI, MACD, Bollinger Bands, and many more, with replace-mode and lazy evaluation for backtests and live use.
-- **Composable strategies** — a tiny `Strategy` interface (return an `OrderAdvice` per candle) lets you focus on signal logic while the framework owns session state, order placement, fills, and broker quirks. Ships with ready-to-use building blocks, and strategies can instead be written as a list of rules, which the engine judges against the facts of each candle.
-- **Visual backtesting in your browser** — try any strategy against historical candles with interactive charts, trade markers, and P&L stats at **[typedtrader.com/backtest](https://typedtrader.com/backtest/)**. Tune parameters, see the results instantly, no setup required.
-- **Broker-agnostic execution** — a unified exchange interface with type-safe schemas (Zod), WebSocket streaming, and paper-trading support. Ships with [Alpaca Trading](https://alpaca.markets/), [Trading 212](https://www.trading212.com/) and [Interactive Brokers](https://www.interactivebrokers.com/) out of the box but is designed for any additional broker or exchange to plug in.
-- **Control your bot from Telegram** — add accounts, spin up strategies via conversational wizards, watch prices, schedule recurring reports, and inspect live strategy state and config, all from a chat.
-- **Modern TypeScript stack** — Latest TypeScript version, ESM-native, Node LTS, Lerna-managed workspaces, Vitest-covered, drizzle-backed persistence.
+Use a [dual moving average (DMA)](https://typedtrader.com/indicators/trend/dma/) to spot a change in direction. In this example, the fast average uses the last two closing prices and the slow average uses the last three.
 
-## Quickstart
-
-```bash
-npm install
-
-# Run the full test matrix across all packages
-npm test
-
-# Launch the documentation site (Vocs)
-npm run start:docs
-
-# Start the Telegram bot (requires TELEGRAM_BOT_TOKEN in your env)
-npm run start:bot
+```sh
+npm install trading-signals
 ```
+
+Save this as `signal.mts` and run `node signal.mts` with Node.js 26.
+
+```ts
+import {DMA} from 'trading-signals';
+
+const dma = new DMA(2, 3);
+
+dma.updates([104, 103, 102, 101]);
+console.log(dma.getSignal().state);
+
+dma.add(106);
+console.log(dma.getSignal());
+```
+
+The first signal is `BEARISH`. At `106`, the fast average rises to **103.5**, crossing above the slow average of **103**. The signal flips to `BULLISH` and `hasChanged` becomes `true`.
+
+Try replacing `106` with `100`. The signal stays bearish.
+
+## Backtest a strategy
+
+The built-in [SMA Crossover](./packages/trading-strategies/src/strategy-sma-crossover/smaCrossover.ts) strategy uses two simple moving averages. It buys when the fast average crosses above the slow one and sells when it drops back to or below it.
+
+1. Open the [visual backtester](https://typedtrader.com/backtest/) and select **Sideways (PG)**.
+2. Choose **SMA Crossover** and click **Run Backtest**.
+3. Compare the simulated trades and fees with the **Buy & Hold Baseline**.
+
+<p>
+  <a href="https://typedtrader.com/backtest/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/backtest-dark.webp">
+      <img alt="SMA Crossover on Procter &amp; Gamble prices. Green triangles mark simulated buys and red triangles mark sells." src="./docs/assets/backtest-light.webp">
+    </picture>
+  </a>
+</p>
+
+In **Configuration**, change `fastPeriod` from `5` to `10` and run it again. On this dataset, the trade count jumps from **15 to 28**. What happens to the fees?
+
+<details>
+<summary><strong>Run the same backtest in TypeScript</strong></summary>
+
+The example uses historical prices and a simulated account with $10,000. It runs locally without broker credentials.
+
+```sh
+npm install trading-strategies @typedtrader/candles @typedtrader/exchange big.js
+```
+
+Save this as `backtest.mts` and run `node backtest.mts`.
+
+```ts
+import Big from 'big.js';
+import {sidewaysPgCandles} from '@typedtrader/candles';
+import {AlpacaBrokerMock, TradingPair} from '@typedtrader/exchange';
+import {BacktestExecutor, SmaCrossover} from 'trading-strategies';
+
+const broker = new AlpacaBrokerMock({
+  balances: new Map([['USD', {available: new Big(10_000), hold: new Big(0)}]]),
+});
+
+const result = await new BacktestExecutor({
+  broker,
+  candles: sidewaysPgCandles,
+  strategy: new SmaCrossover({
+    fastPeriod: 5,
+    fastTimeframe: '1m',
+    slowPeriod: 10,
+    slowTimeframe: '2m',
+  }),
+  tradingPair: new TradingPair('PG', 'USD'),
+}).execute();
+
+console.log(result.trades.length); // 15
+```
+
+If you also type-check with `tsc`, install `@types/node` as a development dependency and include `node` in your TypeScript `types` setting.
+
+</details>
 
 ## Packages
 
-This project uses [Lerna](https://lerna.js.org/) to manage a [monorepo](https://monorepo.tools/) with independent versioning.
+Use each library on its own or [combine them into a trading bot](https://typedtrader.com/#the-building-blocks). The Telegram bot and docs site run from this repository.
 
-| Package | Description |
-| --- | --- |
-| [**trading-signals**](./packages/trading-signals) | [Technical indicators](https://en.wikipedia.org/wiki/Technical_indicator) (SMA, EMA, RSI, MACD, Bollinger Bands, ...) for algorithmic trading with streaming updates, replace mode, lazy evaluation, and memory efficiency. Battle-tested in production. |
-| [**trading-signals-cli**](./packages/trading-signals-cli) | Terminal access to every indicator of the library. Pipe candles or prices in, get the indicator's reading as JSON, without writing a script for a quick check. |
-| [**trading-strategies**](./packages/trading-strategies) | [Trading strategies](https://en.wikipedia.org/wiki/Trading_strategy) that combine indicators into actionable advice. Ships with a library of ready-to-use strategies, each written as a list of rules, and stop-loss and take-profit kill switches any of them can add. |
-| [**@typedtrader/exchange**](./packages/exchange) | Unified exchange interface for different brokers ([Alpaca](https://alpaca.markets/), [Trading 212](https://www.trading212.com/) and [Interactive Brokers](https://www.interactivebrokers.com/)). Type-safe data transformation, WebSocket candles and order updates, paper- and live-trading environments behind a single API. |
-| [**@typedtrader/exchange-cli**](./packages/exchange-cli) | Terminal access to the same broker clients. Check balances, search instruments, place and cancel orders, and stream candles or fills as NDJSON, with JSON on stdout for piping into `jq` or scripts. |
-| [**@typedtrader/messaging**](./packages/messaging) | Remote-control layer for your personal trading bot via [Telegram](https://core.telegram.org/bots). Add accounts, run strategies, watch prices, schedule reports, and inspect live strategy state — all from chat. Persistence via SQLite + Drizzle ORM. |
-| [**trading-signals-docs**](./packages/trading-signals-docs) | [Documentation site and visual backtester](https://typedtrader.com/) built with [Vocs](https://vocs.dev/). Explore every indicator in action, then [backtest strategies](https://typedtrader.com/backtest/) against real historical candles with charts, trade markers, and P&L stats. |
+| Package                                                   | Responsibility                                 |
+| :-------------------------------------------------------- | :--------------------------------------------- |
+| [`trading-signals`](./packages/trading-signals)           | Streaming technical indicators                 |
+| [`trading-strategies`](./packages/trading-strategies)     | Strategy rules, backtesting, and execution     |
+| [`@typedtrader/exchange`](./packages/exchange)            | A common broker API for market data and orders |
+| [`@typedtrader/candles`](./packages/candles)              | Historical and synthetic price data            |
+| [`@typedtrader/messaging`](./packages/messaging)          | Bot controls and alerts via Telegram           |
+| [`trading-signals-cli`](./packages/trading-signals-cli)   | Indicator calculations in the terminal         |
+| [`@typedtrader/exchange-cli`](./packages/exchange-cli)    | Broker access from the terminal                |
+| [`trading-signals-docs`](./packages/trading-signals-docs) | Interactive demos and visual backtesting       |
 
-## How it fits together
+## Supported brokers
 
-At the foundation, **trading-signals** provides technical indicators like SMA, EMA, RSI, and Bollinger Bands. **trading-strategies** builds on top of them to produce actionable trading advice and ships kill-switch protection out of the box. **@typedtrader/exchange** abstracts away broker differences so strategies can run against any supported exchange. Finally, **@typedtrader/messaging** ties it all together into a chatbot that lets you operate your bot remotely.
+Your strategy decides when to trade. The broker connector handles the order. [All three connectors support paper trading](./packages/exchange#supported-brokers), so you can test the integration with simulated funds.
 
-```mermaid
-graph TD
-    messaging["@typedtrader/messaging (Chatbot)"]
+| Broker | What you need |
+| :-- | :-- |
+| [Alpaca](./packages/exchange/src/broker/alpaca) | API key and secret. The connector includes a market data feed. |
+| [Trading 212](./packages/exchange/src/broker/trading212) | API key and secret, plus a separate market data feed. |
+| [Interactive Brokers](./packages/exchange/src/broker/ibkr) | Build the connector from source. Use a local Client Portal Gateway and a separate paper login. |
 
-    messaging --> session["AccountRuntime (online: runs strategies on a broker account)"]
-    website["typedtrader.com (Visual Backtester)"] --> backtest["BacktestExecutor (offline: replays historical candles on an AccountRuntime)"]
+## Extend Typed Trader
 
-    session --> strategies["trading-strategies"]
-    session --> exchange["@typedtrader/exchange"]
-    backtest --> strategies
-    backtest --> exchange
+- **Add an indicator.** Follow the [simple moving average implementation and tests](./packages/trading-signals/src/trend/SMA).
+- **Write a strategy.** Use [`defineStrategy`](./packages/trading-strategies#how-a-strategy-works) to describe when to open and close a position.
+- **Connect a broker or data feed.** Follow the [broker integration guide](./packages/exchange/BROKER_TEMPLATE.md) or implement a [market data source](./packages/exchange/src/broker/MarketDataSource.ts).
 
-    strategies --> signals["trading-signals"]
+<details>
+<summary><strong>Develop locally</strong></summary>
 
-    signals --> SMA
-    signals --> EMA
-    signals --> BBANDS["Bollinger Bands"]
-    signals --> more["..."]
+Clone the repository and use the Node.js version in [`.nvmrc`](./.nvmrc). From the repository root, install the dependencies and run the test suite.
 
-    exchange --> Alpaca
-    exchange --> T212["Trading 212"]
-    exchange --> IBKR["Interactive Brokers"]
-    exchange --> more-exchanges["..."]
+```sh
+npm ci
+npm test
 ```
+
+- Preview the site built by `npm test` with `npm run preview -w trading-signals-docs`.
+- Start the docs development server with `npm run start:docs`.
+- Follow the [Telegram setup guide](./packages/messaging#telegram), then run `npm run start:bot`.
+
+</details>
+
+<p align="center">
+  <a href="https://typedtrader.com/"><img src="./docs/assets/typed-trader-logo.webp" width="56" alt="Typed Trader"></a>
+</p>
