@@ -5,7 +5,7 @@ import {BacktestExecutor} from '../backtest/BacktestExecutor.js';
 import type {BacktestResult} from '../backtest/BacktestResult.js';
 import type {StrategyConstructor} from '../engine/defineStrategy.js';
 import {compareFitness, fitnessOf, type FitnessMetric} from './fitness.js';
-import {deriveParameterSpace, type Dimension, type SearchSpec} from './parameterSpace.js';
+import {canonical, deriveParameterSpace, type Dimension, type SearchSpec} from './parameterSpace.js';
 import {countCombinations, gridSearch, randomSearch, type Candidate} from './searchCandidates.js';
 
 export type SearchMethod = {kind: 'grid'} | {kind: 'random'; samples: number; seed: number};
@@ -43,7 +43,7 @@ export interface OptimizeOptions<Schema extends ConfigSchema> {
 }
 
 export interface CandidateRun {
-  /** The chosen metric, or `null` when the run left nothing to compute it from. */
+  /** The chosen metric, or `null` if a decision failed or the metric is undefined. */
   fitness: number | null;
   result: BacktestResult;
   /**
@@ -79,9 +79,11 @@ export interface StoppedCandidate<Settings> extends TrainedCandidate<Settings> {
 }
 
 export interface OptimizationResult<Settings> {
-  /** Every candidate that trained on the whole window, best training fitness first. */
+  /** Runs with failed decisions. The backtest records each error in `training.result.failures`. */
+  failed: TrainedCandidate<Settings>[];
+  /** Candidates that completed training without errors, best training fitness first. */
   ranking: TrainedCandidate<Settings>[];
-  /** Combinations the schema refused, e.g. a fast and a slow average that are the same. */
+  /** Invalid combinations and duplicates after the schema applies defaults and transforms. */
   skipped: SkippedCandidate[];
   /**
    * Candidates left out of the ranking because their training run stopped early. Their fitness
@@ -198,9 +200,12 @@ export async function optimizeStrategy<Schema extends ConfigSchema>(
       strategy: new strategy(config),
       tradingPair,
     }).execute();
-    return {fitness: fitnessOf(result, fitness), result, trades: result.trades.length};
+    const score = result.failures.length === 0 ? fitnessOf(result, fitness) : null;
+    return {fitness: score, result, trades: result.trades.length};
   };
 
+  const seen = new Set<string>();
+  const failed: TrainedCandidate<z.input<Schema>>[] = [];
   const ranking: TrainedCandidate<z.input<Schema>>[] = [];
   const skipped: SkippedCandidate[] = [];
   const stopped: StoppedCandidate<z.input<Schema>>[] = [];
@@ -211,9 +216,19 @@ export async function optimizeStrategy<Schema extends ConfigSchema>(
       skipped.push({config: candidate, reason: parsed.error.issues.map(issue => issue.message).join('; ')});
       continue;
     }
-    // The schema has just accepted it, which is all the input type promises.
+    // Compare effective settings, but pass the original input to the strategy's own parser.
+    const key = canonical(parsed.data);
+    if (seen.has(key)) {
+      skipped.push({config: candidate, reason: 'Another candidate has the same settings after schema parsing'});
+      continue;
+    }
+    seen.add(key);
     const config = merged as z.input<Schema>;
     const trained = await run(config, training, []);
+    if (trained.result.failures.length > 0) {
+      failed.push({config, training: trained});
+      continue;
+    }
     const refusal = stoppedEarlyBy(trained.result, training);
     if (refusal === null) {
       ranking.push({config, training: trained});
@@ -233,5 +248,13 @@ export async function optimizeStrategy<Schema extends ConfigSchema>(
     });
   }
 
-  return {ranking, skipped, stopped, trainingCandles: training.length, validated, validationCandles: validation.length};
+  return {
+    failed,
+    ranking,
+    skipped,
+    stopped,
+    trainingCandles: training.length,
+    validated,
+    validationCandles: validation.length,
+  };
 }

@@ -236,11 +236,13 @@ Always backtest your strategies with historical data before deploying them in li
 
 ### Parameter Search
 
-`optimizeStrategy` backtests many configs of one strategy and ranks them. The settings to search are named against the strategy's own Zod schema: numeric ones get a range, enums and booleans can take `'each'` of their options, and any setting can take a list of distinct values. A setting that is an object itself can only be given a list of whole objects. A range whose steps JavaScript numbers cannot tell apart is refused. Combinations the schema refuses are skipped and listed. The search trains on the first part of the candles and runs its best candidates again on the rest, so a config that was only fitted to the training window shows it.
+`optimizeStrategy` ranks configurations on the first part of a candle series and tests the best candidates on the remaining candles. Only training results determine the ranking.
+
+Choose settings from the strategy's Zod schema. Supply a range for numbers, use `'each'` for enums and booleans, or list distinct values with `{values: [...]}`. For object settings, list whole objects. A range can span multiple branches of a union. The schema filters out values in the gaps.
 
 ```ts
 const result = await optimizeStrategy({
-  base: {buyBelow: '90'},
+  base: {buyBelow: '90', stopLossPct: '5'},
   candles,
   // Called once per run. A broker mock changes the balance map it is given, so build a new one every time.
   createBroker: history =>
@@ -260,11 +262,21 @@ const result = await optimizeStrategy({
 });
 
 for (const {config, training, validation} of result.validated) {
+  if (validation.result.failures.length || validation.stoppedBy) {
+    console.warn(config, validation.result.failures, validation.stoppedBy);
+    continue;
+  }
   console.log(config, training.fitness, validation.fitness, training.trades);
 }
 ```
 
-Every run has to start from the same balances, held amounts included; a factory that hands out a broker twice or starts a run from other balances stops the search with an error. A training run that an order refused for good ends before its last candle, e.g. one below the minimum order size, is listed in `stopped` rather than ranked, since it measured a shorter stretch. A validation run that ends that way is still reported, with the reason in `stoppedBy`. A run that completes without a single fill is ranked: it never draws down, so it wins a search by `maxDrawdownPercentage`. Each run reports its number of `trades` to tell the two apart.
+Each run needs a fresh broker with the same starting balances, including held amounts. The optimizer reports candidates outside the ranking in three groups.
+
+- `skipped` lists invalid settings and duplicates after the schema applies defaults and transforms.
+- `failed` contains training runs where at least one decision threw. Inspect `training.result.failures` for the errors. A failed decision in either window gives that run a `null` fitness.
+- `stopped` contains training runs that ended early because the broker refused an order. For validation, `stoppedBy` explains an early stop.
+
+Check `trades` alongside fitness. A successful run with no fills can rank first on maximum drawdown.
 
 ## Disclaimer
 

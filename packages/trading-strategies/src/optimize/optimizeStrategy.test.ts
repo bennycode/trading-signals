@@ -166,6 +166,46 @@ describe('optimizeStrategy', () => {
     );
   });
 
+  it('keeps failed decisions out of the ranking and flags them during validation', async () => {
+    const strategy = defineStrategy(z.object({minPrice: z.number()}))({
+      long: {
+        open: {
+          because: 'Buy at the first opportunity',
+          spend: 'all',
+          when: ({close, config}) => {
+            if (close < config.minPrice) {
+              throw new Error('Unsupported price');
+            }
+            return true;
+          },
+        },
+      },
+      markets: [MarketType.BULLISH],
+      name: 'test/failed-decisions',
+    });
+
+    const result = await optimizeStrategy({
+      candles: candlesAt(['100', '100', '80', '70', '65', '70', '75', '80']),
+      createBroker: () => createBroker(flatWithCash),
+      fitness: 'returnPercentage',
+      search: {minPrice: {values: [101, 70]}},
+      strategy,
+      topCandidates: 1,
+      tradingPair,
+      trainingShare: 0.5,
+    });
+
+    // A strategy that failed every decision kept its cash, beating the one that actually traded.
+    expect(result.ranking.map(candidate => candidate.config.minPrice)).toStrictEqual([70]);
+    expect(result.ranking[0]?.training.fitness).toBeLessThan(0);
+    expect(result.failed.map(candidate => candidate.config.minPrice)).toStrictEqual([101]);
+    expect(result.failed[0]?.training.fitness).toBeNull();
+    expect(result.failed[0]?.training.result.failures).toHaveLength(4);
+    expect(result.validated[0]?.config.minPrice).toBe(70);
+    expect(result.validated[0]?.validation.fitness).toBeNull();
+    expect(result.validated[0]?.validation.result.failures).toMatchObject([{reason: 'Unsupported price'}]);
+  });
+
   it('leaves a run that a refused order stopped early out of the ranking and the validation', async () => {
     const result = await optimizeStrategy(
       options({
@@ -321,6 +361,27 @@ describe('optimizeStrategy', () => {
     await expect(optimizeStrategy(options({topCandidates: 0})), 'a search has to validate something').rejects.toThrow(
       'topCandidates has to be a whole number of at least 1'
     );
+  });
+
+  it('trains and validates equivalent defaults only once', async () => {
+    let runs = 0;
+    const result = await optimizeStrategy({
+      candles,
+      createBroker: () => {
+        runs++;
+        return createBroker(flatWithCash);
+      },
+      fitness: 'returnPercentage',
+      search: {fastPeriod: {values: [undefined, 10, 20]}},
+      strategy: SmaCrossover,
+      topCandidates: 2,
+      tradingPair,
+    });
+
+    expect(result.validated.map(({config}) => SmaCrossover.schema.parse(config).fastPeriod)).toStrictEqual([10, 20]);
+    expect(result.skipped.map(candidate => candidate.config)).toStrictEqual([{fastPeriod: 10}]);
+    expect(result.skipped[0]?.reason).toContain('same settings');
+    expect(runs, 'two training runs and two validation runs').toBe(4);
   });
 
   it('skips and counts the combinations the schema refuses', async () => {
