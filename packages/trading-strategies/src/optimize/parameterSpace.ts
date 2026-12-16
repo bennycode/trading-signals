@@ -21,7 +21,7 @@ export interface Dimension {
 type JsonSchema = z.core.JSONSchema.JSONSchema;
 
 /** A value written the same way whatever order its keys were given in, to tell duplicates apart structurally. */
-function canonical(value: unknown): string {
+export function canonical(value: unknown): string {
   if (Array.isArray(value)) {
     return `[${value.map(canonical).join(',')}]`;
   }
@@ -85,12 +85,16 @@ function stepsWithin(name: string, {max, min, step}: {max: number; min: number; 
   return Number((BigInt(scaledMax) - BigInt(scaledMin)) / BigInt(scaledStep)) + 1;
 }
 
+function isNumberSchema(property: JsonSchema): boolean {
+  return property.type === 'number' || property.type === 'integer';
+}
+
 function rangeOf(
   name: string,
   property: JsonSchema,
   spec: {max?: number; min?: number; step: number}
 ): Pick<Dimension, 'size' | 'valueAt'> {
-  const isNumber = property.type === 'number' || property.type === 'integer';
+  const isNumber = isNumberSchema(property);
   // Amounts such as `stopLossPct` are numeric strings, so they are stepped as numbers and written back as text.
   const isNumericString = property.type === 'string' && property.pattern !== undefined;
   if (!isNumber && !isNumericString) {
@@ -126,23 +130,54 @@ function dimensionOf(name: string, property: JsonSchema, spec: DimensionSpec): P
   return rangeOf(name, property, spec);
 }
 
-function collectSettings(node: JsonSchema, settings: Map<string, JsonSchema>): void {
-  for (const [name, property] of Object.entries(node.properties ?? {})) {
-    // A branch of a union that forbids a setting (`never`) says nothing about the values it takes.
-    if (typeof property === 'boolean' || property.not !== undefined) {
-      continue;
-    }
-    const known = settings.get(name);
-    if (known === undefined) {
-      settings.set(name, property);
-    } else if (known.enum && property.enum) {
-      // Each branch of a union can allow choices of its own, and `'each'` has to reach all of them.
-      settings.set(name, {...known, enum: [...new Set([...known.enum, ...property.enum])]});
-    }
+function mergeSettings(one: JsonSchema, other: JsonSchema, intersection: boolean): JsonSchema {
+  if (one.enum && other.enum) {
+    const choices = new Set(other.enum);
+    return {
+      ...one,
+      enum: intersection ? one.enum.filter(value => choices.has(value)) : [...new Set([...one.enum, ...other.enum])],
+    };
   }
-  for (const child of [...(node.allOf ?? []), ...(node.anyOf ?? []), ...(node.oneOf ?? [])]) {
-    if (typeof child !== 'boolean') {
-      collectSettings(child, settings);
+  if (!isNumberSchema(one) || !isNumberSchema(other)) {
+    return one;
+  }
+  // Intersections tighten bounds. Unions span both ranges and let the full schema reject gaps.
+  const lower = intersection ? Math.max : Math.min;
+  const upper = intersection ? Math.min : Math.max;
+  const integer = intersection
+    ? one.type === 'integer' || other.type === 'integer'
+    : one.type === 'integer' && other.type === 'integer';
+  return {
+    maximum: upper(one.maximum ?? Infinity, other.maximum ?? Infinity),
+    minimum: lower(one.minimum ?? -Infinity, other.minimum ?? -Infinity),
+    type: integer ? 'integer' : 'number',
+  };
+}
+
+// Zod can express a union or intersection on the whole config or on a single setting.
+function collectSettings(node: JsonSchema, settings: Map<string, JsonSchema>, field?: string): void {
+  const branches = node.allOf ?? node.anyOf ?? node.oneOf;
+  if (branches) {
+    for (const branch of branches) {
+      const nested = new Map<string, JsonSchema>();
+      collectSettings(branch, nested, field);
+      for (const [name, property] of nested) {
+        const known = settings.get(name);
+        settings.set(name, known === undefined ? property : mergeSettings(known, property, node.allOf !== undefined));
+      }
+    }
+    return;
+  }
+  if (field !== undefined) {
+    // A branch that forbids a setting (`never`) says nothing about the values it takes.
+    if (node.not === undefined) {
+      settings.set(field, node);
+    }
+    return;
+  }
+  for (const [name, property] of Object.entries(node.properties ?? {})) {
+    if (typeof property !== 'boolean') {
+      collectSettings(property, settings, name);
     }
   }
 }

@@ -98,6 +98,38 @@ describe('deriveParameterSpace', () => {
     expect(valuesOf(deriveParameterSpace(schema, {mode: 'each'})[0])).toStrictEqual(['limit', 'market', 'stop']);
   });
 
+  it('searches both ends of a union and leaves gaps to the full schema check', () => {
+    const schema = z.union([z.object({period: z.int().min(5).max(6)}), z.object({period: z.int().min(0).max(1)})]);
+
+    const periods = valuesOf(deriveParameterSpace(schema, {period: {step: 1}})[0]);
+    expect(periods.filter(period => schema.safeParse({period}).success)).toStrictEqual([0, 1, 5, 6]);
+  });
+
+  it('allows fractional steps when one alternative of a setting accepts them', () => {
+    const schema = z.object({offset: z.union([z.int().min(1).max(2), z.number().min(2.5).max(3)])});
+
+    expect(valuesOf(deriveParameterSpace(schema, {offset: {step: 0.5}})[0])).toStrictEqual([1, 1.5, 2, 2.5, 3]);
+  });
+
+  it('requires an explicit upper bound if any union branch omits it', () => {
+    const schema = z.union([z.object({n: z.number().min(1).max(2)}), z.object({n: z.number().min(3)})]);
+
+    expect(() => deriveParameterSpace(schema, {n: {step: 1}})).toThrow('"n" needs a min and a max');
+    expect(valuesOf(deriveParameterSpace(schema, {n: {max: 4, step: 1}})[0])).toStrictEqual([1, 2, 3, 4]);
+  });
+
+  it('combines intersecting bounds on the same field without widening either constraint', () => {
+    const schema = z.intersection(
+      z.object({n: z.number().min(2), period: z.int().min(1).max(5)}),
+      z.object({n: z.number().max(4), period: z.number().min(3).max(8)})
+    );
+
+    expect(deriveParameterSpace(schema, {n: {step: 1}, period: {step: 1}}).map(valuesOf)).toStrictEqual([
+      [2, 3, 4],
+      [3, 4, 5],
+    ]);
+  });
+
   it('finds the settings of every schema the package exports', () => {
     const schemas = Object.entries(exported).flatMap(([name, value]: [string, unknown]) =>
       name.endsWith('Schema') && value instanceof z.ZodType ? [[name, value] as const] : []
