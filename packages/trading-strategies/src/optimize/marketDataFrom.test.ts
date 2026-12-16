@@ -42,6 +42,28 @@ describe('marketDataFrom', () => {
     ).toStrictEqual([0]);
   });
 
+  it('drops the first partial bar when history begins mid-interval', async () => {
+    const history = candlesAt(['3', '4', '5', '6', '7', '8', '9', '10'], 2 * 60_000);
+    const source = marketDataFrom(tradingPair, history);
+
+    const bars = await source.getCandles(tradingPair, {...everything, intervalInMillis: FIVE_MINUTES});
+
+    expect(bars.map(bar => bar.openTimeInMillis)).toStrictEqual([FIVE_MINUTES]);
+  });
+
+  it('closes a bar across a missing minute as live batching does, without mutating history', async () => {
+    const history = [...candlesAt(['1', '2', '3', '4']), ...candlesAt(['6'], FIVE_MINUTES)];
+    const source = marketDataFrom(
+      tradingPair,
+      history.map(candle => Object.freeze(candle))
+    );
+
+    const bars = await source.getCandles(tradingPair, {...everything, intervalInMillis: FIVE_MINUTES});
+
+    expect(bars).toHaveLength(1);
+    expect(bars[0]).toMatchObject({close: '4', openTimeInMillis: 0, volume: '4'});
+  });
+
   it('serves nothing for another pair', async () => {
     const source = marketDataFrom(tradingPair, candlesAt(['1', '2']));
 

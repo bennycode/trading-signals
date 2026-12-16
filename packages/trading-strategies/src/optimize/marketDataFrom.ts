@@ -10,20 +10,21 @@ import type {Candle, MarketDataSource, TradingPair} from '@typedtrader/exchange'
 export function marketDataFrom(pair: TradingPair, candles: readonly Candle[]): Pick<MarketDataSource, 'getCandles'> {
   return {
     getCandles: async (requested, {intervalInMillis, startTimeFirstCandle, startTimeLastCandle}) => {
-      const last = candles.at(-1);
-      if (requested.asString('/') !== pair.asString('/') || last === undefined) {
+      if (requested.asString('/') !== pair.asString('/') || candles.length === 0) {
         return [];
       }
       const from = Date.parse(startTimeFirstCandle);
       const until = Date.parse(startTimeLastCandle);
-      const end = last.openTimeInMillis + last.sizeInMillis;
-      // A bar the candles stop short of has not closed yet, and would pass a partial range for a whole one.
-      return CandleBatcher.toCandles(CandleBatcher.batchMany([...candles], intervalInMillis)).filter(
-        bar =>
-          bar.openTimeInMillis >= from &&
-          bar.openTimeInMillis <= until &&
-          bar.openTimeInMillis + intervalInMillis <= end
-      );
+      const batcher = new CandleBatcher(intervalInMillis);
+      const bars: Candle[] = [];
+      for (const candle of candles) {
+        // The live batcher drops partial edge bars and fills in ask prices on its inputs.
+        const bar = batcher.addToBatch({...candle});
+        if (bar && bar.openTimeInMillis >= from && bar.openTimeInMillis <= until) {
+          bars.push(CandleBatcher.toCandle(bar));
+        }
+      }
+      return bars;
     },
   };
 }
