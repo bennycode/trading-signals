@@ -43,9 +43,7 @@ export class DX extends IndicatorSeries<HighLowClose<number>> {
     this.#atr.update(candle, replace);
     this.#movesUp.update(pdm, replace);
     this.#movesDown.update(mdm, replace);
-    if (this.#previousCandle) {
-      this.#secondLastCandle = this.#previousCandle;
-    }
+    this.#secondLastCandle = this.#previousCandle;
     this.#previousCandle = candle;
   }
 
@@ -54,13 +52,14 @@ export class DX extends IndicatorSeries<HighLowClose<number>> {
   }
 
   update(candle: HighLowClose<number>, replace: boolean) {
+    // The first candle has no predecessor, even when corrected repeatedly.
+    if (replace) {
+      this.#previousCandle = this.#secondLastCandle;
+    }
+
     if (!this.#previousCandle) {
       this.#updateState(candle, 0, 0, replace);
       return null;
-    }
-
-    if (this.#secondLastCandle && replace) {
-      this.#previousCandle = this.#secondLastCandle;
     }
 
     const currentHigh = candle.high;

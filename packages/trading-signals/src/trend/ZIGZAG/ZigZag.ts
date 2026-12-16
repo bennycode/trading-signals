@@ -82,6 +82,7 @@ export class ZigZag extends IndicatorSeries<HighLow, ZigZagState> {
       state.highestExtreme = high;
     }
 
+    // Any pivot from this candle has already been withdrawn, so each reversal emits a fresh result.
     if (state.isUp) {
       const uptrendReversal =
         state.lowestExtreme + ((state.highestExtreme - state.lowestExtreme) * (100 - this.#deviation)) / 100;
@@ -92,7 +93,7 @@ export class ZigZag extends IndicatorSeries<HighLow, ZigZagState> {
         state.isUp = false;
         state.lowestExtreme = low;
         state.lastCandleReversedTrend = true;
-        return this.setResult(state.highestExtreme, replace);
+        return this.setResult(state.highestExtreme, false);
       }
     } else {
       const downtrendReversal = low + ((state.highestExtreme - low) * this.#deviation) / 100;
@@ -103,7 +104,7 @@ export class ZigZag extends IndicatorSeries<HighLow, ZigZagState> {
         state.isUp = true;
         state.highestExtreme = high;
         state.lastCandleReversedTrend = true;
-        return this.setResult(state.lowestExtreme, replace);
+        return this.setResult(state.lowestExtreme, false);
       }
     }
 

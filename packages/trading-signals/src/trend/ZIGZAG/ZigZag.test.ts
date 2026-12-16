@@ -1,4 +1,4 @@
-import {testIndicatorContract} from '../../fixtures/testIndicatorContract.js';
+import {expectReplacementMatchesReplay, testIndicatorContract} from '../../fixtures/testIndicatorContract.js';
 import {ZigZag} from './ZigZag.js';
 
 describe('ZigZag', () => {
@@ -103,6 +103,19 @@ describe('ZigZag', () => {
       expect(zigzag.replace({high: 90, low: 87}), 'nor does its replacement').toBeNull();
 
       expect(zigzag.getResult(), 'replacing a candle that reported nothing must not drop an older pivot').toBe(pivot);
+    });
+
+    it('retains the earlier pivot when a correction creates and then withdraws a reversal', () => {
+      expectReplacementMatchesReplay({
+        create: () => new ZigZag({deviation: 15}),
+        divergentInput: {high: 11, low: 9},
+        inputs: [
+          {high: 10, low: 8},
+          {high: 10, low: 1},
+          {high: 12, low: 11},
+        ],
+        replacementIndex: 1,
+      });
     });
 
     it('takes back a pivot when the replacement no longer reverses the trend', () => {
