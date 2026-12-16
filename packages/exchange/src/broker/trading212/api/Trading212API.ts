@@ -1,6 +1,7 @@
 import axios, {type AxiosDefaults, type AxiosInstance} from 'axios';
 import {z} from 'zod';
 import {retry} from '../../../util/retry.js';
+import {readOrderResponse} from '../../AmbiguousOrderError.js';
 import {simplifyError} from '../../../util/simplifyError.js';
 import {AccountCashSchema, AccountInfoSchema} from './schema/AccountSchema.js';
 import {TransactionPageSchema, type Transaction} from './schema/TransactionSchema.js';
@@ -132,20 +133,24 @@ export class Trading212API {
     await this.#httpClient.delete(`${URL.ORDERS}/${id}`);
   }
 
+  /** Trading212 has no client order id to deduplicate a second POST. */
+  #postOrder(
+    url: string,
+    order: PlaceMarketOrderRequest | PlaceLimitOrderRequest | PlaceStopOrderRequest | PlaceStopLimitOrderRequest
+  ) {
+    return readOrderResponse(this.#httpClient.post(url, order), OrderSchema, {
+      operation: `Trading212 order for ${order.ticker}`,
+    });
+  }
+
   /** @see https://t212public-api-docs.redoc.ly/#operation/placeMarketOrder */
-  @retry()
   async placeMarketOrder(request: PlaceMarketOrderRequest) {
-    const validated = PlaceMarketOrderRequestSchema.parse(request);
-    const response = await this.#httpClient.post(URL.ORDERS_MARKET, validated);
-    return OrderSchema.parse(response.data);
+    return this.#postOrder(URL.ORDERS_MARKET, PlaceMarketOrderRequestSchema.parse(request));
   }
 
   /** @see https://t212public-api-docs.redoc.ly/#operation/placeLimitOrder */
-  @retry()
   async placeLimitOrder(request: PlaceLimitOrderRequest) {
-    const validated = PlaceLimitOrderRequestSchema.parse(request);
-    const response = await this.#httpClient.post(URL.ORDERS_LIMIT, validated);
-    return OrderSchema.parse(response.data);
+    return this.#postOrder(URL.ORDERS_LIMIT, PlaceLimitOrderRequestSchema.parse(request));
   }
 
   /**
@@ -154,11 +159,8 @@ export class Trading212API {
    *
    * @see https://docs.trading212.com/api/orders/placestoporder_1
    */
-  @retry({delayMs: 2_000})
   async placeStopOrder(request: PlaceStopOrderRequest) {
-    const validated = PlaceStopOrderRequestSchema.parse(request);
-    const response = await this.#httpClient.post(URL.ORDERS_STOP, validated);
-    return OrderSchema.parse(response.data);
+    return this.#postOrder(URL.ORDERS_STOP, PlaceStopOrderRequestSchema.parse(request));
   }
 
   /**
@@ -167,11 +169,8 @@ export class Trading212API {
    *
    * @see https://docs.trading212.com/api/orders/placestoplimitorder
    */
-  @retry({delayMs: 2_000})
   async placeStopLimitOrder(request: PlaceStopLimitOrderRequest) {
-    const validated = PlaceStopLimitOrderRequestSchema.parse(request);
-    const response = await this.#httpClient.post(URL.ORDERS_STOP_LIMIT, validated);
-    return OrderSchema.parse(response.data);
+    return this.#postOrder(URL.ORDERS_STOP_LIMIT, PlaceStopLimitOrderRequestSchema.parse(request));
   }
 
   /**

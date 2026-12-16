@@ -29,9 +29,9 @@ Every broker has a thin outer class that owns `rest` + `ws`/`stream`, exposes en
 ## REST tier
 
 - `axios.create({baseURL})` once per logical host. Multi-host brokers (e.g. Alpaca's trading vs. market-data) get one instance per host, sharing the same retry config.
-- Wrap with `axiosRetry(client, { retries: Infinity, retryCondition, retryDelay })`.
+- Apply `@retry` to operations that are safe to repeat. With `axios-retry`, restrict the retry condition to idempotent requests even for network failures.
 - **Linear backoff:** `retryDelay: retryCount => retryCount * 1_000`. Prefer this over exponential unless the vendor docs require otherwise.
-- **`retryCondition`:** retry on network errors + HTTP 429 + vendor-specific transient codes. Short-circuit permanent business errors (auth failed, plan-required, PDT violation, shorting forbidden, etc.) so they fail fast.
+- For reads, retry network errors, HTTP 429 and vendor-specific transient codes. Short-circuit permanent business errors (auth failed, plan-required, PDT violation, shorting forbidden, etc.) so they fail fast.
 - **Type predicates over `as` casts** when narrowing `AxiosError`. Pattern: `function hasErrorCode(e: AxiosError): e is AxiosError<{code: number}>`.
 - **Auth via request interceptor** (`httpClient.interceptors.request.use(...)`). More flexible than baked-in headers — supports token refresh, signing, clock skew. Auto-recovery (refresh token, re-login) belongs inside `retryCondition`.
 - **Expose `defaults` and `interceptors` getters** so callers can layer logging/tracing/extra retries without subclassing.
@@ -40,7 +40,9 @@ Every broker has a thin outer class that owns `rest` + `ws`/`stream`, exposes en
 
 ### Order submission reconciliation
 
-- **Send a client-generated order id with every placement** when the vendor supports it. A failed POST can then be reconciled: query by that id to learn whether the original request landed, and a re-submission carrying it is deduplicated server-side. Without one, a timed-out placement leaves no way to tell "never arrived" from "filled", and the only safe move is to do nothing.
+- Send a client-generated order id with every placement when the vendor supports it. Keep the same id through confirmation prompts.
+- Validate the input first, then use `readOrderResponse` for submissions, confirmations and replacements. On a lost or unreadable response, propagate `AmbiguousOrderError` so the caller can reconcile the order. Reissue a write only when the venue explicitly confirms that it never routed the request.
+- Test the real HTTP client with a fake adapter. Drop a response after recording the request and verify that a read retries and a submission is sent once.
 
 ## API classes (skip when a quality vendor SDK exists)
 

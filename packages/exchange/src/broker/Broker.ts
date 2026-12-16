@@ -1,5 +1,6 @@
 import Big from 'big.js';
 import {EventEmitter} from 'node:events';
+import {AmbiguousOrderError} from './AmbiguousOrderError.js';
 import {OrderPosition, OrderSide, OrderType} from './orderEnums.js';
 import type {TradingPair} from './TradingPair.js';
 import {
@@ -622,11 +623,9 @@ export abstract class Broker extends EventEmitter {
    * Re-places a resting protective stop at new prices, keeping the side and size of the order it
    * replaces so a move cannot quietly change what is protected.
    *
-   * No venue reached so far modifies a resting stop in place, so this cancels and re-places. That
-   * leaves the position bare in between, so a failed replacement puts the original back before the
-   * error surfaces: a bare position is the one outcome worse than a stop that did not move. A venue
-   * with an atomic replace (Alpaca's `PATCH /v2/orders/{id}`) should override this and close that
-   * window.
+   * Cancel and re-place, restoring the original if the venue refuses the replacement. When the
+   * answer is lost, the replacement might already be working and restoring would risk two stops.
+   * A venue with an atomic replace should override this to avoid the gap in protection.
    */
   async replaceStopOrder(
     pair: TradingPair,
@@ -647,6 +646,9 @@ export abstract class Broker extends EventEmitter {
         stopPrice: prices.stopPrice,
       });
     } catch (error) {
+      if (error instanceof AmbiguousOrderError) {
+        throw error;
+      }
       const restored =
         resting.type === OrderType.STOP_LIMIT
           ? await this.placeStopLimitOrder(pair, {

@@ -490,10 +490,7 @@ export class AlpacaBroker extends Broker implements CandleFeed {
     const isCrypto = await isAlpacaCryptoSymbol(this.#alpacaAPI, pair);
     const symbol = createAlpacaSymbol(pair, isCrypto);
     /*
-     * The client-side id makes order placement safe to retry: a re-submission carries the same
-     * id, so if the original POST already landed server-side, Alpaca rejects the duplicate
-     * instead of opening a second position — and operators can reconcile any in-doubt
-     * submission by querying the id.
+     * Even when the caller supplied no id, give it one to look up if the response is lost.
      * @see https://docs.alpaca.markets/us/docs/working-with-orders#using-client-order-ids
      */
     const config = AlpacaBrokerMapper.toOrderRequest(options, symbol, isCrypto, options.clientOrderId ?? randomUUID());

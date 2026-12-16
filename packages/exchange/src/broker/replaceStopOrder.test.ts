@@ -1,5 +1,6 @@
 import Big from 'big.js';
 import {describe, expect, it, vi} from 'vitest';
+import {AmbiguousOrderError} from './AmbiguousOrderError.js';
 import {BrokerMock} from './BrokerMock.js';
 import {
   type Broker,
@@ -122,6 +123,19 @@ describe('Broker.replaceStopOrder', () => {
       size: '6',
       stopPrice: '335.52',
     });
+  });
+
+  it('does not place another stop if the replacement may already be working', async () => {
+    const broker = new StopBroker();
+    const failure = new AmbiguousOrderError({cause: new Error('socket hang up'), operation: 'stop replacement'});
+    broker.placeStopLimit.mockRejectedValueOnce(failure);
+
+    await expect(broker.replaceStopOrder(PAIR, RESTING_STOP_LIMIT, {price: '319.54', stopPrice: '340'})).rejects.toBe(
+      failure
+    );
+
+    expect(broker.placeStopLimit).toHaveBeenCalledTimes(1);
+    expect(broker.placeStop).not.toHaveBeenCalled();
   });
 
   it('puts the original stop back when the replacement fails', async () => {
