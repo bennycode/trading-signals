@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {runGateway} from './startIbkrGateway.js';
+import {ensureGateway, maintainGatewaySession, startGateway, stopGateway} from './startIbkrGateway.js';
 
 /**
  * Runs the IBKR Client Portal Gateway and keeps it logged in.
@@ -60,8 +60,24 @@ assert.ok(password, `Missing ${prefix}_PASSWORD in environment`);
  */
 console.info(`Logging the gateway in with ${prefix}_USERNAME (${paper ? 'paper' : 'live'}).`);
 
-await runGateway({
+await ensureGateway();
+const child = await startGateway();
+
+const shutdown = () => {
+  stopGateway(child);
+  process.exit(0);
+};
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
+// Without this a thrown login leaves the Java process running with nothing supervising it.
+process.on('uncaughtException', error => {
+  console.error(error);
+  shutdown();
+});
+
+await maintainGatewaySession({
   account: username,
+  certificateSpki: child.certificateSpki,
   paper,
   password,
   // IB Key sends a push to the phone. A passkey cannot be used: the Web API does not support it.

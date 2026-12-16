@@ -14,7 +14,7 @@ import type {Order} from './api/schema/OrderSchema.js';
 import {PositionSide} from './api/schema/PositionSchema.js';
 import {TradeUpdateEvent} from './api/schema/TradingStreamSchema.js';
 import type {AlpacaAPI} from './api/AlpacaAPI.js';
-import type {alpacaTradingWebSocket} from './AlpacaTradingWebSocket.js';
+import type {subscribeToTradeUpdates} from './AlpacaTradingWebSocket.js';
 
 // Shared mock references
 const mockMethods = {
@@ -55,16 +55,12 @@ vi.mock(import('./api/AlpacaAPI.js'), () => ({
 
 vi.mock(import('./AlpacaWebSocket.js'));
 
-const mockTradingWebSocket = {
-  connect: vi.fn().mockResolvedValue({connectionId: 'trading-conn', stream: {}}),
-  disconnect: vi.fn(),
-  offTradeUpdate: vi.fn(),
-  onTradeUpdate: vi.fn<typeof alpacaTradingWebSocket.onTradeUpdate>(),
-};
+const unsubscribe = vi.fn();
+const subscribe = vi
+  .fn<typeof subscribeToTradeUpdates>()
+  .mockImplementation(() => ({ready: Promise.resolve(), unsubscribe}));
 
-vi.mock(import('./AlpacaTradingWebSocket.js'), () => ({
-  alpacaTradingWebSocket: mockTradingWebSocket as unknown as typeof alpacaTradingWebSocket,
-}));
+vi.mock(import('./AlpacaTradingWebSocket.js'), () => ({subscribeToTradeUpdates: subscribe}));
 
 // Import after mocking
 const {AlpacaBroker} = await import('./AlpacaBroker.js');
@@ -714,16 +710,17 @@ describe('AlpacaBroker', {concurrent: false}, () => {
       const topicId = await exchange.watchOrders();
 
       expect(topicId).toBeDefined();
-      expect(mockTradingWebSocket.connect).toHaveBeenCalledTimes(1);
-      expect(mockTradingWebSocket.onTradeUpdate).toHaveBeenCalledWith('trading-conn', expect.any(Function));
+      expect(subscribe).toHaveBeenCalledWith(
+        {apiKey: 'test', apiSecret: 'test', usePaperTrading: true},
+        expect.any(Function)
+      );
     });
 
-    it('reuses the existing connection on subsequent calls', async () => {
+    it('registers each watch independently', async () => {
       await exchange.watchOrders();
       await exchange.watchOrders();
 
-      expect(mockTradingWebSocket.connect).toHaveBeenCalledTimes(1);
-      expect(mockTradingWebSocket.onTradeUpdate).toHaveBeenCalledTimes(2);
+      expect(subscribe).toHaveBeenCalledTimes(2);
     });
 
     it('emits Fill on fill events', async () => {
@@ -733,7 +730,7 @@ describe('AlpacaBroker', {concurrent: false}, () => {
       exchange.on(topicId, fillHandler);
 
       // Get the registered callback and simulate a fill event
-      const registeredCb = mockTradingWebSocket.onTradeUpdate.mock.calls[0]?.[1];
+      const registeredCb = subscribe.mock.calls[0]?.[1];
       if (typeof registeredCb !== 'function') {
         throw new Error('No trade-update callback was registered');
       }
@@ -790,7 +787,7 @@ describe('AlpacaBroker', {concurrent: false}, () => {
       const fillHandler = vi.fn();
       exchange.on(topicId, fillHandler);
 
-      const registeredCb = mockTradingWebSocket.onTradeUpdate.mock.calls[0]?.[1];
+      const registeredCb = subscribe.mock.calls[0]?.[1];
       if (typeof registeredCb !== 'function') {
         throw new Error('No trade-update callback was registered');
       }
@@ -836,7 +833,8 @@ describe('AlpacaBroker', {concurrent: false}, () => {
       const topicId = await exchange.watchOrders();
       exchange.unwatchOrders(topicId);
 
-      expect(mockTradingWebSocket.offTradeUpdate).toHaveBeenCalledWith('trading-conn', expect.any(Function));
+      exchange.unwatchOrders(topicId);
+      expect(unsubscribe).toHaveBeenCalledOnce();
     });
   });
 
@@ -845,7 +843,8 @@ describe('AlpacaBroker', {concurrent: false}, () => {
       await exchange.watchOrders();
       exchange.disconnect();
 
-      expect(mockTradingWebSocket.disconnect).toHaveBeenCalledWith('trading-conn');
+      exchange.disconnect();
+      expect(unsubscribe).toHaveBeenCalledOnce();
     });
   });
 });

@@ -1,7 +1,7 @@
-import {AlpacaBroker, IbkrBroker, Trading212Broker, getAuthenticatedBrokerClient} from '@typedtrader/exchange';
-import {buildMarketDataFromAccount, getVerifiedBrokerAccountId} from '../../broker/getAccountBrokerClient.js';
+import {AlpacaBroker, IbkrBroker, Trading212Broker} from '@typedtrader/exchange';
 import {Account} from '../../database/models/Account.js';
 import {logger} from '../../logger.js';
+import type {AccountLifecycle} from '../../service/AccountLifecycle.js';
 import {
   deleteSecretMessages,
   inlineKeyboard,
@@ -47,7 +47,7 @@ function credentialLabels(exchange: string, isPaper: boolean): {key: string; sec
     : {key: 'IBKR Pro username', secret: 'IBKR Pro password'};
 }
 
-export function makeAccountAddWizard() {
+export function makeAccountAddWizard(getLifecycle: () => Pick<AccountLifecycle, 'add'> | undefined) {
   return async function accountAddWizard(
     conversation: WizardConversation,
     ctx: WizardContext,
@@ -185,35 +185,20 @@ export function makeAccountAddWizard() {
 
     const result = await conversation.external(async () => {
       try {
-        /*
-         * Feed-less brokers need their referenced data source wired in, otherwise the
-         * connection test (and every later candle call) fails to construct a client.
-         */
-        let marketData;
-        if (marketDataAccountId !== null) {
-          const source = Account.findByUserIdAndId(args.userId, marketDataAccountId);
-          if (!source) {
-            return {error: 'Selected market-data account was not found.', ok: false as const};
-          }
-          marketData = buildMarketDataFromAccount(source);
+        const lifecycle = getLifecycle();
+        if (!lifecycle) {
+          throw new Error('Account management is unavailable.');
         }
-
-        const client = await getAuthenticatedBrokerClient(
-          {apiKey, apiSecret, exchangeId: exchange, isPaper},
-          marketData ? {marketData} : undefined
-        );
-        const brokerAccountId = await getVerifiedBrokerAccountId(client);
-        const account = Account.create({
+        const id = await lifecycle.add({
           apiKey,
           apiSecret,
-          brokerAccountId,
           exchange,
           isPaper,
           marketDataAccountId,
           name,
           userId: args.userId,
         });
-        return {id: account.id, ok: true as const};
+        return {id, ok: true as const};
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error';
         logger.error({err: error}, 'accountAdd wizard failed');

@@ -83,8 +83,8 @@ Every broker has a thin outer class that owns `rest` + `ws`/`stream`, exposes en
   - Connection lifecycle and reconnect.
   - Singleton-per-credential connections when the broker caps concurrent sockets.
   - Multi-subscriber multiplexing via a per-connection symbol set, full-set resubscribe pattern.
-  - Retry policy via `ts-retry-promise` with a curated _non-retryable_ code set rather than a retryable one.
-- Module-level singleton export (`export const alpacaWebSocket = new AlpacaWebSocket()`). Callers don't manage lifecycles.
+  - Cancellable retries for transient failures, with a curated set of permanent error codes.
+- Keep shared connections inside the manager. Each watch owns one release. Close the socket and cancel pending retries when the last watch leaves. Executables own process signals and termination.
 
 ## The neutral `Broker` base
 
@@ -135,7 +135,7 @@ These are not in any of the reference implementations and should stay out:
 - No custom error class hierarchy. Axios errors + vendor codes are enough.
 - No abstract "Connection" / "Transport" interfaces. WebSocket is just WebSocket.
 - No global state besides connection-manager singletons.
-- No big resilience frameworks. `axios-retry` and `ts-retry-promise` are small and focused — keep it that way.
+- No big resilience frameworks. Keep retry policies small and focused.
 
 ## Checklist for adding a new broker
 

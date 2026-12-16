@@ -6,7 +6,7 @@ import {getAccountOrError} from '../validation/getAccountOrError.js';
 import type {PlatformDispatcher} from './PlatformDispatcher.js';
 
 interface ScheduledReport {
-  reportId: number;
+  row: ReportAttributes;
   timer: ReturnType<typeof setTimeout>;
 }
 
@@ -22,7 +22,7 @@ export class ReportScheduler {
     const rows = Report.findAllWithInterval();
     for (const row of rows) {
       try {
-        this.scheduleReport(row);
+        this.#schedule(row);
       } catch (error) {
         logger.error({err: error, reportId: row.id, reportName: row.reportName}, 'Failed to schedule report');
       }
@@ -36,19 +36,31 @@ export class ReportScheduler {
     this.#scheduled.clear();
   }
 
-  scheduleReport(row: ReportAttributes, options: {runImmediately?: boolean} = {}): void {
-    if (!row.intervalMs) {
-      return;
+  stopForAccount(accountId: number): void {
+    for (const {row} of this.#scheduled.values()) {
+      if (row.accountId === accountId) {
+        this.unscheduleReport(row.id);
+      }
     }
+  }
 
-    if (this.#scheduled.has(row.id)) {
+  scheduleReport(row: ReportAttributes, options: {runImmediately?: boolean} = {}): void {
+    // A reply to the user may have been in flight while the report or its account was removed.
+    const current = Report.findByPk(row.id);
+    if (current) {
+      this.#schedule(current, options.runImmediately);
+    }
+  }
+
+  #schedule(row: ReportAttributes, runImmediately = false): void {
+    if (!row.intervalMs || this.#scheduled.has(row.id)) {
       return;
     }
 
     const intervalMs = row.intervalMs;
     const now = Date.now();
     const elapsed = row.lastRunAt ? now - row.lastRunAt : Infinity;
-    const initialDelay = options.runImmediately || elapsed >= intervalMs ? 0 : intervalMs - elapsed;
+    const initialDelay = runImmediately || elapsed >= intervalMs ? 0 : intervalMs - elapsed;
 
     /*
      * Tracked here rather than read from `row`, which is captured once when the schedule is built:
@@ -60,20 +72,20 @@ export class ReportScheduler {
 
     const tick = async (): Promise<void> => {
       const startedAt = Date.now();
-      Report.updateLastRunAt(row.id, startedAt);
       try {
-        await this.#runAndNotify(row, previousRunAt);
+        Report.updateLastRunAt(row.id, startedAt);
+        await this.#runAndNotify(scheduled, previousRunAt);
       } catch (error) {
         logger.error({err: error, reportId: row.id, reportName: row.reportName}, 'Scheduled report failed');
       }
       previousRunAt = startedAt;
-      const current = this.#scheduled.get(row.id);
-      if (current) {
-        current.timer = setTimeout(tick, intervalMs);
+      if (this.#scheduled.get(row.id) === scheduled) {
+        scheduled.timer = setTimeout(tick, intervalMs);
       }
     };
 
-    this.#scheduled.set(row.id, {reportId: row.id, timer: setTimeout(tick, initialDelay)});
+    const scheduled: ScheduledReport = {row, timer: setTimeout(tick, initialDelay)};
+    this.#scheduled.set(row.id, scheduled);
     logger.info(
       {initialDelay, intervalMs, lastRunAt: row.lastRunAt, reportId: row.id, reportName: row.reportName},
       'Scheduled report'
@@ -89,7 +101,8 @@ export class ReportScheduler {
     }
   }
 
-  async #runAndNotify(row: ReportAttributes, previousRunAt: number | undefined): Promise<void> {
+  async #runAndNotify(scheduled: ScheduledReport, previousRunAt: number | undefined): Promise<void> {
+    const {row} = scheduled;
     const config: unknown = JSON.parse(row.config);
 
     let api: AlpacaAPI | undefined;
@@ -113,6 +126,11 @@ export class ReportScheduler {
      */
     report.previousRunAt = previousRunAt;
     const result = await report.run();
+
+    // A cancelled or replaced schedule no longer owns the result of a slow request.
+    if (this.#scheduled.get(row.id) !== scheduled) {
+      return;
+    }
 
     const sent = await this.#dispatcher.sendToUser(row.userId, result);
     if (sent) {

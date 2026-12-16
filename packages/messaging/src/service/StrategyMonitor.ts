@@ -1,20 +1,11 @@
-import {TradingPair, type Broker} from '@typedtrader/exchange';
-import {
-  AccountLedger,
-  AccountRuntime,
-  createAccountStrategy,
-  createStrategy,
-  isAccountStrategy,
-  OrderRouter,
-} from 'trading-strategies';
+import {TradingPair} from '@typedtrader/exchange';
+import {createAccountStrategy, createStrategy, isAccountStrategy} from 'trading-strategies';
 import type {Strategy as TradingStrategy} from 'trading-strategies';
 import {z} from 'zod';
-import {getAccountBrokerClient} from '../broker/getAccountBrokerClient.js';
-import {db} from '../database/initializeDatabase.js';
 import {Account, type AccountAttributes} from '../database/models/Account.js';
-import {SqliteOrderJournal, SqliteOwnershipStore} from '../database/models/AccountLedgerStores.js';
 import {Strategy, type StrategyAttributes} from '../database/models/Strategy.js';
 import {logger} from '../logger.js';
+import {createAccountServices, strategiesWithOrders, type AccountServices} from './accountServices.js';
 import type {PlatformDispatcher} from './PlatformDispatcher.js';
 import {errorMessage, fillMessage, finishMessage, strategyMessage, unconfirmedStop} from './strategyMessages.js';
 
@@ -29,13 +20,6 @@ interface ActiveSession {
   stop: (options: {cancelOpenOrders: boolean}) => Promise<void>;
 }
 
-/** Everything the strategies on one account share: one reader and one writer of the broker. */
-interface AccountServices {
-  broker: Pick<Broker, 'toSymbolPair'>;
-  ledger: AccountLedger;
-  runtime: AccountRuntime;
-}
-
 const persistedStateSchema = z.record(z.string(), z.unknown());
 
 /** Pino log message used when a session surfaces an unrecoverable error. Exported for tests. */
@@ -43,6 +27,7 @@ export const STRATEGY_ERROR_LOG_MESSAGE = 'Strategy error';
 
 export class StrategyMonitor {
   readonly #dispatcher: PlatformDispatcher;
+  readonly #removingAccounts: ReadonlySet<number>;
   readonly #sessions: Map<number, ActiveSession> = new Map();
   readonly #accounts: Map<number, AccountServices> = new Map();
   /** Accounts restarting on new keys, by id: a strategy starting on one waits, to join the new runtime. */
@@ -54,8 +39,9 @@ export class StrategyMonitor {
   /** Strategies still starting, by id, with their account: its runtime is in use while they start. */
   readonly #starting: Map<number, {accountId: number; done: Promise<unknown>}> = new Map();
 
-  constructor(dispatcher: PlatformDispatcher) {
+  constructor(dispatcher: PlatformDispatcher, removingAccounts: ReadonlySet<number> = new Set()) {
     this.#dispatcher = dispatcher;
+    this.#removingAccounts = removingAccounts;
   }
 
   /**
@@ -66,7 +52,9 @@ export class StrategyMonitor {
     for (const row of rows) {
       try {
         await this.subscribeToStrategy(row);
-        await this.#dispatcher.sendToAccount(row.accountId, `Strategy "${row.id}" started.`);
+        if (this.#sessions.has(row.id) && !this.#removingAccounts.has(row.accountId)) {
+          await this.#tell(row, `Strategy "${row.id}" started.`);
+        }
       } catch (error) {
         logger.error({err: error, strategyId: row.id, strategyName: row.strategyName}, 'Failed to start strategy');
       }
@@ -101,7 +89,7 @@ export class StrategyMonitor {
   }
 
   async #subscribe(row: StrategyAttributes): Promise<void> {
-    if (this.#sessions.has(row.id)) {
+    if (this.#removingAccounts.has(row.accountId) || this.#sessions.has(row.id) || this.#starting.has(row.id)) {
       return;
     }
 
@@ -245,10 +233,8 @@ export class StrategyMonitor {
     if (existing) {
       return existing;
     }
-    const broker = getAccountBrokerClient(account);
-    const ledger = new AccountLedger({broker, store: new SqliteOwnershipStore(db, account.id)});
-    const router = new OrderRouter({broker, journal: new SqliteOrderJournal(db, account.id), ledger});
-    const runtime = new AccountRuntime({candles: broker, ledger, market: broker, router});
+    const services = createAccountServices(account);
+    const {runtime} = services;
     runtime.on('fill', (strategyId, fill) => {
       const row = Strategy.findByPk(Number(strategyId));
       if (row) {
@@ -273,7 +259,6 @@ export class StrategyMonitor {
         report(strategyId, error);
       }
     });
-    const services = {broker, ledger, runtime};
     this.#accounts.set(account.id, services);
     return services;
   }
@@ -281,7 +266,15 @@ export class StrategyMonitor {
   async #closeAccount(accountId: number): Promise<void> {
     const services = this.#accounts.get(accountId);
     this.#accounts.delete(accountId);
-    await services?.ledger.stop();
+    try {
+      await services?.ledger.stop();
+    } catch (error) {
+      // Keep a failed teardown reachable for a retry, unless a newer runtime already took its place.
+      if (services && !this.#accounts.has(accountId)) {
+        this.#accounts.set(accountId, services);
+      }
+      throw error;
+    }
   }
 
   /**
@@ -312,6 +305,23 @@ export class StrategyMonitor {
     } finally {
       this.#removing.delete(strategyId);
     }
+  }
+
+  /**
+   * Stops the account before deletion takes its journal with it. An inactive strategy may still
+   * have orders to cancel, but one with no journal must not need working credentials to go away.
+   */
+  async stopForAccount(accountId: number): Promise<void> {
+    await this.#restarting.get(accountId);
+    await this.#waitForStarts(accountId);
+
+    const journaled = await strategiesWithOrders(accountId);
+    const running = [...this.#sessions.values()].filter(session => session.accountId === accountId);
+    const ids = new Set([...journaled, ...running.map(session => session.strategyId)]);
+    for (const id of ids) {
+      await this.unsubscribeFromStrategy(id);
+    }
+    await this.#closeAccountIfIdle(accountId);
   }
 
   async #unsubscribe(strategyId: number): Promise<void> {
@@ -376,23 +386,31 @@ export class StrategyMonitor {
    * freshly loaded row.
    */
   async restartForAccount(accountId: number): Promise<void> {
-    const restart = this.#restart(accountId);
-    this.#restarting.set(
-      accountId,
-      restart.catch(() => undefined)
-    );
+    if (this.#removingAccounts.has(accountId)) {
+      return;
+    }
+    // Consecutive edits share a queue. Removal waits for the last one and sees a failed stop.
+    const previous = this.#restarting.get(accountId) ?? Promise.resolve();
+    const restart = previous.then(() => this.#restart(accountId));
+    this.#restarting.set(accountId, restart);
     try {
       await restart;
     } finally {
-      this.#restarting.delete(accountId);
+      if (this.#restarting.get(accountId) === restart) {
+        this.#restarting.delete(accountId);
+      }
     }
+  }
+
+  async #waitForStarts(accountId: number): Promise<void> {
+    await Promise.all(
+      [...this.#starting.values()].filter(starting => starting.accountId === accountId).map(starting => starting.done)
+    );
   }
 
   async #restart(accountId: number): Promise<void> {
     // Strategies still starting on the old keys are restarted too, rather than left on a runtime of their own.
-    await Promise.all(
-      [...this.#starting.values()].filter(starting => starting.accountId === accountId).map(starting => starting.done)
-    );
+    await this.#waitForStarts(accountId);
     const rows = Strategy.findByAccountIds([accountId]).filter(row => this.#sessions.has(row.id));
     for (const row of rows) {
       const active = this.#sessions.get(row.id);
@@ -401,11 +419,8 @@ export class StrategyMonitor {
       } catch (error) {
         logger.error({accountId, err: error, strategyId: row.id}, 'Failed to save strategy before account update');
       }
-      try {
-        await active?.stop({cancelOpenOrders: false});
-      } catch (error) {
-        logger.error({accountId, err: error, strategyId: row.id}, 'Failed to stop strategy after account update');
-      }
+      // Keep the run and its account available for another attempt if it could not stop.
+      await active?.stop({cancelOpenOrders: false});
       this.#sessions.delete(row.id);
     }
     // The strategies on its runtime share one connection to the broker, built from the old keys.
@@ -416,7 +431,6 @@ export class StrategyMonitor {
         if (freshRow && !this.#removing.has(row.id)) {
           await this.#subscribe(freshRow);
         }
-        logger.info({accountId, strategyId: row.id}, 'Restarted strategy after account update');
       } catch (error) {
         logger.error({accountId, err: error, strategyId: row.id}, 'Failed to restart strategy after account update');
       }
@@ -469,14 +483,9 @@ export class StrategyMonitor {
     }
   }
 
-  /** Sends one message to the account the strategy runs on. */
-  async #send(row: StrategyAttributes, message: string): Promise<void> {
-    await this.#dispatcher.sendToAccount(row.accountId, message);
-  }
-
   /** Sends one message, and only logs a failure to: what it reports is never held up by it. */
   async #tell(row: StrategyAttributes, message: string): Promise<void> {
-    await this.#send(row, message).catch((error: unknown) => {
+    await this.#dispatcher.sendToAccount(row.accountId, message).catch((error: unknown) => {
       logger.error({err: error, strategyId: row.id}, 'Error sending a strategy message');
     });
   }
