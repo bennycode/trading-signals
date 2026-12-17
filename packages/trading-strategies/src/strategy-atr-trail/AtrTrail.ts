@@ -187,10 +187,7 @@ function heldOf(snapshot: AccountSnapshot, pair: TradingPair): Big {
  * range comes from closed days only; the high also counts the minutes of the day still forming.
  */
 function trailedStop(daily: readonly Candle[], minutes: readonly Candle[], atrMultiple: number): Big | undefined {
-  const range = new AtrPercent(TRUE_RANGE_PERIOD);
-  for (const candle of daily) {
-    range.add({close: Number(candle.close), high: Number(candle.high), low: Number(candle.low)});
-  }
+  const range = AtrPercent.of(TRUE_RANGE_PERIOD, daily);
   const lastDay = daily.at(-1);
   if (range.atr === null || lastDay === undefined) {
     return undefined;
