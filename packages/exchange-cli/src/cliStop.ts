@@ -55,12 +55,7 @@ function decimals(value: Big, places = 4): string {
 /** Reads the instrument's average range off its own daily bars. */
 export async function readTrueRange(broker: Pick<MarketDataSource, 'getRecentCandles'>, pair: TradingPair) {
   const candles = await broker.getRecentCandles(pair, WARM_UP_BARS, ms(TIMEFRAME));
-  const average = new AtrPercent(TRUE_RANGE_PERIOD);
-
-  for (const candle of candles) {
-    average.add({close: Number(candle.close), high: Number(candle.high), low: Number(candle.low)});
-  }
-
+  const average = AtrPercent.of(TRUE_RANGE_PERIOD, candles);
   const atr = average.atr;
   const atrPercent = average.value;
   const latest = candles.at(-1);

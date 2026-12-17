@@ -23,6 +23,18 @@ export class AtrPercent {
     this.#atr = new ATR(interval);
   }
 
+  /**
+   * Warmed up on a whole series at once, which is how a market-data feed hands its bars over. Their
+   * prices arrive as strings, so they are read as numbers here rather than at every call site.
+   */
+  static of(interval: number, candles: Iterable<HighLowClose<number | string>>): AtrPercent {
+    const atrPercent = new AtrPercent(interval);
+    for (const candle of candles) {
+      atrPercent.add({close: Number(candle.close), high: Number(candle.high), low: Number(candle.low)});
+    }
+    return atrPercent;
+  }
+
   add(candle: HighLowClose<number>): void {
     this.#atr.add(candle);
     this.#lastClose = candle.close;
