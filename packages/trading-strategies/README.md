@@ -234,6 +234,50 @@ Always backtest your strategies with historical data before deploying them in li
 6. **Manage Risk:** Include stop-loss limits and realistic profit targets
 7. **Handle Losses:** Accept that no strategy wins 100% of the time
 
+### Parameter Search
+
+`optimizeStrategy` ranks configurations on the first part of a candle series and tests the best candidates on the remaining candles. Only training results determine the ranking.
+
+Choose settings from the strategy's Zod schema. Supply a range for numbers, use `'each'` for enums and booleans, or list distinct values with `{values: [...]}`. For object settings, list whole objects. A range can span multiple branches of a union. The schema filters out values in the gaps.
+
+```ts
+const result = await optimizeStrategy({
+  base: {buyBelow: '90', stopLossPct: '5'},
+  candles,
+  // Called once per run. A broker mock changes the balance map it is given, so build a new one every time.
+  createBroker: history =>
+    new AlpacaBrokerMock({
+      balances: new Map([
+        ['BTC', {available: new Big(0), hold: new Big(0)}],
+        ['USD', {available: new Big(10_000), hold: new Big(0)}],
+      ]),
+      // The candles before the window being run, batched to whatever bar size the strategy warms up on.
+      marketData: marketDataFrom(tradingPair, history),
+    }),
+  fitness: 'sharpeRatio', // or 'returnPercentage', 'sortinoRatio', 'maxDrawdownPercentage'
+  method: {kind: 'random', samples: 50, seed: 1}, // defaults to {kind: 'grid'}
+  search: {sellAbove: {max: 130, min: 100, step: 1}, stopLossOrder: 'each'},
+  strategy: BuyBelowSellAbove,
+  tradingPair,
+});
+
+for (const {config, training, validation} of result.validated) {
+  if (validation.result.failures.length || validation.stoppedBy) {
+    console.warn(config, validation.result.failures, validation.stoppedBy);
+    continue;
+  }
+  console.log(config, training.fitness, validation.fitness, training.trades);
+}
+```
+
+Each run needs a fresh broker with the same starting balances, including held amounts. The optimizer reports candidates outside the ranking in three groups.
+
+- `skipped` lists invalid settings and duplicates after the schema applies defaults and transforms.
+- `failed` contains training runs where at least one decision threw. Inspect `training.result.failures` for the errors. A failed decision in either window gives that run a `null` fitness.
+- `stopped` contains training runs that ended early because the broker refused an order. For validation, `stoppedBy` explains an early stop.
+
+Check `trades` alongside fitness. A successful run with no fills can rank first on maximum drawdown.
+
 ## Disclaimer
 
 The information and publications of [trading-strategies](https://github.com/bennycode/trading-signals) do not constitute financial advice, investment advice, trading advice or any other form of advice. All results from [trading-strategies](https://github.com/bennycode/trading-signals) are intended for information purposes only.
