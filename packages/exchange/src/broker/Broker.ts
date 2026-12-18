@@ -621,7 +621,8 @@ export abstract class Broker extends EventEmitter {
 
   /**
    * Re-places a resting protective stop at new prices, keeping the side and size of the order it
-   * replaces so a move cannot quietly change what is protected.
+   * replaces so a move cannot quietly change what is protected. A venue that caps the decimals of a
+   * size may accept a slightly smaller one, so the returned order reports the size actually resting.
    *
    * Cancel and re-place, restoring the original if the venue refuses the replacement. When the
    * answer is lost, the replacement might already be working and restoring would risk two stops.
@@ -663,8 +664,15 @@ export abstract class Broker extends EventEmitter {
               stopPrice: resting.stopPrice,
             });
 
+      /*
+       * A venue that caps the decimals of a size can accept the restoration only at a smaller one,
+       * which leaves part of the position uncovered. That belongs in the message, because the
+       * caller learns of this outcome from the error and from nowhere else.
+       */
+      const coverage = restored.size === resting.size ? '' : ` It covers ${restored.size} rather than ${resting.size}.`;
+
       throw new Error(
-        `Moving the "${pair.base}" stop from "${resting.stopPrice}" to "${prices.stopPrice}" failed, so the original was put back as order "${restored.id}".`,
+        `Moving the "${pair.base}" stop from "${resting.stopPrice}" to "${prices.stopPrice}" failed, so the original was put back as order "${restored.id}".${coverage}`,
         {cause: error}
       );
     }

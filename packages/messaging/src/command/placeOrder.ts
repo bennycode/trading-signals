@@ -35,7 +35,8 @@ export const placeOrder = async (params: PlaceOrderParams) => {
         sizeInCounter: false,
       });
 
-      return `Placed MARKET ${sideLabel} (${order.id}) for ${params.quantity} ${params.pair.base} on "${account.name}"`;
+      // The venue's own size, which a broker that caps the decimals of a quantity may have reduced.
+      return `Placed MARKET ${sideLabel} (${order.id}) for ${order.size} ${params.pair.base} on "${account.name}"`;
     }
 
     const order = await client.placeLimitOrder(params.pair, {
@@ -44,7 +45,7 @@ export const placeOrder = async (params: PlaceOrderParams) => {
       size: params.quantity,
     });
 
-    return `Placed LIMIT ${sideLabel} (${order.id}) for ${params.quantity} ${params.pair.base} @ ${params.limitPrice} ${params.pair.counter} on "${account.name}"`;
+    return `Placed LIMIT ${sideLabel} (${order.id}) for ${order.size} ${params.pair.base} @ ${params.limitPrice} ${params.pair.counter} on "${account.name}"`;
   } catch (error) {
     if (error instanceof Error) {
       return `Error placing order: ${error.message}`;

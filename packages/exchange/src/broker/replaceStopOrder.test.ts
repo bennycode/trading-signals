@@ -157,6 +157,26 @@ describe('Broker.replaceStopOrder', () => {
     });
   });
 
+  it('says so when the restored stop covers less than the one it replaces', async () => {
+    const broker = new StopBroker();
+    broker.placeStopLimit
+      .mockRejectedValueOnce(new Error('price-too-far'))
+      .mockImplementationOnce(async (pair, options) => ({
+        id: '2',
+        pair,
+        price: options.price,
+        side: options.side,
+        size: '5.9999',
+        stopPrice: options.stopPrice,
+        type: 'STOP_LIMIT',
+      }));
+
+    await expect(
+      broker.replaceStopOrder(PAIR, RESTING_STOP_LIMIT, {price: '319.54', stopPrice: '340'}),
+      'the caller learns of a failed move from this error and from nowhere else'
+    ).rejects.toThrow('It covers 5.9999 rather than 6.');
+  });
+
   it('restores a plain stop as a plain stop rather than promoting it to a limit', async () => {
     const broker = new StopBroker();
     broker.placeStopLimit.mockRejectedValueOnce(new Error('price-too-far'));
