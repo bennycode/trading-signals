@@ -224,7 +224,11 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
           stopPrice: move.stopPrice,
         });
 
-        return {json: {moved: true, ...move, orderId: replacement.id}};
+        /*
+         * The size comes from the replacement rather than the plan, which is what a venue that caps
+         * the decimals of a quantity actually accepted.
+         */
+        return {json: {moved: true, ...move, orderId: replacement.id, size: replacement.size}};
       }
       case 'cancel':
         if (values.all) {

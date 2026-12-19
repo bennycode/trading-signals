@@ -2,6 +2,7 @@ import axios, {type AxiosDefaults, type AxiosInstance} from 'axios';
 import {z} from 'zod';
 import {retry} from '../../../util/retry.js';
 import {readOrderResponse} from '../../AmbiguousOrderError.js';
+import {nextQuantityPrecision, truncateToPrecision} from './quantityPrecision.js';
 import {simplifyError} from '../../../util/simplifyError.js';
 import {AccountCashSchema, AccountInfoSchema} from './schema/AccountSchema.js';
 import {TransactionPageSchema, type Transaction} from './schema/TransactionSchema.js';
@@ -21,6 +22,8 @@ import {
 } from './schema/OrderSchema.js';
 import {EquityPositionSchema, PositionSchema} from './schema/PositionSchema.js';
 
+/** Trading212 throttles order placement to one request every two seconds, 429 beyond it. */
+const ORDER_THROTTLE_MS = 2_000;
 const URL = {
   ACCOUNT_CASH: '/api/v0/equity/account/cash',
   ACCOUNT_INFO: '/api/v0/equity/account/info',
@@ -134,13 +137,37 @@ export class Trading212API {
   }
 
   /** Trading212 has no client order id to deduplicate a second POST. */
-  #postOrder(
+  async #postOrder(
     url: string,
     order: PlaceMarketOrderRequest | PlaceLimitOrderRequest | PlaceStopOrderRequest | PlaceStopLimitOrderRequest
   ) {
-    return readOrderResponse(this.#httpClient.post(url, order), OrderSchema, {
-      operation: `Trading212 order for ${order.ticker}`,
-    });
+    const context = {operation: `Trading212 order for ${order.ticker}`};
+    let attempt = order;
+
+    for (;;) {
+      try {
+        return await readOrderResponse(this.#httpClient.post(url, attempt), OrderSchema, context);
+      } catch (error) {
+        /*
+         * The quantity carried more decimals than this instrument allows. Sending it again is safe
+         * because `readOrderResponse` rethrows only the venue's own refusal, which it answered
+         * without acting; every other outcome arrives as an `AmbiguousOrderError` instead.
+         */
+        const precision = nextQuantityPrecision(error, attempt.quantity);
+        if (precision === undefined) {
+          throw error;
+        }
+
+        const quantity = truncateToPrecision(attempt.quantity, precision);
+        // An unchanged quantity would only be refused again, and an empty one would guard nothing.
+        if (quantity === attempt.quantity || quantity === 0) {
+          throw error;
+        }
+
+        attempt = {...attempt, quantity};
+        await new Promise(resolve => setTimeout(resolve, ORDER_THROTTLE_MS));
+      }
+    }
   }
 
   /** @see https://t212public-api-docs.redoc.ly/#operation/placeMarketOrder */
