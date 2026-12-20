@@ -64,6 +64,12 @@ A strategy never places orders itself. It only gives _advice_, and the library w
 A strategy can also be written as a list of **rules** instead of as a class, which is how every strategy in this package is written. The engine then owns candle batching, indicator warm-up, position tracking and persistence, and the strategy contains nothing but the conditions under which it opens and closes:
 
 ```ts
+import {z} from 'zod';
+import {defineStrategy, MarketType, protection, ProtectionSchema} from 'trading-strategies';
+
+const BuyTheDipSchema = ProtectionSchema;
+type Settings = z.output<typeof BuyTheDipSchema>;
+
 export const BuyTheDip = defineStrategy(BuyTheDipSchema)({
   long: {
     close: protection<Settings>(), // stop-loss and take-profit, from config
@@ -90,11 +96,16 @@ Both give the strategy the same information and handle its advice the same way, 
 Running a backtest looks like this:
 
 ```ts
+import type {BrokerMock, Candle, TradingPair} from '@typedtrader/exchange';
 import {BacktestExecutor, MeanReversion} from 'trading-strategies';
 
+declare const candles: Candle[]; // historical price data
+declare const broker: BrokerMock; // a simulated exchange
+declare const tradingPair: TradingPair;
+
 const result = await new BacktestExecutor({
-  candles, // historical price data
-  broker, // a simulated exchange
+  candles,
+  broker,
   strategy: new MeanReversion(),
   tradingPair,
 }).execute();
@@ -124,6 +135,8 @@ Every strategy exports a Zod schema for configuration validation and type infere
 
 ```ts
 import {MultiIndicatorConfluenceSchema, type MultiIndicatorConfluenceConfig} from 'trading-strategies';
+
+declare const userInput: unknown;
 
 // Validate user input at runtime
 const result = MultiIndicatorConfluenceSchema.safeParse(userInput);
@@ -182,6 +195,8 @@ The engine adopts the base balance it finds at the price of the candle it attach
 ## Strategy Signals
 
 A strategy expresses intent by returning an `OrderAdvice` from `processCandle` (see [How a Strategy Works](#how-a-strategy-works)), or `void`/`undefined` for "no action". A market order fills at the current price, a limit order only at the price you name:
+
+<!-- ts-docs-verifier:ignore -->
 
 ```ts
 // Market buy, sized in the counter currency (e.g. spend USD) or in the base currency

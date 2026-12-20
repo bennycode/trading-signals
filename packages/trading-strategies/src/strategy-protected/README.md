@@ -6,8 +6,7 @@ The same two switches are available to any strategy: extend `ProtectionSchema` a
 
 ```ts
 import {z} from 'zod';
-import {MarketType} from '@typedtrader/exchange';
-import {defineStrategy, positiveNumberString, protection, ProtectionSchema} from 'trading-strategies';
+import {defineStrategy, MarketType, positiveNumberString, protection, ProtectionSchema} from 'trading-strategies';
 
 const MyStrategySchema = ProtectionSchema.safeExtend({
   dipBelow: positiveNumberString,
