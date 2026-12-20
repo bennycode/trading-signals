@@ -49,7 +49,8 @@
     "oxlint-tsgolint": "^7.0.2006",
     "rimraf": "^6.1.4",
     "tsx": "^4.23.15",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
+    "typescript-docs-verifier": "github:bennycode/typescript-docs-verifier#c0da7179cc416adcbc41f82f1ae9c5dbbd123281",
     "vite": "^8.3.7",
     "vitest": "^5.1.0"
   },

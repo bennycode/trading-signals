@@ -58,7 +58,8 @@
     "lint:code": "oxlint .",
     "lint:other": "oxfmt --list-different",
     "start": "tsx ./src/start/demo.ts",
-    "test": "npm run test:types && npm run test:units -- --coverage",
+    "test": "npm run test:types && npm run test:docs && npm run test:units -- --coverage",
+    "test:docs": "typescript-docs-verifier --input-files README.md",
     "test:types": "tsc --noEmit",
     "test:units": "vitest run --passWithNoTests",
     "test:units:watch": "vitest --watch"
