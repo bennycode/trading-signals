@@ -238,7 +238,7 @@ Always backtest your strategies with historical data before deploying them in li
 
 `optimizeStrategy` ranks configurations on the first part of a candle series and tests the best candidates on the remaining candles. Only training results determine the ranking.
 
-Choose settings from the strategy's Zod schema. Supply a range for numbers, use `'each'` for enums and booleans, or list distinct values with `{values: [...]}`. For object settings, list whole objects. A range can span multiple branches of a union. The schema filters out values in the gaps.
+Choose settings from the strategy's Zod schema. Supply a range for numbers, use `'each'` for enums and booleans, or list distinct values with `{values: [...]}`. For object settings, list whole objects. Every candidate is still checked against the full schema.
 
 ```ts
 const result = await optimizeStrategy({
@@ -262,21 +262,16 @@ const result = await optimizeStrategy({
 });
 
 for (const {config, training, validation} of result.validated) {
-  if (validation.result.failures.length || validation.stoppedBy) {
-    console.warn(config, validation.result.failures, validation.stoppedBy);
-    continue;
-  }
-  console.log(config, training.fitness, validation.fitness, training.trades);
+  console.log(config, training.fitness, validation.fitness, validation.stoppedBy);
 }
 ```
 
-Each run needs a fresh broker with the same starting balances, including held amounts. The optimizer reports candidates outside the ranking in three groups.
+Each run needs a fresh broker with the same starting balances. Candidates outside the ranking land in one of two groups:
 
 - `skipped` lists invalid settings and duplicates after the schema applies defaults and transforms.
-- `failed` contains training runs where at least one decision threw. Inspect `training.result.failures` for the errors. A failed decision in either window gives that run a `null` fitness.
-- `stopped` contains training runs that ended early because the broker refused an order. For validation, `stoppedBy` explains an early stop.
+- `excluded` holds training runs that did not trade the whole window: a decision threw (see `training.result.failures`, fitness is `null`) or a refused order stopped the run (see `training.stoppedBy`). Validation runs report the same through `validation.stoppedBy` and a `null` fitness.
 
-Check `trades` alongside fitness. A successful run with no fills can rank first on maximum drawdown.
+Check `result.trades` alongside fitness. A run with no fills can rank first on maximum drawdown.
 
 ## Disclaimer
 
