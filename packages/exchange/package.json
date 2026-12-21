@@ -54,6 +54,7 @@
     "lint": "npm run lint:code && npm run lint:other",
     "lint:code": "oxlint .",
     "lint:other": "oxfmt --list-different",
+    "sectors:update": "tsx src/start/updateSp500Sectors.ts",
     "start": "exit 0",
     "test": "npm run test:types && npm run test:docs && npm run test:units -- --coverage",
     "test:docs": "typescript-docs-verifier --input-files README.md src/broker/alpaca/README.md src/broker/ibkr/README.md src/broker/trading212/README.md",
@@ -74,7 +75,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "playwright": "^1.65.1"
+    "playwright": "^1.65.1",
+    "read-excel-file": "^9.3.31"
   },
   "peerDependencies": {
     "playwright": "^1.0.0"

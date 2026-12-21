@@ -148,11 +148,12 @@ function measureRow({deviationPercent, indicator, label, limit, reading}: Weakne
  * `n/a` is a check the window held nothing to read. DIVERGENCE is VALUE measured against THRESHOLD,
  * and is blank where a percentage would be meaningless, as against a zero line.
  */
-export function formatHealthReport(ticker: string, report: HealthReport): string {
+export function formatHealthReport(ticker: string, report: HealthReport, benchmark?: string): string {
   const lines = [
     `${ticker}  ${report.health}/100  ${report.verdict}`,
     // The card is daily, so the calendar day is the whole of what its timestamp says.
     `as of ${report.asOf.slice(0, 10)} on ${report.timeframe} bars` +
+      (benchmark === undefined ? '' : ` vs ${benchmark}`) +
       (report.unreadWeight === 0 ? '' : `, ${report.unreadWeight} points unread`) +
       (report.soleCategory === null ? '' : `, resting on ${report.soleCategory} alone`),
     '',

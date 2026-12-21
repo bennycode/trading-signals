@@ -146,6 +146,7 @@ function setup() {
     })),
     supportsStopLimitOrders: true,
     supportsStopOrders: true,
+    toSymbolPair: vi.fn<Broker['toSymbolPair']>().mockImplementation(async pair => pair),
     unwatchCandles: vi.fn(),
     unwatchOrders: vi.fn(),
     verifyCredentials: vi.fn<Broker['verifyCredentials']>().mockResolvedValue(undefined),
@@ -675,8 +676,9 @@ describe('runCli', {concurrent: false}, () => {
       )
     );
 
-    const alone = await run(['health', 'AAPL']);
-    const compared = await run(['health', 'AAPL', '--benchmark', 'SPY']);
+    // ASML is not in the S&P 500, so no sector fund stands in for the missing benchmark.
+    const alone = await run(['health', 'ASML']);
+    const compared = await run(['health', 'ASML', '--benchmark', 'SPY']);
 
     expect(broker.getRecentCandles).toHaveBeenCalledWith(new TradingPair('SPY', 'USD'), 120, 86_400_000);
     if ('json' in alone && 'json' in compared) {
@@ -689,6 +691,41 @@ describe('runCli', {concurrent: false}, () => {
         'a stock creeping up while its index runs is losing ground, which costs it the full 15 points'
       ).toMatchObject({health: 75, unreadWeight: 0});
     }
+  });
+
+  it('measures an S&P 500 member against its sector fund when no benchmark is named', async () => {
+    const {broker, run} = setup();
+    broker.getRecentCandles.mockImplementation(async pair => dailySeries(pair.base, index => 100 + index));
+
+    const result = await run(['health', 'AAPL']);
+    const table = await run(['health', 'AAPL', '--table']);
+
+    expect(broker.getRecentCandles).toHaveBeenCalledWith(new TradingPair('XLK', 'USD'), 120, 86_400_000);
+    expect(result).toMatchObject({json: {benchmark: 'XLK'}});
+    expect(table).toHaveProperty('text');
+    if ('text' in table) {
+      expect(table.text).toContain('on 1d bars vs XLK');
+    }
+  });
+
+  it('finds the sector fund of a stock named by its broker ticker', async () => {
+    const {broker, run} = setup();
+    broker.getRecentCandles.mockImplementation(async pair => dailySeries(pair.base, index => 100 + index));
+    broker.toSymbolPair.mockResolvedValue(new TradingPair('AAPL', 'USD'));
+
+    const result = await run(['health', 'AAPL_US_EQ']);
+
+    expect(result, 'Trading212 names Apple AAPL_US_EQ').toMatchObject({json: {benchmark: 'XLK'}});
+  });
+
+  it('names no sector fund for a listing outside USD, since the funds trade in USD', async () => {
+    const {broker, run} = setup();
+    broker.getRecentCandles.mockImplementation(async pair => dailySeries(pair.base, index => 100 + index));
+
+    const result = await run(['health', 'AAPL', '--counter', 'EUR']);
+
+    expect(broker.getRecentCandles).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({json: {benchmark: null}});
   });
 
   it('lays the card out for a reader with --table', async () => {
