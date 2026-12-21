@@ -169,7 +169,11 @@ describe('StopFillReporter', () => {
     expect(removed?.unwatchOrders).toHaveBeenCalledOnce();
     expect(removed?.eventNames()).toEqual([]);
     expect(other?.unwatchOrders).not.toHaveBeenCalled();
-    expect(events).toMatchObject([{accountId: 4}]);
+    await vi.waitFor(() =>
+      expect(events, 'the account that stayed still reports its fill, once the news lookup resolves').toMatchObject([
+        {accountId: 4},
+      ])
+    );
   });
 
   it.each(['removed', 'stopped'])('releases a subscription that starts after the account was %s', async reason => {
