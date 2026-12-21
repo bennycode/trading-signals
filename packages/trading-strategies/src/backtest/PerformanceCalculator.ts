@@ -130,24 +130,38 @@ export class PerformanceCalculator {
   static #buildCycles(trades: BacktestTrade[]): {buyAvgPrice: Big; sellAvgPrice: Big}[] {
     const cycles: {buyAvgPrice: Big; sellAvgPrice: Big}[] = [];
     let pendingBuys: BacktestTrade[] = [];
+    let pendingSells: BacktestTrade[] = [];
+
+    const closeCycle = () => {
+      if (pendingSells.length > 0) {
+        cycles.push({
+          buyAvgPrice: PerformanceCalculator.#averagePrice(pendingBuys),
+          sellAvgPrice: PerformanceCalculator.#averagePrice(pendingSells),
+        });
+      }
+      pendingBuys = [];
+      pendingSells = [];
+    };
 
     for (const trade of trades) {
       if (trade.side === OrderSide.BUY) {
+        // A buy after the position was sold down starts the next cycle.
+        if (pendingSells.length > 0) {
+          closeCycle();
+        }
         pendingBuys.push(trade);
       } else if (pendingBuys.length > 0) {
-        const totalBuySize = pendingBuys.reduce((s, t) => s.plus(t.size), new Big(0));
-        const buyAvgPrice = pendingBuys.reduce((s, t) => s.plus(t.price.mul(t.size)), new Big(0)).div(totalBuySize);
-
-        cycles.push({
-          buyAvgPrice,
-          sellAvgPrice: trade.price,
-        });
-
-        pendingBuys = [];
+        pendingSells.push(trade);
       }
     }
+    closeCycle();
 
     return cycles;
+  }
+
+  static #averagePrice(trades: readonly BacktestTrade[]): Big {
+    const totalSize = trades.reduce((sum, trade) => sum.plus(trade.size), new Big(0));
+    return trades.reduce((sum, trade) => sum.plus(trade.price.mul(trade.size)), new Big(0)).div(totalSize);
   }
 
   static #calculateReturns(equityCurve: readonly Big[]): Big[] {
