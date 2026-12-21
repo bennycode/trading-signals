@@ -9,62 +9,31 @@ import {GicsSector} from '../util/sector/GicsSector.js';
  * hold every S&P 500 member exactly once, so the fund that holds a stock names its GICS sector. Run
  * it after an index rebalance with `npm run sectors:update`.
  *
- * The holdings come as Excel files. Their sheets are read with the `unzip` binary and plain pattern
- * matching, which covers this one fixed layout without adding a spreadsheet dependency.
+ * The holdings come as Excel files, read with the `unzip` binary and pattern matching so the one
+ * fixed layout needs no spreadsheet dependency. Every cell in them is a shared string.
  *
  * @see https://www.ssga.com/us/en/intermediary/etfs/the-select-sector-spdr-trust
  */
 const outputFile = path.join(import.meta.dirname, '../util/sector/sp500Sectors.json');
+using workDirectory = mkdtempDisposableSync(path.join(tmpdir(), 'spdr-holdings-'));
 
-function readEntry(file: string, entry: string) {
+function unzip(file: string, entry: string) {
   return execFileSync('unzip', ['-p', file, entry], {encoding: 'utf8', maxBuffer: 16 * 1024 * 1024});
 }
 
-function textOf(xml: string) {
-  return [...xml.matchAll(/<t[^>]*>([^<]*)<\/t>/g)].map(([, text]) => text).join('');
-}
-
-/** Returns each sheet row as a map from column letter to cell text. */
-function readRows(file: string) {
-  const sharedStrings = [...readEntry(file, 'xl/sharedStrings.xml').matchAll(/<si>(.*?)<\/si>/gs)].map(([, si]) =>
-    textOf(si ?? '')
-  );
-
-  return [...readEntry(file, 'xl/worksheets/sheet1.xml').matchAll(/<row[^>]*>(.*?)<\/row>/gs)].map(([, row]) => {
-    const cells = new Map<string, string>();
-    for (const [, column, attributes, body] of (row ?? '').matchAll(
-      /<c r="([A-Z]+)\d+"([^>]*?)(?:\/>|>(.*?)<\/c>)/gs
-    )) {
-      const value = /<v>([^<]*)<\/v>/.exec(body ?? '')?.[1] ?? textOf(body ?? '');
-      const isShared = attributes?.includes('t="s"');
-      cells.set(column ?? '', (isShared ? sharedStrings[Number(value)] : value)?.trim() ?? '');
-    }
-    return cells;
-  });
-}
-
-/** Lists the stock tickers of one fund, skipping cash, money market and futures lines, which have no SEDOL. */
+/** Stock rows are the ones with a SEDOL, which leaves out the header, cash, money market and futures lines. */
 function readTickers(file: string) {
-  const rows = readRows(file);
-  const headerIndex = rows.findIndex(row => row.get('A') === 'Name' && row.get('B') === 'Ticker');
-  if (headerIndex === -1) {
-    throw new Error(`No holdings header found in "${file}".`);
-  }
+  const strings = [...unzip(file, 'xl/sharedStrings.xml').matchAll(/<si>(.*?)<\/si>/gs)].map(([, si = '']) =>
+    [...si.matchAll(/<t[^>]*>([^<]*)<\/t>/g)].map(([, text]) => text).join('')
+  );
+  const cell = (row: string, column: string) =>
+    strings[Number(new RegExp(`<c r="${column}\\d+" t="s"[^>]*><v>(\\d+)</v>`).exec(row)?.[1])]?.trim();
 
-  const tickers: string[] = [];
-  for (const row of rows.slice(headerIndex + 1)) {
-    const ticker = row.get('B');
-    if (!ticker) {
-      break;
-    }
-    if (ticker !== '-' && row.get('D') !== '-') {
-      tickers.push(ticker);
-    }
-  }
-  return tickers;
+  return [...unzip(file, 'xl/worksheets/sheet1.xml').matchAll(/<row[^>]*>(.*?)<\/row>/gs)]
+    .map(([, row = '']) => ({sedol: cell(row, 'D'), ticker: cell(row, 'B')}))
+    .filter(({sedol}) => /^[0-9A-Z]{7}$/.test(sedol ?? ''))
+    .map(({ticker = ''}) => ticker);
 }
-
-using workDirectory = mkdtempDisposableSync(path.join(tmpdir(), 'spdr-holdings-'));
 
 async function download(etf: string) {
   const url = `https://www.ssga.com/us/en/intermediary/library-content/products/fund-data/etfs/us/holdings-daily-us-en-${etf.toLowerCase()}.xlsx`;
@@ -88,14 +57,9 @@ for (const {etf, tickers} of await Promise.all(Object.keys(GicsSector).map(downl
     }
     sectorEtfBySymbol.set(ticker, etf);
   }
-  console.log(`${etf}: ${tickers.length} holdings`);
 }
 
-/*
- * A blank ticker ends a fund's list, so a layout change on SSGA's side would cut it short rather than
- * fail. The index has 500 companies, some with two share classes, so anything below that is a broken
- * download and must not replace the table.
- */
+// A layout change on SSGA's side reads as missing rows rather than an error, so a short table must not replace the old one.
 if (sectorEtfBySymbol.size < 500) {
   throw new Error(`Only ${sectorEtfBySymbol.size} symbols were read, but the S&P 500 has at least 500.`);
 }
