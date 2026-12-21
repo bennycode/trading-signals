@@ -1,6 +1,7 @@
 import {beforeEach, describe, expect, it, onTestFinished, vi} from 'vitest';
 import Big from 'big.js';
 import {ms} from 'ms';
+import {AmbiguousOrderError} from '../AmbiguousOrderError.js';
 import {OrderSide, OrderType, type Candle} from '../Broker.js';
 import {TradingPair} from '../TradingPair.js';
 import {MarketDataSource} from '../MarketDataSource.js';
@@ -423,6 +424,25 @@ describe('Trading212Broker', {concurrent: false}, () => {
         '159.5'
       );
       expect(order.type).toBe(OrderType.STOP);
+    });
+
+    it('leaves a stop replacement unresolved when the acknowledgement omits the trigger', async () => {
+      vi.spyOn(broker, 'cancelOrderById').mockResolvedValue(undefined);
+      mockMethods.placeStopLimitOrder.mockResolvedValueOnce({...ACCEPTED_ORDER, type: 'STOP_LIMIT'});
+      const resting = {
+        id: '2',
+        pair: LIMIT_PAIR,
+        side: OrderSide.SELL,
+        size: '3',
+        stopPrice: '150',
+        type: OrderType.STOP,
+      } as const;
+
+      await expect(broker.replaceStopOrder(LIMIT_PAIR, resting, {price: '158', stopPrice: '160'})).rejects.toThrow(
+        AmbiguousOrderError
+      );
+      expect(mockMethods.placeStopLimitOrder).toHaveBeenCalledTimes(1);
+      expect(mockMethods.placeStopOrder).not.toHaveBeenCalled();
     });
 
     it('carries both prices on a stop-limit order', async () => {

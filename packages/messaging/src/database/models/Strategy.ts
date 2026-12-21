@@ -1,7 +1,7 @@
-import {eq, asc, inArray} from 'drizzle-orm';
+import {eq, asc, inArray, and} from 'drizzle-orm';
 import {db} from '../initializeDatabase.js';
 import type {StrategyRow, NewStrategyRow} from '../schema.js';
-import {strategies} from '../schema.js';
+import {accounts, strategies} from '../schema.js';
 
 export type StrategyAttributes = StrategyRow;
 export type StrategyCreationAttributes = Omit<NewStrategyRow, 'id' | 'createdAt' | 'state'>;
@@ -13,6 +13,15 @@ export class Strategy {
 
   static findByPk(id: number): StrategyRow | undefined {
     return db.select().from(strategies).where(eq(strategies.id, id)).get();
+  }
+
+  static findByUserIdAndId(userId: string, id: number): StrategyRow | undefined {
+    return db
+      .select({strategy: strategies})
+      .from(strategies)
+      .innerJoin(accounts, eq(strategies.accountId, accounts.id))
+      .where(and(eq(accounts.userId, userId), eq(strategies.id, id)))
+      .get()?.strategy;
   }
 
   static findAllOrderedById(): StrategyRow[] {

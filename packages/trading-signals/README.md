@@ -204,7 +204,7 @@ import {SMA} from 'trading-signals';
 
 CommonJS projects can load it via [`require(esm)`](https://nodejs.org/api/modules.html#loading-ecmascript-modules-using-require) on Node.js 20.19+:
 
-```ts
+```js
 const {SMA} = require('trading-signals');
 ```
 
@@ -238,10 +238,6 @@ console.log(sma.getResultOrThrow()); // 50.0003
 // Various precisions are available too:
 console.log(sma.getResultOrThrow().toFixed(2)); // "50.00"
 console.log(sma.getResultOrThrow().toFixed(4)); // "50.0003"
-
-// Each indicator also includes convenient features such as "lowest" and "highest" lifetime values:
-console.log(sma.lowest?.toFixed(2)); // "23.33"
-console.log(sma.highest?.toFixed(2)); // "53.33"
 ```
 
 ## Technical Indicator Types

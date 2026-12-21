@@ -30,8 +30,10 @@ import type {TradingPair} from '../TradingPair.js';
 import {createAlpacaSymbol, isAlpacaCryptoSymbol} from './alpacaSymbol.js';
 import {AlpacaAssetClass, AlpacaOrderSide, AlpacaOrderStatus, type OrderCommitment} from './api/schema/OrderSchema.js';
 import {AlpacaAPI} from './api/AlpacaAPI.js';
-import {alpacaTradingWebSocket, type AlpacaTradingConnection} from './AlpacaTradingWebSocket.js';
-import {TradeUpdateEvent, type TradeUpdateMessage} from './api/schema/TradingStreamSchema.js';
+import {AlpacaTopics} from './AlpacaTopics.js';
+import {subscribeToTradeUpdates} from './AlpacaTradingWebSocket.js';
+import type {AlpacaTradingStreamCredentials} from './api/AlpacaTradingStream.js';
+import {TradeUpdateEvent} from './api/schema/TradingStreamSchema.js';
 
 /**
  * Alpaca rejects to cancel already filled orders with:
@@ -50,11 +52,8 @@ function isAlreadyFilledOrder(error: unknown) {
 export class AlpacaBroker extends Broker implements CandleFeed {
   readonly #alpacaAPI: AlpacaAPI;
   readonly #marketData: MarketDataSource;
-  readonly #candleListenerByTopic = new Map<string, (candle: unknown) => void>();
-
-  readonly #orderTopics: Map<string, (message: TradeUpdateMessage) => void> = new Map();
-  #tradingConnectionId: string | null = null;
-  readonly #connectTradingStream: () => Promise<AlpacaTradingConnection>;
+  readonly #topics = new AlpacaTopics(this);
+  readonly #credentials: AlpacaTradingStreamCredentials;
 
   constructor(options: {
     apiKey: string;
@@ -69,17 +68,13 @@ export class AlpacaBroker extends Broker implements CandleFeed {
   }) {
     super(AlpacaBroker.NAME);
 
-    this.#alpacaAPI = new AlpacaAPI({
+    this.#credentials = {
       apiKey: options.apiKey,
       apiSecret: options.apiSecret,
       usePaperTrading: options.usePaperTrading,
-    });
-
-    this.#marketData = options.marketData;
-
-    this.#connectTradingStream = async (): Promise<AlpacaTradingConnection> => {
-      return alpacaTradingWebSocket.connect(options);
     };
+    this.#alpacaAPI = new AlpacaAPI(this.#credentials);
+    this.#marketData = options.marketData;
   }
 
   static NAME = 'Alpaca';
@@ -215,21 +210,22 @@ export class AlpacaBroker extends Broker implements CandleFeed {
   }
 
   async watchCandles(pair: TradingPair, intervalInMillis: number, openTimeInISO: string) {
-    const topicId = await this.#marketData.watchCandles(pair, intervalInMillis, openTimeInISO);
+    const signal = this.#topics.signal;
+    const topicId = await this.#marketData.watchCandles(pair, intervalInMillis, openTimeInISO, signal);
+    if (signal.aborted) {
+      this.#marketData.unwatchCandles(topicId);
+      signal.throwIfAborted();
+    }
     const forwarder = (candle: unknown) => this.emit(topicId, candle);
     this.#marketData.on(topicId, forwarder);
-    this.#candleListenerByTopic.set(topicId, forwarder);
-    return topicId;
+    return this.#topics.add(topicId, () => {
+      this.#marketData.unwatchCandles(topicId);
+      this.#marketData.off(topicId, forwarder);
+    });
   }
 
   unwatchCandles(topicId: string): void {
-    const forwarder = this.#candleListenerByTopic.get(topicId);
-    if (forwarder) {
-      this.#marketData.off(topicId, forwarder);
-      this.#candleListenerByTopic.delete(topicId);
-    }
-    this.#marketData.unwatchCandles(topicId);
-    this.removeAllListeners(topicId);
+    this.#topics.unwatch(topicId);
   }
 
   /**
@@ -242,43 +238,23 @@ export class AlpacaBroker extends Broker implements CandleFeed {
   async watchOrders() {
     const topicId = randomUUID();
 
-    if (!this.#tradingConnectionId) {
-      const connection = await this.#connectTradingStream();
-      this.#tradingConnectionId = connection.connectionId;
-    }
-
-    const cb = (message: TradeUpdateMessage) => {
+    const subscription = subscribeToTradeUpdates(this.#credentials, message => {
       if (message.event === TradeUpdateEvent.FILL) {
         const pair = AlpacaBrokerMapper.symbolToPair(message.order.symbol, message.order.asset_class);
         const fill = AlpacaBrokerMapper.toFilledOrder(message.order, pair);
         this.emit(topicId, fill);
       }
-    };
-
-    alpacaTradingWebSocket.onTradeUpdate(this.#tradingConnectionId, cb);
-    this.#orderTopics.set(topicId, cb);
-    return topicId;
+    });
+    return this.#topics.watch(topicId, subscription);
   }
 
   unwatchOrders(topicId: string): void {
-    this.removeAllListeners(topicId);
-    const cb = this.#orderTopics.get(topicId);
-    if (cb && this.#tradingConnectionId) {
-      alpacaTradingWebSocket.offTradeUpdate(this.#tradingConnectionId, cb);
-      this.#orderTopics.delete(topicId);
-    }
+    this.#topics.unwatch(topicId);
   }
 
-  /**
-   * Closes the trading WebSocket. The injected `marketData` is owned by the caller and not
-   * disconnected here.
-   */
+  /** Release just this broker's watches, including the ones delegated to a shared data source. */
   disconnect(): void {
-    if (this.#tradingConnectionId) {
-      alpacaTradingWebSocket.disconnect(this.#tradingConnectionId);
-      this.#tradingConnectionId = null;
-    }
-    this.#orderTopics.clear();
+    this.#topics.disconnect();
   }
 
   async #createReliableSymbol(pair: TradingPair) {
@@ -490,10 +466,7 @@ export class AlpacaBroker extends Broker implements CandleFeed {
     const isCrypto = await isAlpacaCryptoSymbol(this.#alpacaAPI, pair);
     const symbol = createAlpacaSymbol(pair, isCrypto);
     /*
-     * The client-side id makes order placement safe to retry: a re-submission carries the same
-     * id, so if the original POST already landed server-side, Alpaca rejects the duplicate
-     * instead of opening a second position — and operators can reconcile any in-doubt
-     * submission by querying the id.
+     * Even when the caller supplied no id, give it one to look up if the response is lost.
      * @see https://docs.alpaca.markets/us/docs/working-with-orders#using-client-order-ids
      */
     const config = AlpacaBrokerMapper.toOrderRequest(options, symbol, isCrypto, options.clientOrderId ?? randomUUID());

@@ -1,8 +1,6 @@
-import {getAuthenticatedBrokerClient} from '@typedtrader/exchange';
-import {buildMarketDataFromAccount} from '../../broker/getAccountBrokerClient.js';
 import {Account} from '../../database/models/Account.js';
 import {logger} from '../../logger.js';
-import {restartAccountSessions, type StrategyMonitor, type WatchMonitor} from '../../service/index.js';
+import type {AccountLifecycle} from '../../service/AccountLifecycle.js';
 import {
   deleteSecretMessages,
   inlineKeyboard,
@@ -15,10 +13,7 @@ export interface AccountEditWizardArgs {
   userId: string;
 }
 
-export function makeAccountEditWizard(deps: {
-  strategyMonitor: () => StrategyMonitor | undefined;
-  watchMonitor: () => WatchMonitor | undefined;
-}) {
+export function makeAccountEditWizard(getLifecycle: () => Pick<AccountLifecycle, 'updateCredentials'> | undefined) {
   return async function accountEditWizard(
     conversation: WizardConversation,
     ctx: WizardContext,
@@ -88,27 +83,11 @@ export function makeAccountEditWizard(deps: {
 
     const result = await conversation.external(async () => {
       try {
-        /*
-         * Feed-less brokers (e.g. Trading212) need their existing data source resolved to
-         * validate; the edit only changes credentials, not marketDataAccountId.
-         */
-        let marketData;
-        if (account.marketDataAccountId !== null) {
-          const source = Account.findByUserIdAndId(args.userId, account.marketDataAccountId);
-          if (!source) {
-            return {
-              error: `Market-data account (ID: ${account.marketDataAccountId}) was not found.`,
-              ok: false as const,
-            };
-          }
-          marketData = buildMarketDataFromAccount(source);
+        const lifecycle = getLifecycle();
+        if (!lifecycle) {
+          throw new Error('Account management is unavailable.');
         }
-
-        await getAuthenticatedBrokerClient(
-          {apiKey, apiSecret, exchangeId: account.exchange, isPaper: account.isPaper},
-          marketData ? {marketData} : undefined
-        );
-        Account.update(account.id, {apiKey, apiSecret});
+        await lifecycle.updateCredentials(args.userId, account.id, apiKey, apiSecret);
         return {ok: true as const};
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error';
@@ -119,9 +98,6 @@ export function makeAccountEditWizard(deps: {
 
     if (result.ok) {
       await ctx.reply(`Account "${account.name}" (ID: ${account.id}) updated successfully. Connection test passed.`);
-      await conversation.external(() =>
-        restartAccountSessions(account.id, deps.strategyMonitor(), deps.watchMonitor())
-      );
     } else {
       await ctx.reply(`Error updating account: ${result.error}`);
     }

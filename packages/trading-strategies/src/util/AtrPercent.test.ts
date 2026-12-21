@@ -32,6 +32,23 @@ describe('AtrPercent', () => {
     expect(atrPercent.atr).toBeNull();
   });
 
+  it('warms up on a whole series in one call', () => {
+    const atrPercent = AtrPercent.of(3, candles);
+
+    expect(atrPercent.atr, 'the series leaves the same reading as adding each candle').toBe(2);
+    expect(atrPercent.value).toBeCloseTo((2 / 13) * 100, 10);
+  });
+
+  it('reads the string prices a market-data feed reports', () => {
+    const asStrings = candles.map(({close, high, low}) => ({
+      close: `${close}`,
+      high: `${high}`,
+      low: `${low}`,
+    }));
+
+    expect(AtrPercent.of(3, asStrings).atr, 'strings give the same reading as numbers').toBe(2);
+  });
+
   it('returns the ATR as a percent of the latest close once warmed up', () => {
     const atrPercent = new AtrPercent(3);
 

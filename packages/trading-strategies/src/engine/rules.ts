@@ -3,7 +3,7 @@ import type {BigSource} from 'big.js';
 import type {StringValue} from 'ms';
 import {z} from 'zod';
 import type {Candle, OneMinuteBatchedCandle} from '@typedtrader/exchange';
-import type {TechnicalIndicator} from 'trading-signals';
+import {IndicatorInputShape, type TechnicalIndicator} from 'trading-signals';
 import {BatchedIndicator} from '../util/BatchedIndicator.js';
 import {trailStop} from '../util/trailStop.js';
 import {positiveNumberString} from '../util/validators.js';
@@ -28,10 +28,12 @@ export function every<Result, Config>(
   }
 
   return {
-    create: config =>
-      new BatchedIndicator(typeof interval === 'function' ? interval(config) : interval, create(config), bar =>
-        bar.close.toNumber()
-      ),
+    create: config => {
+      const duration = typeof interval === 'function' ? interval(config) : interval;
+      const indicator = create(config);
+      const field = indicator.inputShape === IndicatorInputShape.VOLUME ? 'volume' : 'close';
+      return new BatchedIndicator(duration, indicator, bar => bar[field].toNumber());
+    },
     ...(warmUpBars !== undefined && typeof interval !== 'function'
       ? {history: {count: warmUpBars, interval}}
       : undefined),

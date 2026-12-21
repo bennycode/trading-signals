@@ -1,5 +1,5 @@
 import {TradingSignal} from '../../base/Indicator.js';
-import {testIndicatorContract} from '../../fixtures/testIndicatorContract.js';
+import {expectReplacementMatchesReplay, testIndicatorContract} from '../../fixtures/testIndicatorContract.js';
 import {VWAP} from './VWAP.js';
 
 // @see https://github.com/cinar/indicatorts/blob/main/src/indicator/volume/volumeWeightedAveragePrice.test.ts
@@ -23,6 +23,36 @@ describe('VWAP', () => {
   });
 
   describe('replace', () => {
+    const traded = {close: 10, high: 10, low: 10, volume: 100};
+    const untraded = {close: 20, high: 20, low: 20, volume: 0};
+
+    it('withdraws the first result when all trades are removed', () => {
+      expectReplacementMatchesReplay({
+        create: () => new VWAP(),
+        divergentInput: traded,
+        inputs: [untraded, traded],
+        replacementIndex: 0,
+      });
+    });
+
+    it('reports the first signal when the correction adds the first trades', () => {
+      expectReplacementMatchesReplay({
+        create: () => new VWAP(),
+        divergentInput: untraded,
+        inputs: [traded, untraded],
+        replacementIndex: 0,
+      });
+    });
+
+    it('preserves smaller earlier trades when correcting a very large one', () => {
+      expectReplacementMatchesReplay({
+        create: () => new VWAP(),
+        divergentInput: {...traded, volume: 1e20},
+        inputs: [traded, untraded, traded],
+        replacementIndex: 1,
+      });
+    });
+
     it('replaces the most recently added value', () => {
       const vwap = new VWAP();
 

@@ -31,21 +31,9 @@ import type {Notifier} from './notify/Notifier.js';
 import {StopFillReporter} from './notify/StopFillReporter.js';
 import type {MessagingPlatform} from './platform/index.js';
 import {TelegramPlatform} from './platform/TelegramPlatform.js';
-import {
-  PlatformDispatcher,
-  ReportScheduler,
-  StrategyMonitor,
-  WatchMonitor,
-  restartAccountSessions,
-} from './service/index.js';
+import {AccountLifecycle, PlatformDispatcher} from './service/index.js';
 
-interface Monitors {
-  watchMonitor: WatchMonitor;
-  strategyMonitor: StrategyMonitor;
-  reportScheduler: ReportScheduler;
-}
-
-function registerCommands(platform: MessagingPlatform, monitors: Monitors): void {
+function registerCommands(platform: MessagingPlatform, lifecycle: AccountLifecycle): void {
   platform.registerCommand('help', async ctx => {
     const lines = platform.commandList.map((cmd, index) => `${index + 1}. ${cmd}`);
     const answer = `I am supporting the following commands:\n${lines.join('\n')}`;
@@ -53,7 +41,7 @@ function registerCommands(platform: MessagingPlatform, monitors: Monitors): void
   });
 
   platform.registerCommand('accountAdd', async ctx => {
-    const result = await accountAdd(ctx.content, ctx.senderId);
+    const result = await accountAdd(ctx.content, ctx.senderId, lifecycle);
 
     if (result) {
       await ctx.reply(result);
@@ -61,12 +49,8 @@ function registerCommands(platform: MessagingPlatform, monitors: Monitors): void
   });
 
   platform.registerCommand('accountEdit', async ctx => {
-    const result = await accountEdit(ctx.content, ctx.senderId);
+    const result = await accountEdit(ctx.content, ctx.senderId, lifecycle);
     await ctx.reply(result.message);
-
-    if (result.accountId !== undefined) {
-      await restartAccountSessions(result.accountId, monitors.strategyMonitor, monitors.watchMonitor);
-    }
   });
 
   platform.registerCommand('accountList', async ctx => {
@@ -74,11 +58,7 @@ function registerCommands(platform: MessagingPlatform, monitors: Monitors): void
   });
 
   platform.registerCommand('accountRemove', async ctx => {
-    const result = await accountRemove(ctx.content, ctx.senderId);
-
-    if (result) {
-      await ctx.reply(result);
-    }
+    await ctx.reply(await accountRemove(ctx.content, ctx.senderId, lifecycle));
   });
 
   platform.registerCommand('accountTime', async ctx => {
@@ -119,7 +99,7 @@ function registerCommands(platform: MessagingPlatform, monitors: Monitors): void
 
     if (result.watch) {
       try {
-        await monitors.watchMonitor.subscribeToWatch(result.watch);
+        await lifecycle.watchMonitor.subscribeToWatch(result.watch);
       } catch (error) {
         logger.error({err: error}, 'Error subscribing to new watch');
       }
@@ -135,7 +115,7 @@ function registerCommands(platform: MessagingPlatform, monitors: Monitors): void
     await ctx.reply(result.message);
 
     if (result.watchId) {
-      monitors.watchMonitor.unsubscribeFromWatch(result.watchId);
+      lifecycle.watchMonitor.unsubscribeFromWatch(result.watchId);
     }
   });
 
@@ -145,7 +125,7 @@ function registerCommands(platform: MessagingPlatform, monitors: Monitors): void
 
     if (result.strategy) {
       try {
-        await monitors.strategyMonitor.subscribeToStrategy(result.strategy);
+        await lifecycle.strategyMonitor.subscribeToStrategy(result.strategy);
       } catch (error) {
         logger.error({err: error}, 'Error starting strategy');
       }
@@ -166,7 +146,7 @@ function registerCommands(platform: MessagingPlatform, monitors: Monitors): void
 
     if (result.strategy) {
       try {
-        await monitors.strategyMonitor.subscribeToStrategy(result.strategy);
+        await lifecycle.strategyMonitor.subscribeToStrategy(result.strategy);
       } catch (error) {
         logger.error({err: error}, 'Error starting copied strategy');
       }
@@ -179,7 +159,7 @@ function registerCommands(platform: MessagingPlatform, monitors: Monitors): void
 
   platform.registerCommand('strategyRemove', async ctx => {
     const result = await strategyRemove(ctx.content, ctx.senderId, strategyId =>
-      monitors.strategyMonitor.unsubscribeFromStrategy(strategyId)
+      lifecycle.strategyMonitor.unsubscribeFromStrategy(strategyId)
     );
     await ctx.reply(result.message);
   });
@@ -190,7 +170,7 @@ function registerCommands(platform: MessagingPlatform, monitors: Monitors): void
 
     if (result.report?.intervalMs) {
       try {
-        monitors.reportScheduler.scheduleReport(result.report, {runImmediately: true});
+        lifecycle.reportScheduler.scheduleReport(result.report, {runImmediately: true});
       } catch (error) {
         logger.error({err: error}, 'Error scheduling report');
       }
@@ -206,7 +186,7 @@ function registerCommands(platform: MessagingPlatform, monitors: Monitors): void
     await ctx.reply(result.message);
 
     if (result.reportId) {
-      monitors.reportScheduler.unscheduleReport(result.reportId);
+      lifecycle.reportScheduler.unscheduleReport(result.reportId);
     }
   });
 
@@ -243,17 +223,21 @@ export async function startServer() {
   }
 
   const dispatcher = new PlatformDispatcher(platforms);
-  const monitors: Monitors = {
-    reportScheduler: new ReportScheduler(dispatcher),
-    strategyMonitor: new StrategyMonitor(dispatcher),
-    watchMonitor: new WatchMonitor(dispatcher),
-  };
+  const notifiers: Notifier[] = [new ChatNotifier(dispatcher)];
+  const {GMAIL_ADDRESS, GMAIL_APP_PASSWORD, GMAIL_OWNER_ID} = process.env;
+  if (GMAIL_ADDRESS && GMAIL_APP_PASSWORD && GMAIL_OWNER_ID) {
+    const mailer = nodemailer.createTransport({
+      auth: {pass: GMAIL_APP_PASSWORD, user: GMAIL_ADDRESS},
+      service: 'Gmail',
+    });
+    notifiers.push(new EmailNotifier(mailer, GMAIL_ADDRESS, GMAIL_OWNER_ID));
+  }
+  const stopFills = new StopFillReporter(notifiers);
+  const lifecycle = new AccountLifecycle(dispatcher, stopFills);
 
   for (const [, platform] of platforms) {
-    registerCommands(platform, monitors);
-    platform.setReportScheduler?.(monitors.reportScheduler);
-    platform.setWatchMonitor?.(monitors.watchMonitor);
-    platform.setStrategyMonitor?.(monitors.strategyMonitor);
+    registerCommands(platform, lifecycle);
+    platform.setAccountLifecycle?.(lifecycle);
   }
 
   /*
@@ -270,39 +254,28 @@ export async function startServer() {
    * (e.g. an Alpaca "connection limit exceeded" retry loop) cannot block
    * the others or the command surface.
    */
-  monitors.watchMonitor.start().catch((error: unknown) => {
+  lifecycle.watchMonitor.start().catch((error: unknown) => {
     logger.error({err: error}, 'Error starting watch monitor');
   });
 
-  monitors.strategyMonitor.start().catch((error: unknown) => {
+  lifecycle.strategyMonitor.start().catch((error: unknown) => {
     logger.error({err: error}, 'Error starting strategy monitor');
   });
 
-  // Every channel a stop fill is told through; adding one is a line here.
-  const notifiers: Notifier[] = [new ChatNotifier(dispatcher)];
-  const {GMAIL_ADDRESS, GMAIL_APP_PASSWORD, GMAIL_OWNER_ID} = process.env;
-  if (GMAIL_ADDRESS && GMAIL_APP_PASSWORD && GMAIL_OWNER_ID) {
-    const mailer = nodemailer.createTransport({
-      auth: {pass: GMAIL_APP_PASSWORD, user: GMAIL_ADDRESS},
-      service: 'Gmail',
-    });
-    notifiers.push(new EmailNotifier(mailer, GMAIL_ADDRESS, GMAIL_OWNER_ID));
-  }
-  const stopFills = new StopFillReporter(notifiers);
   stopFills.start().catch((error: unknown) => {
     logger.error({err: error}, 'Error starting stop-fill reports');
   });
 
-  monitors.reportScheduler.start().catch((error: unknown) => {
+  lifecycle.reportScheduler.start().catch((error: unknown) => {
     logger.error({err: error}, 'Error starting report scheduler');
   });
 
   // Graceful shutdown
   const shutdown = async () => {
     try {
-      monitors.watchMonitor.stop();
-      await monitors.strategyMonitor.stop();
-      monitors.reportScheduler.stop();
+      lifecycle.watchMonitor.stop();
+      await lifecycle.strategyMonitor.stop();
+      lifecycle.reportScheduler.stop();
       stopFills.stop();
 
       for (const platform of platforms.values()) {

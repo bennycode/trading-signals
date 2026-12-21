@@ -216,12 +216,14 @@ export abstract class TrendIndicatorSeries<
   protected abstract calculateSignalState(result?: number | null | undefined): SignalState;
   #signalState?: SignalState;
   #previousSignalState?: SignalState;
+  #signalBeforePrevious?: SignalState;
 
   protected override setResult(value: number, replace: boolean) {
     const result = super.setResult(value, replace);
 
     // A replacement keeps the state of the bar before the replaced one
     if (!replace) {
+      this.#signalBeforePrevious = this.#previousSignalState;
       this.#previousSignalState = this.#signalState ?? this.calculateSignalState(undefined);
     }
 
@@ -237,6 +239,8 @@ export abstract class TrendIndicatorSeries<
   protected override rollbackLastResult(): void {
     super.rollbackLastResult();
     this.#signalState = this.#previousSignalState;
+    // Restore the comparison behind the earlier signal's hasChanged flag too.
+    this.#previousSignalState = this.#signalBeforePrevious;
   }
 
   getSignal(): {

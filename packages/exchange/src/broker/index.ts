@@ -1,3 +1,4 @@
+export {AmbiguousOrderError} from './AmbiguousOrderError.js';
 export * from './TradingPair.js';
 export * from './Broker.js';
 export type {ExitPriceEntry, ExitPriceOptions, ProfitableExitPrice} from './profitableExitPrice.js';

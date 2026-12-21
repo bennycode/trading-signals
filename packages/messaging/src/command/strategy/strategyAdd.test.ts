@@ -22,6 +22,7 @@ function accountOn(exchange: string): AccountAttributes {
   return {
     apiKey: 'k',
     apiSecret: 's',
+    brokerAccountId: null,
     createdAt: null,
     exchange,
     id: 3,

@@ -1,7 +1,9 @@
-import {describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {FakeAlpacaSocket as FakeSocket} from '../../fixtures/FakeAlpacaSocket.js';
+import {getAlpacaClient} from './getAlpacaClient.js';
+import {getAlpacaMarketData} from './getAlpacaMarketData.js';
 import {TradingPair} from '../TradingPair.js';
 import type {AlpacaAPI} from './api/AlpacaAPI.js';
-import type * as AlpacaWebSocketModule from './AlpacaWebSocket.js';
 
 const mockMethods = {
   // An empty response means "not a crypto symbol", so the pairs below are treated as stocks.
@@ -19,19 +21,6 @@ vi.mock(import('./api/AlpacaAPI.js'), () => ({
     getStockBarsLatest = mockMethods.getStockBarsLatest;
   } as unknown as typeof AlpacaAPI,
 }));
-
-const mockWebSocket = {
-  connect: vi.fn<(credentials: unknown, source: string) => Promise<{connectionId: string}>>().mockResolvedValue({
-    connectionId: 'connection-1',
-  }),
-  subscribeToBars: vi.fn(),
-  unsubscribeFromBars: vi.fn(),
-};
-
-vi.mock(
-  import('./AlpacaWebSocket.js'),
-  () => ({alpacaWebSocket: mockWebSocket}) as unknown as typeof AlpacaWebSocketModule
-);
 
 const {AlpacaMarketData} = await import('./AlpacaMarketData.js');
 
@@ -119,22 +108,154 @@ describe('AlpacaMarketData', () => {
 
   // Sequential: the tests share one mocked API, so a queued probe result must not land in the other test.
   describe('watchCandles', {concurrent: false}, () => {
+    const start = '2025-12-01T00:00:00.000Z';
+
+    beforeEach(() => {
+      FakeSocket.opened = [];
+      FakeSocket.holdLogins = false;
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.stubGlobal('WebSocket', FakeSocket);
+    });
+
+    afterEach(() => vi.unstubAllGlobals());
+
     const watch = async () => {
       const marketData = new AlpacaMarketData(credentials);
-      await marketData.watchCandles(pair, 60_000, '2025-12-01T00:00:00.000Z');
-      return mockWebSocket.connect.mock.calls.at(-1)?.[1];
+      await marketData.watchCandles(pair, 60_000, start);
+      marketData.disconnect();
+      return FakeSocket.opened[0]?.url;
     };
 
     it('streams SIP when the subscription allows it', async () => {
       mockMethods.getStockBarsLatest.mockResolvedValue({bars: {}});
 
-      expect(await watch()).toBe('v2/sip');
+      expect(await watch()).toBe('wss://stream.data.alpaca.markets/v2/sip');
     });
 
     it('falls back to the IEX stream without a SIP subscription', async () => {
       mockMethods.getStockBarsLatest.mockRejectedValue(new Error('subscription does not permit'));
 
-      expect(await watch()).toBe('v2/iex');
+      expect(await watch()).toBe('wss://stream.data.alpaca.markets/v2/iex');
+    });
+
+    it('keeps a shared symbol streaming until the last account leaves, without disturbing another symbol', async () => {
+      mockMethods.getStockBarsLatest.mockResolvedValue({bars: {}});
+      const feed = {...credentials, apiKey: 'shared-feed'};
+      const first = new AlpacaMarketData(feed);
+      const second = new AlpacaMarketData(feed);
+      const [firstTopic, secondTopic] = await Promise.all([
+        first.watchCandles(pair, 60_000, start),
+        second.watchCandles(pair, 60_000, start),
+      ]);
+      const otherTopic = await first.watchCandles(new TradingPair('MSFT', 'USD'), 60_000, start);
+      const firstEmit = vi.spyOn(first, 'emit');
+      const secondHeard = vi.fn();
+      const otherHeard = vi.fn();
+      second.on(secondTopic, secondHeard);
+      first.on(otherTopic, otherHeard);
+
+      expect(FakeSocket.opened).toHaveLength(1);
+      const socket = FakeSocket.opened[0]!;
+      socket.bar('AAPL');
+      expect(firstEmit).toHaveBeenCalledWith(firstTopic, expect.objectContaining({base: 'AAPL'}));
+      expect(secondHeard).toHaveBeenCalledTimes(1);
+      expect(otherHeard).not.toHaveBeenCalled();
+
+      first.unwatchCandles(firstTopic);
+      first.unwatchCandles(firstTopic);
+      expect(socket.requests).toEqual([
+        {action: 'subscribe', bars: ['AAPL']},
+        {action: 'subscribe', bars: ['MSFT']},
+      ]);
+      socket.bar('AAPL');
+      expect(firstEmit, 'the removed topic no longer processes bars').toHaveBeenCalledTimes(1);
+      expect(secondHeard).toHaveBeenCalledTimes(2);
+
+      second.disconnect();
+      expect(socket.requests.at(-1)).toEqual({action: 'unsubscribe', bars: ['AAPL']});
+      socket.bar('AAPL');
+      socket.bar('MSFT');
+      expect(secondHeard).toHaveBeenCalledTimes(2);
+      expect(otherHeard).toHaveBeenCalledTimes(1);
+      first.disconnect();
+      expect(socket.requests.at(-1)).toEqual({action: 'unsubscribe', bars: ['MSFT']});
+      expect(socket.closed).toBe(true);
+      expect(FakeSocket.opened).toHaveLength(1);
+    });
+
+    it('restores only the symbols still owned when a dropped connection returns', async () => {
+      mockMethods.getStockBarsLatest.mockResolvedValue({bars: {}});
+      const data = new AlpacaMarketData(credentials);
+      const left = await data.watchCandles(pair, 60_000, start);
+      const stayed = await data.watchCandles(new TradingPair('MSFT', 'USD'), 60_000, start);
+      const heard = vi.fn();
+      data.on(stayed, heard);
+      FakeSocket.holdLogins = true;
+      const stale = FakeSocket.opened[0]!;
+      stale.close();
+      data.unwatchCandles(left);
+      const current = FakeSocket.opened[1]!;
+      current.authorize();
+      expect(current.requests).toEqual([{action: 'subscribe', bars: ['MSFT']}]);
+      stale.bar('MSFT');
+      current.bar('MSFT');
+      expect(heard).toHaveBeenCalledOnce();
+      data.disconnect();
+      data.disconnect();
+      expect(FakeSocket.opened.map(s => s.closed)).toEqual([true, true]);
+    });
+
+    it('leaves other users of an injected feed alone, including during login', async () => {
+      mockMethods.getStockBarsLatest.mockResolvedValue({bars: {}});
+      FakeSocket.holdLogins = true;
+      const feed = getAlpacaMarketData(credentials);
+      const broker = getAlpacaClient({...credentials, marketData: feed});
+      const cancelled = broker.watchCandles(pair, 60_000, start);
+      const active = feed.watchCandles(new TradingPair('MSFT', 'USD'), 60_000, start);
+      await vi.waitFor(() => expect(FakeSocket.opened).toHaveLength(1));
+      broker.disconnect();
+      await expect(cancelled).rejects.toThrow('cancelled');
+      const socket = FakeSocket.opened[0]!;
+      socket.authorize();
+      const topic = await active;
+      expect(socket.requests).toEqual([{action: 'subscribe', bars: ['MSFT']}]);
+      const brokerTopic = await broker.watchCandles(pair, 60_000, start);
+      broker.on(brokerTopic, vi.fn());
+      broker.disconnect();
+      broker.disconnect();
+      expect(broker.listenerCount(brokerTopic)).toBe(0);
+      expect(socket.requests.at(-1)).toEqual({action: 'unsubscribe', bars: ['AAPL']});
+      expect(socket.closed).toBe(false);
+      const heard = vi.fn();
+      feed.on(topic, heard);
+      socket.bar('MSFT');
+      expect(heard).toHaveBeenCalledOnce();
+      feed.disconnect();
+      expect(socket.closed).toBe(true);
+    });
+
+    it('keeps process shutdown under application control', () => {
+      const signals = process.listenerCount('SIGINT');
+      getAlpacaClient(credentials);
+      getAlpacaMarketData(credentials);
+      expect(process.listenerCount('SIGINT')).toBe(signals);
+    });
+
+    it('can retry the last unsubscribe when the socket fails to send it', async () => {
+      mockMethods.getStockBarsLatest.mockResolvedValue({bars: {}});
+      const data = new AlpacaMarketData({...credentials, apiKey: 'retry-feed'});
+      const topic = await data.watchCandles(pair, 60_000, start);
+      const socket = FakeSocket.opened[0]!;
+      vi.spyOn(socket, 'send').mockImplementationOnce(() => {
+        throw new Error('Send failed');
+      });
+
+      expect(() => data.unwatchCandles(topic)).toThrow('Send failed');
+      data.unwatchCandles(topic);
+      expect(socket.requests).toEqual([
+        {action: 'subscribe', bars: ['AAPL']},
+        {action: 'unsubscribe', bars: ['AAPL']},
+      ]);
     });
   });
 

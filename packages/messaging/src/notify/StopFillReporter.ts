@@ -34,7 +34,7 @@ export class StopFillReporter {
   readonly #newsOf: NewsLookup;
   readonly #watching = new Map<number, {credentials: string; stop: () => void}>();
   /** The keys each account is being started with, while it is. */
-  readonly #starting = new Map<number, string>();
+  readonly #starting = new Map<number, {credentials: string}>();
   #stopped = false;
   #timer: NodeJS.Timeout | undefined;
 
@@ -62,19 +62,36 @@ export class StopFillReporter {
   stop(): void {
     this.#stopped = true;
     clearInterval(this.#timer);
-    for (const watching of this.#watching.values()) {
-      watching.stop();
+    this.#starting.clear();
+    for (const accountId of this.#watching.keys()) {
+      this.stopForAccount(accountId);
     }
-    this.#watching.clear();
+  }
+
+  /** Release this account immediately, including a subscription still waiting for its topic. */
+  stopForAccount(accountId: number): void {
+    this.#starting.delete(accountId);
+    this.#watching.get(accountId)?.stop();
+    this.#watching.delete(accountId);
+  }
+
+  /** Switch to the validated keys without waiting for the next periodic sync. */
+  async restartForAccount(account: AccountAttributes): Promise<void> {
+    this.stopForAccount(account.id);
+    if (!this.#stopped && account.exchange !== IbkrBroker.NAME) {
+      await this.#start(account);
+    }
   }
 
   /** Follows every account there is now, and lets go of one removed or given new keys. */
   async sync(): Promise<void> {
+    if (this.#stopped) {
+      return;
+    }
     const accounts = this.#accounts();
     for (const [accountId, watching] of this.#watching) {
       if (!accounts.some(account => account.id === accountId && credentialsOf(account) === watching.credentials)) {
-        watching.stop();
-        this.#watching.delete(accountId);
+        this.stopForAccount(accountId);
       }
     }
     // Each started on its own, so an account whose broker does not answer holds up no other.
@@ -82,37 +99,39 @@ export class StopFillReporter {
       accounts
         .filter(account => account.exchange !== IbkrBroker.NAME && !this.#watching.has(account.id))
         // A start still under way for the same keys is waited for, not started again; one for old keys is not.
-        .filter(account => this.#starting.get(account.id) !== credentialsOf(account))
-        .map(async account => {
-          const credentials = credentialsOf(account);
-          this.#starting.set(account.id, credentials);
-          try {
-            const stop = await this.#watch(account);
-            // The account may have been removed, given new keys, or the reporter stopped, while it started.
-            const current = this.#starting.get(account.id) === credentials && !this.#stopped;
-            if (
-              current &&
-              credentialsOf(this.#accounts().find(each => each.id === account.id) ?? account) === credentials
-            ) {
-              this.#watching.set(account.id, {credentials, stop});
-            } else {
-              stop();
-            }
-          } catch (error) {
-            logger.warn({accountId: account.id, err: error}, 'Stop fills of the account are not reported');
-          } finally {
-            if (this.#starting.get(account.id) === credentials) {
-              this.#starting.delete(account.id);
-            }
-          }
-        })
+        .filter(account => this.#starting.get(account.id)?.credentials !== credentialsOf(account))
+        .map(account => this.#start(account))
     );
   }
 
-  /** Starts watching the account's fills, and returns the call that stops it. */
-  async #watch(account: AccountAttributes): Promise<() => void> {
-    const broker = this.#brokerOf(account);
-    const topic = await broker.watchOrders();
+  async #start(account: AccountAttributes): Promise<void> {
+    const {id} = account;
+    const pending = {credentials: credentialsOf(account)};
+    this.#starting.set(id, pending);
+    try {
+      const broker = this.#brokerOf(account);
+      const topic = await broker.watchOrders();
+      // Only the latest start may keep a subscription, and only while its account still exists.
+      try {
+        const current = this.#starting.get(id) === pending && this.#accounts().find(each => each.id === id);
+        if (current && credentialsOf(current) === pending.credentials) {
+          this.#watching.set(id, {...pending, stop: this.#listen(account, broker, topic)});
+        }
+      } finally {
+        if (this.#starting.get(id) !== pending || !this.#watching.has(id)) {
+          broker.unwatchOrders(topic);
+        }
+      }
+    } catch (error) {
+      logger.warn({accountId: id, err: error}, 'Stop fills of the account are not reported');
+    } finally {
+      if (this.#starting.get(id) === pending) {
+        this.#starting.delete(id);
+      }
+    }
+  }
+
+  #listen(account: AccountAttributes, broker: FillBroker, topic: string): () => void {
     const heard = (fill: Fill) => {
       if (isStopSale(fill)) {
         this.#report(account, fill).catch((error: unknown) =>
@@ -125,8 +144,9 @@ export class StopFillReporter {
     broker.on(topic, heard);
     broker.on('error', failed);
     return () => {
-      broker.off('error', failed);
       broker.unwatchOrders(topic);
+      broker.off(topic, heard);
+      broker.off('error', failed);
     };
   }
 

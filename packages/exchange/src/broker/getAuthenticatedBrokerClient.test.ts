@@ -53,4 +53,19 @@ describe('getAuthenticatedBrokerClient', {concurrent: false}, () => {
     await expect(failure).rejects.toBeInstanceOf(SimplifiedHttpError);
     await expect(failure).rejects.toMatchObject({status: 401});
   });
+
+  it.each([
+    {apiKey: '', apiSecret: ''},
+    {apiKey: 'username', apiSecret: ''},
+    {apiKey: '', apiSecret: 'password'},
+  ])('refuses credentialless IBKR enrollment before using an active session', async credentials => {
+    await expect(
+      getAuthenticatedBrokerClient({
+        ...credentials,
+        exchangeId: 'InteractiveBrokers',
+        isPaper: true,
+      })
+    ).rejects.toThrow(/requires both its username and password/);
+    expect(getBrokerClientMock).not.toHaveBeenCalled();
+  });
 });

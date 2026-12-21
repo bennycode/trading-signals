@@ -4,6 +4,7 @@ import {
   OrderType,
   TradingPair,
   getFilledBaseAmount,
+  getGicsSector,
   type PendingStopLimitOrder,
   type PendingStopOrder,
 } from '@typedtrader/exchange';
@@ -99,12 +100,22 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
       case 'candles':
         return {json: await broker.getRecentCandles(pair, count, interval)};
       case 'health': {
+        /*
+         * Left unnamed, an S&P 500 member is measured against the SPDR fund of its GICS sector. Those
+         * funds trade in USD, so a listing in another currency stays without a benchmark. The lookup
+         * goes by market symbol, so a broker's own name for the stock finds its sector too.
+         */
+        const benchmark =
+          values.benchmark ??
+          (counter === 'USD' ? getGicsSector((await broker.toSymbolPair(pair)).base)?.etf : undefined);
         const report = await scoreChartHealth(broker, pair, {
           asOf: values.date,
-          benchmark: values.benchmark === undefined ? undefined : new TradingPair(values.benchmark, counter),
+          benchmark: benchmark === undefined ? undefined : new TradingPair(benchmark, counter),
           count,
         });
-        return values.table ? {text: formatHealthReport(pair.base, report)} : {json: report};
+        return values.table
+          ? {text: formatHealthReport(pair.base, report, benchmark)}
+          : {json: {...report, benchmark: benchmark ?? null}};
       }
       case 'rules':
         return {json: await broker.getTradingRules(pair)};
@@ -224,7 +235,11 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
           stopPrice: move.stopPrice,
         });
 
-        return {json: {moved: true, ...move, orderId: replacement.id}};
+        /*
+         * The size comes from the replacement rather than the plan, which is what a venue that caps
+         * the decimals of a quantity actually accepted.
+         */
+        return {json: {moved: true, ...move, orderId: replacement.id, size: replacement.size}};
       }
       case 'cancel':
         if (values.all) {

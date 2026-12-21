@@ -1,6 +1,7 @@
 import {describe, it, expect, vi, beforeEach, onTestFinished} from 'vitest';
 import {OrderPosition, OrderSide} from '@typedtrader/exchange';
 import {AccountLedger, AccountRuntime} from 'trading-strategies';
+import {SqliteOrderJournal} from '../database/models/AccountLedgerStores.js';
 import {logger} from '../logger.js';
 import type * as Exchange from '@typedtrader/exchange';
 import type {Fill, getBrokerClient, TradingPair} from '@typedtrader/exchange';
@@ -216,6 +217,152 @@ describe('StrategyMonitor.restartForAccount', {concurrent: false}, () => {
     expect(stop).not.toHaveBeenCalled();
     expect(mockStrategyModel.findByPk).not.toHaveBeenCalled();
     expect(mockStrategyModel.updateState).not.toHaveBeenCalled();
+  });
+});
+
+describe('StrategyMonitor.stopForAccount', {concurrent: false}, () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockAccountModel.findByPk.mockImplementation((id: number) => ({
+      apiKey: 'key',
+      apiSecret: 'secret',
+      exchange: 'Alpaca',
+      id,
+      isPaper: true,
+      userId: 'telegram:42',
+    }));
+    mockStrategyModel.findByAccountIds.mockReturnValue([]);
+    mockStrategyModel.findByPk.mockImplementation(id => createStrategyRow({id}));
+  });
+
+  it('stops both kinds of strategy and closes only the removed account, leaving deletion to the caller', async () => {
+    const {stop} = stubCandleRuns();
+    const stopPortfolio = vi.fn();
+    const add = vi.spyOn(AccountRuntime.prototype, 'add').mockReturnValue(stopPortfolio);
+    const close = vi.spyOn(AccountLedger.prototype, 'stop');
+    onTestFinished(() => add.mockRestore());
+    onTestFinished(() => close.mockRestore());
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+    await monitor.subscribeToStrategy(createStrategyRow({id: 5}));
+    await monitor.subscribeToStrategy(
+      createStrategyRow({config: '{}', id: 6, pair: '*', strategyName: '@typedtrader/strategy-momentum-portfolio'})
+    );
+    await monitor.subscribeToStrategy(createStrategyRow({accountId: 8, id: 7}));
+
+    await monitor.stopForAccount(7);
+
+    expect(stop).toHaveBeenCalledExactlyOnceWith({cancelOpenOrders: true});
+    expect(stopPortfolio).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+    expect(mockStrategyModel.destroy).not.toHaveBeenCalled();
+    await monitor.stop();
+    expect(stop).toHaveBeenLastCalledWith({cancelOpenOrders: false});
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits for a pending start and blocks later starts and restarts until account removal finishes', async () => {
+    const {addOnCandles, stop} = stubCandleRuns();
+    const run = Promise.withResolvers<typeof stop>();
+    addOnCandles.mockReturnValueOnce(run.promise);
+    const removing = new Set<number>();
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()), removing);
+    const starting = monitor.subscribeToStrategy(createStrategyRow({id: 5}));
+    await vi.waitFor(() => expect(addOnCandles).toHaveBeenCalled());
+
+    // A duplicate from startup must not overwrite the pending run that removal needs to wait for.
+    await monitor.subscribeToStrategy(createStrategyRow({id: 5}));
+    removing.add(7);
+    const stopping = monitor.stopForAccount(7);
+    await monitor.subscribeToStrategy(createStrategyRow({id: 6}));
+    await monitor.restartForAccount(7);
+    run.resolve(stop);
+    await Promise.all([starting, stopping]);
+
+    expect(addOnCandles).toHaveBeenCalledOnce();
+    expect(stop).toHaveBeenCalledExactlyOnceWith({cancelOpenOrders: true});
+  });
+
+  it('does not revive a strategy when an earlier credential restart finishes during removal', async () => {
+    const {addOnCandles, stop} = stubCandleRuns();
+    const removing = new Set<number>();
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()), removing);
+    const row = createStrategyRow();
+    mockStrategyModel.findByAccountIds.mockReturnValue([row]);
+    await monitor.subscribeToStrategy(row);
+    const paused = Promise.withResolvers<void>();
+    stop.mockReturnValueOnce(paused.promise);
+    const restarting = monitor.restartForAccount(7);
+    await vi.waitFor(() => expect(stop).toHaveBeenCalled());
+
+    removing.add(7);
+    const stopping = monitor.stopForAccount(7);
+    paused.resolve();
+    await Promise.all([restarting, stopping]);
+
+    expect(addOnCandles).toHaveBeenCalledOnce();
+    expect(stop).toHaveBeenCalledExactlyOnceWith({cancelOpenOrders: false});
+  });
+
+  it('keeps the session and runtime for retry if a credential restart fails to stop them during removal', async () => {
+    const {addOnCandles, stop} = stubCandleRuns();
+    const close = vi.spyOn(AccountLedger.prototype, 'stop');
+    onTestFinished(() => close.mockRestore());
+    const removing = new Set<number>();
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()), removing);
+    const row = createStrategyRow();
+    mockStrategyModel.findByAccountIds.mockReturnValue([row]);
+    await monitor.subscribeToStrategy(row);
+    const paused = Promise.withResolvers<void>();
+    stop.mockReturnValueOnce(paused.promise);
+    const first = monitor.restartForAccount(7);
+    await vi.waitFor(() => expect(stop).toHaveBeenCalled());
+    const second = monitor.restartForAccount(7);
+    removing.add(7);
+    const stopping = monitor.stopForAccount(7);
+
+    paused.reject(new Error('could not stop'));
+    await Promise.all([first, second, stopping].map(task => expect(task).rejects.toThrow('could not stop')));
+    expect(close).not.toHaveBeenCalled();
+    expect(addOnCandles).toHaveBeenCalledOnce();
+
+    await monitor.stopForAccount(7);
+    expect(stop.mock.calls).toEqual([[{cancelOpenOrders: false}], [{cancelOpenOrders: true}]]);
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('only reconnects inactive strategies with journaled orders, and propagates an unconfirmed cancel', async () => {
+    const journal = vi
+      .spyOn(SqliteOrderJournal.prototype, 'all')
+      .mockResolvedValue([
+        {clientOrderId: 'c1', instrument: 'BTC/USD', slot: 'entry', status: 'placing', strategyId: '5', writtenAt: 1},
+      ]);
+    const clear = vi.spyOn(AccountRuntime.prototype, 'clear').mockRejectedValue(new Error('still being cancelled'));
+    onTestFinished(() => journal.mockRestore());
+    onTestFinished(() => clear.mockRestore());
+    mockStrategyModel.findByAccountIds.mockReturnValue([createStrategyRow({id: 4}), createStrategyRow({id: 5})]);
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+
+    await expect(monitor.stopForAccount(7)).rejects.toThrow('still being cancelled');
+
+    expect(clear).toHaveBeenCalledExactlyOnceWith('5', expect.anything());
+    expect(mockStrategyModel.destroy).not.toHaveBeenCalled();
+  });
+
+  it('can retry a failed strategy stop and a failed account teardown', async () => {
+    const {stop} = stubCandleRuns();
+    const close = vi.spyOn(AccountLedger.prototype, 'stop').mockRejectedValueOnce(new Error('failed to disconnect'));
+    onTestFinished(() => close.mockRestore());
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+    await monitor.subscribeToStrategy(createStrategyRow());
+    stop.mockRejectedValueOnce(new Error('still being cancelled'));
+
+    await expect(monitor.stopForAccount(7)).rejects.toThrow('still being cancelled');
+    expect(close).not.toHaveBeenCalled();
+    await expect(monitor.stopForAccount(7)).rejects.toThrow('failed to disconnect');
+    await monitor.stopForAccount(7);
+
+    expect(stop).toHaveBeenCalledTimes(2);
+    expect(close).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -718,6 +865,17 @@ describe('StrategyMonitor.start', {concurrent: false}, () => {
       isPaper: true,
       userId: 'telegram:42',
     });
+  });
+
+  it('does not announce a strategy skipped because its account is being removed', async () => {
+    mockStrategyModel.findAllOrderedById.mockReturnValue([createStrategyRow()]);
+    const dispatcher = new PlatformDispatcher(new Map());
+    const send = vi.spyOn(dispatcher, 'sendToAccount').mockResolvedValue(true);
+    const monitor = new StrategyMonitor(dispatcher, new Set([7]));
+
+    await monitor.start();
+
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('tells the user why a strategy could not start', async () => {

@@ -1,5 +1,6 @@
 import Big from 'big.js';
 import {describe, expect, it, vi} from 'vitest';
+import {AmbiguousOrderError} from './AmbiguousOrderError.js';
 import {BrokerMock} from './BrokerMock.js';
 import {
   type Broker,
@@ -124,6 +125,19 @@ describe('Broker.replaceStopOrder', () => {
     });
   });
 
+  it('does not place another stop if the replacement may already be working', async () => {
+    const broker = new StopBroker();
+    const failure = new AmbiguousOrderError({cause: new Error('socket hang up'), operation: 'stop replacement'});
+    broker.placeStopLimit.mockRejectedValueOnce(failure);
+
+    await expect(broker.replaceStopOrder(PAIR, RESTING_STOP_LIMIT, {price: '319.54', stopPrice: '340'})).rejects.toBe(
+      failure
+    );
+
+    expect(broker.placeStopLimit).toHaveBeenCalledTimes(1);
+    expect(broker.placeStop).not.toHaveBeenCalled();
+  });
+
   it('puts the original stop back when the replacement fails', async () => {
     const broker = new StopBroker();
     broker.placeStopLimit.mockRejectedValueOnce(new Error('price-too-far'));
@@ -141,6 +155,26 @@ describe('Broker.replaceStopOrder', () => {
       size: '6',
       stopPrice: '335.52',
     });
+  });
+
+  it('says so when the restored stop covers less than the one it replaces', async () => {
+    const broker = new StopBroker();
+    broker.placeStopLimit
+      .mockRejectedValueOnce(new Error('price-too-far'))
+      .mockImplementationOnce(async (pair, options) => ({
+        id: '2',
+        pair,
+        price: options.price,
+        side: options.side,
+        size: '5.9999',
+        stopPrice: options.stopPrice,
+        type: 'STOP_LIMIT',
+      }));
+
+    await expect(
+      broker.replaceStopOrder(PAIR, RESTING_STOP_LIMIT, {price: '319.54', stopPrice: '340'}),
+      'the caller learns of a failed move from this error and from nowhere else'
+    ).rejects.toThrow('It covers 5.9999 rather than 6.');
   });
 
   it('restores a plain stop as a plain stop rather than promoting it to a limit', async () => {

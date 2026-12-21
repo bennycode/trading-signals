@@ -26,6 +26,8 @@ export class VWMA extends TrendIndicatorSeries<HighLowCloseVolume> {
 
   readonly #candles: HighLowCloseVolume[] = [];
   readonly #signalLine: MovingAverage;
+  #lastEmitted = false;
+  #replaceSignalReading = false;
 
   public readonly interval: number;
 
@@ -54,14 +56,23 @@ export class VWMA extends TrendIndicatorSeries<HighLowCloseVolume> {
       sumVolume += c.volume;
     }
 
+    const replacesResult = replace && this.#lastEmitted;
+    this.#lastEmitted = sumVolume !== 0;
+
     if (sumVolume === 0) {
+      if (replacesResult) {
+        this.rollbackLastResult();
+        // The moving average can replace its last input only once another reading arrives.
+        this.#replaceSignalReading = true;
+      }
       return null;
     }
 
     const vwma = sumPriceVolume / sumVolume;
-    this.#signalLine.update(vwma, replace);
+    this.#signalLine.update(vwma, replacesResult || this.#replaceSignalReading);
+    this.#replaceSignalReading = false;
 
-    return this.setResult(vwma, replace);
+    return this.setResult(vwma, replacesResult);
   }
 
   protected calculateSignalState(result: number | null | undefined) {

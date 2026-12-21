@@ -54,8 +54,10 @@
     "lint": "npm run lint:code && npm run lint:other",
     "lint:code": "oxlint .",
     "lint:other": "oxfmt --list-different",
+    "sectors:update": "tsx src/start/updateSp500Sectors.ts",
     "start": "exit 0",
-    "test": "npm run test:types && npm run test:units -- --coverage",
+    "test": "npm run test:types && npm run test:docs && npm run test:units -- --coverage",
+    "test:docs": "typescript-docs-verifier --input-files README.md src/broker/alpaca/README.md src/broker/ibkr/README.md src/broker/trading212/README.md",
     "test:mutation": "stryker run",
     "test:types": "tsc --noEmit",
     "test:units": "vitest run --passWithNoTests",
@@ -65,15 +67,16 @@
   },
   "dependencies": {
     "@types/big.js": "^7.0.0",
+    "@types/node": "^26.6.6",
     "axios": "^1.21.1",
     "axios-retry": "^4.5.0",
     "big.js": "^7.0.1",
     "ms": "4.0.0-nightly.202508271359",
-    "ts-retry-promise": "^0.8.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "playwright": "^1.65.1"
+    "playwright": "^1.65.1",
+    "read-excel-file": "^9.3.31"
   },
   "peerDependencies": {
     "playwright": "^1.0.0"

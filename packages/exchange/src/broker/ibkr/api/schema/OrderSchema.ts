@@ -144,7 +144,7 @@ const IbkrOrderSubmitEntrySchema = z.union([
  *
  * A bare object counts as one entry. IBKR wraps a success or a prompt in an array but answers a
  * rejection with the object alone, and refusing to read that turned every rejected order into an
- * `IbkrAmbiguousOrderError` — telling the caller to go and look up an order the venue had plainly
+ * `AmbiguousOrderError` — telling the caller to go and look up an order the venue had plainly
  * refused, with the reason it gave discarded.
  */
 function isEntryList(value: unknown): value is readonly unknown[] {
@@ -153,9 +153,10 @@ function isEntryList(value: unknown): value is readonly unknown[] {
 
 const toOrderSubmitEntries = (value: unknown): readonly unknown[] => (isEntryList(value) ? value : [value]);
 
-export const IbkrOrderSubmitResponseSchema = z.preprocess(toOrderSubmitEntries, z.array(IbkrOrderSubmitEntrySchema));
-
-export const IbkrOrderReplyResponseSchema = z.preprocess(toOrderSubmitEntries, z.array(IbkrOrderSubmitEntrySchema));
+export const IbkrOrderSubmitResponseSchema = z.preprocess(
+  toOrderSubmitEntries,
+  z.array(IbkrOrderSubmitEntrySchema).min(1)
+);
 
 /**
  * What a `whatif` preview reports. `commission` is IBKR's own projection for this exact order,

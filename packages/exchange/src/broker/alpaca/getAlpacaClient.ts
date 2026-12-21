@@ -1,32 +1,6 @@
-/* @see https://github.com/alpacahq/alpaca-ts/issues/106#issuecomment-1165948375 */
 import type {MarketDataSource} from '../MarketDataSource.js';
 import {AlpacaBroker} from './AlpacaBroker.js';
 import {AlpacaMarketData} from './AlpacaMarketData.js';
-
-/**
- * Tracks every (broker, owned-data-source) pair this factory has constructed so a single
- * SIGINT handler can close them all. Without this guard, repeated `getAlpacaClient()` calls
- * (e.g. one per request in a command handler) would accumulate listeners on `process` and
- * trigger duplicate disconnects.
- */
-const trackedBrokers: {broker: AlpacaBroker; ownedMarketData: AlpacaMarketData | null}[] = [];
-let sigintRegistered = false;
-
-function ensureSigintHandler() {
-  if (sigintRegistered) {
-    return;
-  }
-  sigintRegistered = true;
-  process.on('SIGINT', () => {
-    console.log('Received signal interrupt...');
-    for (const {broker, ownedMarketData} of trackedBrokers) {
-      broker.disconnect();
-      ownedMarketData?.disconnect();
-    }
-    console.log(`Sent WebSocket disconnect.`);
-    process.exit(0);
-  });
-}
 
 export function getAlpacaClient(options: {
   apiKey: string;
@@ -39,12 +13,5 @@ export function getAlpacaClient(options: {
    */
   marketData?: MarketDataSource | undefined;
 }) {
-  const ownedMarketData = options.marketData ? null : new AlpacaMarketData(options);
-  const marketData = options.marketData ?? ownedMarketData!;
-  const broker = new AlpacaBroker({...options, marketData});
-
-  trackedBrokers.push({broker, ownedMarketData});
-  ensureSigintHandler();
-
-  return broker;
+  return new AlpacaBroker({...options, marketData: options.marketData ?? new AlpacaMarketData(options)});
 }

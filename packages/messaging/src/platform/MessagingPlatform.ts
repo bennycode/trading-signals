@@ -1,3 +1,5 @@
+import type {AccountLifecycle} from '../service/AccountLifecycle.js';
+
 export interface MessageContext {
   /** Platform-prefixed sender ID, e.g. "telegram:123" */
   senderId: string;
@@ -21,9 +23,7 @@ export interface MessagingPlatform {
   stop(): Promise<void>;
   sendMessage(userId: string, text: string): Promise<void>;
   registerCommand(name: string | string[], handler: CommandHandler): void;
-  setReportScheduler?(scheduler: unknown): void;
-  setWatchMonitor?(monitor: unknown): void;
-  setStrategyMonitor?(monitor: unknown): void;
+  setAccountLifecycle?(lifecycle: AccountLifecycle): void;
   /** List of registered command names (e.g., ["/help", "/price"]) */
   readonly commandList: string[];
   /** Platform-specific metadata for info commands */

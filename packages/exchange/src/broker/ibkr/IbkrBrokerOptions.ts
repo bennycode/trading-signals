@@ -12,6 +12,11 @@ export interface IbkrBrokerOptions {
    * repo's own `npm run gateway:ibkr:op` provides.
    */
   account?: string | undefined;
+  /**
+   * IBKR's account number as established by an earlier isolated login. Credentialed clients use
+   * it to refuse an authenticated gateway belonging to another principal; enrollment omits it
+   * until the new login reveals the account.
+   */
   accountId?: string | undefined;
   gatewayUrl?: string | undefined;
   /**
@@ -80,4 +85,6 @@ export interface IbkrBrokerOptions {
    * `disconnect()` does not close it.
    */
   marketData?: MarketDataSource | undefined;
+  /** Called after account selection succeeds, so a newly established identity can be persisted. */
+  onAccountIdResolved?: ((accountId: string) => void) | undefined;
 }

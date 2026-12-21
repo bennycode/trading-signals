@@ -37,6 +37,8 @@ npm run gateway:ibkr:op   # resolves IBKR_USERNAME / IBKR_PASSWORD from 1Passwor
 IBKR's paper account has **its own username and its own account number** (`DU…`, against `U…` for the account holding real money). Paper trading means logging the gateway in as the paper user, with the gateway's login page switched to paper mode — IBKR refuses a paper username submitted in live mode, and says so only after the credentials have been sent:
 
 ```ts
+import {getIbkrClient} from '@typedtrader/exchange';
+
 const broker = getIbkrClient({
   account: process.env.IBKR_PAPER_USERNAME,
   password: process.env.IBKR_PAPER_PASSWORD,

@@ -85,7 +85,8 @@ export class TDS extends TrendIndicatorSeries<number, TradingSignals, TDSState> 
       state.setupCount = 0;
       state.setupDirection = null;
       state.lastBarCompletedSetup = true;
-      return this.setResult(result, replace);
+      // A replacement has already withdrawn any setup emitted by this bar.
+      return this.setResult(result, false);
     }
     return null;
   }

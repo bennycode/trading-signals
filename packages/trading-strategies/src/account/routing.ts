@@ -1,5 +1,5 @@
 import Big from 'big.js';
-import {OrderPosition, OrderSide, OrderType} from '@typedtrader/exchange';
+import {AmbiguousOrderError, OrderPosition, OrderSide, OrderType} from '@typedtrader/exchange';
 import type {Broker, PendingOrder, TradingPair, TradingRules} from '@typedtrader/exchange';
 import {AdviceExecutor, type AdviceExecutorBroker} from '../trader/AdviceExecutor.js';
 import {OrderSizeBelowMinimumError} from '../trader/OrderSizeBelowMinimumError.js';
@@ -10,10 +10,6 @@ import type {JournalEntry} from './OrderJournal.js';
 /** How long a placement nobody can find holds its instrument before it is taken never to have arrived. */
 export const UNANSWERED_FOR_MS = 5 * 60_000;
 
-/**
- * Whether the request may have reached the broker even though it failed: a timeout, a server error,
- * a venue that says so itself (IBKR), or a refusal of a client order id that is already in use.
- */
 /** Messages of refusals that more cash or an open market can turn into a fill, lower-cased. */
 const WAITING_FOR = [
   'insufficient',
@@ -42,12 +38,13 @@ export function namesNoPrice(advice: OrderAdvice): boolean {
   );
 }
 
+/** Keep uncertain placements in the journal until the broker can account for them. */
 export function mayHaveLanded(error: Error): boolean {
   const status = 'status' in error && typeof error.status === 'number' ? error.status : undefined;
   return (
     status === 0 ||
     (status !== undefined && status >= 500) ||
-    error.name === 'IbkrAmbiguousOrderError' ||
+    error instanceof AmbiguousOrderError ||
     // The venue answered and the answer could not be read, so the order may well exist.
     error.name === 'ZodError' ||
     refusesUsedId(error.message)
@@ -58,6 +55,10 @@ export function canWaitFor(error: Error, advice: OrderAdvice): boolean {
   // A fixed quantity to buy stays below the minimum however much cash there is; one spending all of it does not.
   if (error instanceof OrderSizeBelowMinimumError) {
     return !(advice.side === OrderSide.BUY && advice.amountIn === 'base' && advice.amount !== AllAvailableAmount);
+  }
+  // A rate limit refused this attempt. A later strategy decision can try again.
+  if ('status' in error && error.status === 429) {
+    return true;
   }
   return mayHaveLanded(error) || WAITING_FOR.some(words => error.message.toLowerCase().includes(words));
 }

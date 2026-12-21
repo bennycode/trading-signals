@@ -219,7 +219,8 @@ describe('IbkrBroker', {concurrent: false}, () => {
 
       expect(mockMethods.replyToOrderMessage, 'a prompt is a normal step, not a rejection').toHaveBeenCalledWith(
         'reply-1',
-        true
+        true,
+        mockMethods.submitOrder.mock.calls[0]?.[1]?.cOID
       );
       expect(order.id).toBe('999');
       expect(order.type).toBe(OrderType.MARKET);
@@ -389,7 +390,7 @@ describe('IbkrBroker', {concurrent: false}, () => {
     });
 
     it('names the client order id when IBKR does not say whether the order landed', async () => {
-      mockMethods.submitOrder.mockRejectedValue(new Error('socket hang up'));
+      mockMethods.submitOrder.mockResolvedValue([]);
 
       await expect(
         broker.placeMarketOrder(pair, {side: OrderSide.BUY, size: '3', sizeInCounter: false}),
@@ -424,7 +425,7 @@ describe('IbkrBroker', {concurrent: false}, () => {
       expect(
         mockMethods.replyToOrderMessage,
         'the order does not exist until every prompt is answered, so an unanswered one cannot be read as acceptance'
-      ).toHaveBeenCalledWith('reply-1', true);
+      ).toHaveBeenCalledWith('reply-1', true, mockMethods.submitOrder.mock.calls[0]?.[1]?.cOID);
     });
 
     it('sends a notional market order as cashQty rather than a share count', async () => {

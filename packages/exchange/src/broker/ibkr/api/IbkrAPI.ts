@@ -2,6 +2,7 @@ import axios, {type AxiosDefaults, type AxiosInstance} from 'axios';
 import {Agent} from 'node:https';
 import {z} from 'zod';
 import {retry} from '../../../util/retry.js';
+import {readOrderResponse} from '../../AmbiguousOrderError.js';
 import {simplifyError} from '../../../util/simplifyError.js';
 import {
   IbkrAccountsSchema,
@@ -189,8 +190,12 @@ export class IbkrAPI {
       return false;
     }
     const body: unknown = error.response?.data;
-    const text = typeof body === 'string' ? body : JSON.stringify(body ?? '');
-    return /no bridge/i.test(text);
+    /*
+     * Only the gateway's refusal can justify reissuing an order. Other response fields can
+     * echo arbitrary request data, including a client order id containing "no bridge".
+     */
+    const reason = typeof body === 'object' && body !== null && 'error' in body ? body.error : body;
+    return typeof reason === 'string' && /^(?:bad request:\s*)?no bridge$/i.test(reason.trim());
   }
 
   get defaults(): AxiosDefaults {
@@ -318,20 +323,25 @@ export class IbkrAPI {
    * @see https://www.interactivebrokers.com/docs/web-api/api-reference/trading/order-management
    */
   async submitOrder(accountId: string, order: IbkrOrderRequest) {
-    const response = await this.#httpClient.post(`/v1/api/iserver/account/${accountId}/orders`, {
-      orders: [order],
+    const request = this.#httpClient.post(`/v1/api/iserver/account/${accountId}/orders`, {orders: [order]});
+    return readOrderResponse(request, IbkrOrderSubmitResponseSchema, {
+      clientOrderId: order.cOID,
+      operation: `IBKR order for contract ${order.conid}`,
     });
-    return IbkrOrderSubmitResponseSchema.parse(response.data);
   }
 
   /**
-   * Answers a confirmation prompt raised by a submission. Also not retried, for the same reason.
+   * Answers a confirmation prompt raised by a submission. Keep the original client order id
+   * for reconciliation if the response to the confirmation is lost.
    *
    * @see https://www.interactivebrokers.com/docs/web-api/api-reference/trading/order-management
    */
-  async replyToOrderMessage(replyId: string, confirmed: boolean) {
-    const response = await this.#httpClient.post(`${URL.REPLY}/${replyId}`, {confirmed});
-    return IbkrOrderSubmitResponseSchema.parse(response.data);
+  async replyToOrderMessage(replyId: string, confirmed: boolean, clientOrderId?: string) {
+    const request = this.#httpClient.post(`${URL.REPLY}/${replyId}`, {confirmed});
+    return readOrderResponse(request, IbkrOrderSubmitResponseSchema, {
+      clientOrderId,
+      operation: `IBKR order confirmation ${replyId}`,
+    });
   }
 
   /**
