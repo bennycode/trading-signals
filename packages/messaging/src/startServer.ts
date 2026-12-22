@@ -22,7 +22,6 @@ import {
   watchList,
   watchRemove,
 } from './command/index.js';
-import {getAccountNewsSource} from './broker/getAccountNewsSource.js';
 import {initializeDatabase} from './database/initializeDatabase.js';
 import {logger} from './logger.js';
 import nodemailer from 'nodemailer';
@@ -30,7 +29,6 @@ import {ChatNotifier} from './notify/ChatNotifier.js';
 import {EmailNotifier} from './notify/EmailNotifier.js';
 import type {Notifier} from './notify/Notifier.js';
 import {StopFillReporter} from './notify/StopFillReporter.js';
-import {StopNewsNotifier} from './notify/StopNewsNotifier.js';
 import type {MessagingPlatform} from './platform/index.js';
 import {TelegramPlatform} from './platform/TelegramPlatform.js';
 import {AccountLifecycle, PlatformDispatcher} from './service/index.js';
@@ -225,7 +223,7 @@ export async function startServer() {
   }
 
   const dispatcher = new PlatformDispatcher(platforms);
-  const notifiers: Notifier[] = [new ChatNotifier(dispatcher), new StopNewsNotifier(dispatcher, getAccountNewsSource)];
+  const notifiers: Notifier[] = [new ChatNotifier(dispatcher)];
   const {GMAIL_ADDRESS, GMAIL_APP_PASSWORD, GMAIL_OWNER_ID} = process.env;
   if (GMAIL_ADDRESS && GMAIL_APP_PASSWORD && GMAIL_OWNER_ID) {
     const mailer = nodemailer.createTransport({
