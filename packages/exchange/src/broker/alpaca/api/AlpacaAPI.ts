@@ -61,7 +61,7 @@ export class AlpacaAPI {
   static readonly CONTINUOUS_PRICE_ADJUSTMENT = 'split,spin-off';
 
   readonly #tradingClient;
-  readonly #marketDataClient;
+  readonly #dataClient;
 
   constructor(options: {apiKey: string; apiSecret: string; usePaperTrading: boolean}) {
     const headers = {
@@ -89,12 +89,12 @@ export class AlpacaAPI {
      * Broker API partners and rejects Trading API keys with a 401.
      * @see https://docs.alpaca.markets/us/docs/historical-api
      */
-    this.#marketDataClient = axios.create({
+    this.#dataClient = axios.create({
       baseURL: 'https://data.alpaca.markets',
       headers,
     });
-    axiosRetry(this.#marketDataClient, retryConfig);
-    simplifyError(this.#marketDataClient);
+    axiosRetry(this.#dataClient, retryConfig);
+    simplifyError(this.#dataClient);
   }
 
   /** @see https://docs.alpaca.markets/reference/get-v2-clock */
@@ -105,13 +105,13 @@ export class AlpacaAPI {
 
   /** @see https://docs.alpaca.markets/reference/stocklatestbars */
   async getStockBarsLatest(params: {feed?: string | undefined; symbols: string}) {
-    const response = await this.#marketDataClient.get('/v2/stocks/bars/latest', {params});
+    const response = await this.#dataClient.get('/v2/stocks/bars/latest', {params});
     return LatestBarsResponseSchema.parse(response.data);
   }
 
   /** @see https://docs.alpaca.markets/reference/cryptolatestbars */
   async getCryptoBarsLatest(params: {symbols: string}) {
-    const response = await this.#marketDataClient.get('/v1beta3/crypto/us/latest/bars', {params});
+    const response = await this.#dataClient.get('/v1beta3/crypto/us/latest/bars', {params});
     return LatestBarsResponseSchema.parse(response.data);
   }
 
@@ -131,13 +131,13 @@ export class AlpacaAPI {
     symbols: string;
     timeframe: string;
   }) {
-    const response = await this.#marketDataClient.get('/v2/stocks/bars', {params});
+    const response = await this.#dataClient.get('/v2/stocks/bars', {params});
     return BarsResponseSchema.parse(response.data);
   }
 
   /** @see https://docs.alpaca.markets/reference/stocksnapshots-1 */
   async getStockSnapshots(params: {feed?: string | undefined; symbols: string}) {
-    const response = await this.#marketDataClient.get('/v2/stocks/snapshots', {params});
+    const response = await this.#dataClient.get('/v2/stocks/snapshots', {params});
     return SnapshotsResponseSchema.parse(response.data);
   }
 
@@ -149,7 +149,7 @@ export class AlpacaAPI {
     start?: string | undefined;
     symbols?: string | undefined;
   }) {
-    const response = await this.#marketDataClient.get('/v1beta1/news', {params});
+    const response = await this.#dataClient.get('/v1beta1/news', {params});
     return NewsResponseSchema.parse(response.data);
   }
 
@@ -162,7 +162,7 @@ export class AlpacaAPI {
     symbols: string;
     timeframe: string;
   }) {
-    const response = await this.#marketDataClient.get('/v1beta3/crypto/us/bars', {params});
+    const response = await this.#dataClient.get('/v1beta3/crypto/us/bars', {params});
     return BarsResponseSchema.parse(response.data);
   }
 
