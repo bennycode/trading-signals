@@ -33,42 +33,108 @@ Calling `sma.add(104)` moves the window from `[98, 100, 102]` to `[100, 102, 104
 
 ## 2. Trading strategies
 
-[`trading-strategies`](./packages/trading-strategies) combines indicators into rules that decide when to **buy, sell, or wait**. Use the built-in `SmaCrossover` strategy to compare the three-period SMA above with a five-period SMA, both on one-minute candles.
+Use [`trading-strategies`](./packages/trading-strategies) to turn the moving average above into a simple strategy. Buy one share when the closing price is below the SMA. Once you hold the share, sell it when the price closes above the SMA.
 
 ```bash
-npm install trading-strategies
+npm install trading-signals trading-strategies zod
 ```
 
 ```ts
-import {SmaCrossover} from 'trading-strategies';
+import {SMA} from 'trading-signals';
+import {defineStrategy, every, MarketType} from 'trading-strategies';
+import {z} from 'zod';
 
-export const strategy = new SmaCrossover({
-  fastPeriod: 3,
-  fastTimeframe: '1m',
-  slowPeriod: 5,
-  slowTimeframe: '1m',
+const settings = z.object({period: z.int().min(2).default(3)});
+
+export const BuyTheDip = defineStrategy(settings)({
+  name: 'buy-the-dip',
+  markets: [MarketType.RANGING],
+  indicators: {sma: every('1m', ({period}) => new SMA(period))},
+  long: {
+    open: {when: ({close, sma}) => close < sma, quantity: 1, because: 'Close below SMA'},
+    close: {when: ({close, sma}) => close > sma, quantity: 1, because: 'Close above SMA'},
+  },
 });
 ```
 
-The strategy signals a buy when the fast average crosses above the slow one. It signals a sell when the fast average falls back to or below the slow one. Here's what happens with the same six prices and one more candle closing at 91.
+### Where do the stock prices come from?
 
-| Minute | Closing price | Fast SMA (3) | Slow SMA (5) | Signal |
-| -----: | ------------: | -----------: | -----------: | ------ |
-|      5 |           102 |          100 |          100 | Wait   |
-|      6 |           104 |          102 |          101 | Buy    |
-|      7 |            91 |           99 |           99 | Sell   |
+For paper or live trading, register the strategy and a trading pair such as `AMD/USD` with [`AccountRuntime.addOnCandles`](./packages/trading-strategies/src/account/AccountRuntime.ts). The runtime calls `watchCandles` on the broker to subscribe to one-minute candles. Each time a candle closes, `every('1m', …)` feeds its closing price into the SMA. The rules receive both `close` and `sma`. In a backtest, historical candles supply the same inputs.
 
-Creating the strategy only configures its rules. The trading engine handles orders when you run it. Other built-in strategies cover mean reversion, momentum investing, and trailing stops. You can also [write your own rules](./packages/trading-strategies/README.md#how-a-strategy-works) with stop-loss and take-profit conditions.
+### What does a strategy return?
+
+Each `when` function returns a boolean. `defineStrategy` uses those conditions to implement `processCandle(candle, state)`, which returns a `Promise<OrderAdvice | void>`.
+
+- To **buy or sell**, the strategy returns an [`OrderAdvice`](./packages/trading-strategies/README.md#strategy-signals) with the side, order type, and amount. The engine handles order placement.
+- To **wait**, it returns nothing and leaves existing orders alone. This happens while the SMA needs more prices or when no rule matches.
+
+With the prices from section 1, the strategy waits for the first two candles. The third closes at 98, below the SMA of about 99.33, so the strategy requests a market buy for one share.
 
 ## 3. Backtesting and optimization
 
-Try **SMA Crossover** in the [visual backtester](https://typedtrader.com/backtest/). Pick a dataset, adjust the two periods, and see where the strategy would have bought and sold. Each run compares the result with buying and holding the same asset.
+To run the examples without broker credentials, clone this repository and run `npm install` at the root. Copy the strategy from section 2 and the two TypeScript snippets below into a single `demo.ts` file there. Run it with `npx tsx demo.ts`.
 
-For automated tests, use [`BacktestExecutor`](./packages/trading-strategies/README.md#same-strategy-backtest-or-live) to replay historical candles and inspect trades, fees, returns, and maximum drawdown. [`optimizeStrategy`](./packages/trading-strategies/README.md#parameter-search) ranks settings on the first part of the price history and tests the leading candidates on the remaining data.
+### Backtest the strategy
+
+[`BacktestExecutor`](./packages/trading-strategies/README.md#same-strategy-backtest-or-live) replays 1,000 one-minute candles for AMD. Each run starts with $10,000 in simulated cash and no shares. The mock broker fills market orders at the next candle's opening price.
+
+```ts
+import {AlpacaBroker, AlpacaBrokerMock, TradingPair} from '@typedtrader/exchange';
+import Big from 'big.js';
+import {BacktestExecutor} from 'trading-strategies';
+import history from './packages/trading-strategies/src/backtest/candles/AMD_USD_2026_Q1_3_months.json' with {type: 'json'};
+
+const candles = history.slice(0, 1000);
+const tradingPair = new TradingPair('AMD', 'USD');
+
+function createBroker() {
+  return new AlpacaBrokerMock({
+    balances: new Map([['USD', {available: new Big(10_000), hold: new Big(0)}]]),
+    feeRates: AlpacaBroker.DEFAULT_STOCK_FEE_RATES,
+    tradingRules: AlpacaBroker.DEFAULT_FRACTIONAL_TRADING_RULES,
+  });
+}
+
+const result = await new BacktestExecutor({
+  broker: createBroker(),
+  candles,
+  strategy: new BuyTheDip({period: 3}),
+  tradingPair,
+}).execute();
+
+console.log('Trades', result.trades.length);
+console.log('Return (%)', result.performance.returnPercentage.toFixed(2));
+console.log('Max drawdown (%)', result.performance.maxDrawdownPercentage.toFixed(2));
+```
+
+### Optimize the SMA period
+
+[`optimizeStrategy`](./packages/trading-strategies/README.md#parameter-search) tries four SMA periods and ranks them by return on the first 800 candles. It then tests the top two on the remaining 200 candles. Pass the strategy class so each run gets a fresh SMA and use `createBroker` to reset the account.
+
+```ts
+import {optimizeStrategy} from 'trading-strategies';
+
+const {validated} = await optimizeStrategy({
+  strategy: BuyTheDip,
+  search: {period: {values: [3, 5, 10, 20]}},
+  fitness: 'returnPercentage',
+  trainingShare: 0.8,
+  topCandidates: 2,
+  candles,
+  createBroker,
+  tradingPair,
+});
+
+for (const {config, training, validation} of validated) {
+  console.log('Period', config.period, 'Training (%)', training.fitness, 'Validation (%)', validation.fitness);
+}
+```
+
+On this sample, the five-period SMA ranks first with a return of 0.0031% in training. It loses 0.01565% on the validation candles. Keeping those 200 candles out of the search lets you see how the winning settings perform on new data.
 
 ## 4. Broker connectivity
 
-[`@typedtrader/exchange`](./packages/exchange) gives you one API to check balances, place and cancel orders, and track fills in paper or live trading.
+[`@typedtrader/exchange`](./packages/exchange) ships with three ready-to-use brokers. They share the [`Broker` interface](./packages/exchange/src/broker/Broker.ts) for reading balances, placing and cancelling orders, and tracking fills. To add another broker, extend the abstract `Broker` class.
 
 | Broker                                                     | Market data                           | Order updates |
 | ---------------------------------------------------------- | ------------------------------------- | ------------- |
@@ -76,25 +142,44 @@ For automated tests, use [`BacktestExecutor`](./packages/trading-strategies/READ
 | [Trading 212](./packages/exchange/src/broker/trading212)   | Separate data source, such as Alpaca  | Polling       |
 | [Interactive Brokers](./packages/exchange/src/broker/ibkr) | Historical candles and polled updates | Polling       |
 
+### Mix and match brokers and market data
+
+The [`CandleFeed` interface](./packages/exchange/src/broker/MarketDataSource.ts) defines how to fetch historical candles and subscribe to new ones. You can choose a price feed independently of the broker that executes your orders. Pass a `MarketDataSource` to the broker's `marketData` option, or extend `MarketDataSource` to add your own provider.
+
+For example, you can use [Alpaca's free IEX feed](https://docs.alpaca.markets/us/docs/about-market-data-api) for US stock prices while Trading 212 handles balances and orders. Set both accounts' paper API credentials in your environment. This example reads the latest completed one-minute candle for AMD.
+
+```ts
+import {AlpacaMarketData, getTrading212Client, TradingPair} from '@typedtrader/exchange';
+
+const marketData = new AlpacaMarketData({
+  apiKey: process.env.ALPACA_PAPER_API_KEY!,
+  apiSecret: process.env.ALPACA_PAPER_API_SECRET!,
+  usePaperTrading: true,
+});
+
+const broker = getTrading212Client({
+  apiKey: process.env.TRADING212_PAPER_API_KEY!,
+  apiSecret: process.env.TRADING212_PAPER_API_SECRET!,
+  usePaperTrading: true,
+  marketData,
+});
+
+const candle = await broker.getLatestCandle(new TradingPair('AMD', 'USD'), 60_000);
+console.log(candle.close);
+```
+
 ## 5. Telegram-controlled trading bot
 
-[`@typedtrader/messaging`](./packages/messaging) lets you manage your bot from Telegram. Connect a broker account, start a strategy, and schedule reports from the same chat.
+[`@typedtrader/messaging`](./packages/messaging) turns Telegram into a **remote control for your trading bot**. The bot uses [long polling](https://grammy.dev/guide/deployment-types) to fetch messages from Telegram, so you can run it without exposing a public website or webhook. It only accepts commands in private chats from the user IDs listed in `TELEGRAM_OWNER_IDS`.
 
-| Command           | What it does                                  |
-| ----------------- | --------------------------------------------- |
-| `/accountAdd`     | Connect a paper or live account               |
-| `/watchAdd`       | Set a price alert                             |
-| `/strategyAdd`    | Start a strategy on an account                |
-| `/strategyList`   | See which strategies are running              |
-| `/strategyRemove` | Stop and remove a strategy                    |
-| `/reportAdd`      | Schedule a report, such as an S&P 500 heatmap |
+Send `/help` to your bot to discover the available commands.
 
 ## 6. Developer tools
 
 - [`trading-signals-cli`](./packages/trading-signals-cli) reads prices or candles from a file or standard input and prints indicator results as JSON.
 - [`@typedtrader/exchange-cli`](./packages/exchange-cli) lets you query a broker, stream candles, and manage orders from the terminal.
 - [`@typedtrader/candles`](./packages/candles) provides historical and synthetic datasets for testing rising, falling, and sideways markets.
-- [`trading-signals-docs`](./packages/trading-signals-docs) powers the [interactive indicator demos and backtester](https://typedtrader.com/).
+- [`trading-signals-docs`](./packages/trading-signals-docs) powers the [interactive indicator demos](https://typedtrader.com/).
 
 With the indicator CLI installed, you can reproduce the first example in your terminal.
 
