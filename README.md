@@ -134,13 +134,15 @@ On this sample, the five-period SMA ranks first with a return of 0.0031% in trai
 
 ## 4. Broker connectivity
 
-[`@typedtrader/exchange`](./packages/exchange) ships with three ready-to-use brokers. They share the [`Broker` interface](./packages/exchange/src/broker/Broker.ts) for reading balances, placing and cancelling orders, and tracking fills. To add another broker, extend the abstract `Broker` class.
+[`@typedtrader/exchange`](./packages/exchange) defines a common [`Broker` interface](./packages/exchange/src/broker/Broker.ts) for checking balances, placing and cancelling orders, and tracking fills. We provide **three ready-to-use implementations** so you can switch brokers without rewriting your strategy.
 
-| Broker                                                     | Market data                           | Order updates |
-| ---------------------------------------------------------- | ------------------------------------- | ------------- |
-| [Alpaca](./packages/exchange/src/broker/alpaca)            | Historical and streaming candles      | WebSocket     |
-| [Trading 212](./packages/exchange/src/broker/trading212)   | Separate data source, such as Alpaca  | Polling       |
-| [Interactive Brokers](./packages/exchange/src/broker/ibkr) | Historical candles and polled updates | Polling       |
+| Broker | Implementation | Client factory | Market data | Order updates |
+| --- | --- | --- | --- | --- |
+| [Alpaca](./packages/exchange/src/broker/alpaca) | `AlpacaBroker` | `getAlpacaClient()` | Historical and streaming candles | WebSocket |
+| [Trading 212](./packages/exchange/src/broker/trading212) | `Trading212Broker` | `getTrading212Client()` | Separate data source, such as Alpaca | Polling |
+| [Interactive Brokers](./packages/exchange/src/broker/ibkr) | `IbkrBroker` | `getIbkrClient()` | Historical candles and polled updates | Polling |
+
+To [add your own broker](./packages/exchange/README.md#bring-your-own-broker), extend the abstract `Broker` class.
 
 ### Mix and match brokers and market data
 
