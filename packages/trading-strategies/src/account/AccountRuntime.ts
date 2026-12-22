@@ -4,6 +4,7 @@ import type {TradingSessionState} from '../trader/TradingSessionTypes.js';
 import type {AccountLedger, AccountSnapshot} from './AccountLedger.js';
 import {CandleRun} from './CandleRun.js';
 import type {DesiredOrder, OrderRouter, RouteOutcome} from './OrderRouter.js';
+import {handPlacedStop} from './routing.js';
 
 /** What a strategy decides from: one reading of the account, and the market. */
 export type StrategyContext = {
@@ -36,6 +37,11 @@ export type AccountStrategy = {
    * nothing is working on it: an order placed by hand would sell or buy beside the strategy's own.
    */
   readonly takes?: readonly TradingPair[];
+  /**
+   * The slot a stop placed by hand under one of {@link takes} is taken over into, for a strategy that
+   * exists to manage that stop. Without it, such a stop keeps the instrument from being claimed.
+   */
+  readonly stopSlot?: string;
   decide(context: StrategyContext): Promise<Decision>;
   /** Hears what became of a decision, so it can tell its user or remember what is done. */
   onOutcome?(outcome: DecisionOutcome): Promise<void> | void;
@@ -288,7 +294,7 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
 
   /** `stopped` is asked right before the strategy decides, so a stop during the reading is honoured. */
   async #decide(
-    strategy: Pick<AccountStrategy, 'id' | 'onOutcome' | 'takes'>,
+    strategy: Pick<AccountStrategy, 'id' | 'onOutcome' | 'stopSlot' | 'takes'>,
     decide: (context: StrategyContext) => Promise<Decision> | Decision,
     stopped: () => boolean,
     options: {keepOwned?: boolean} = {}
@@ -303,7 +309,7 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
           return [];
         }
         // One instrument that cannot be read keeps only itself from being taken, not the decision.
-        await this.#take(strategy.id, pair).catch(error => this.#fail(strategy.id, error));
+        await this.#take(strategy, pair).catch(error => this.#fail(strategy.id, error));
       }
       const owned = this.#ledger.ownedBy(strategy.id);
       for (const pair of owned) {
@@ -352,7 +358,7 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
     }
   }
 
-  async #take(strategyId: string, pair: TradingPair): Promise<void> {
+  async #take({id, stopSlot}: Pick<AccountStrategy, 'id' | 'stopSlot'>, pair: TradingPair): Promise<void> {
     if (this.#ledger.ownerOf(pair) !== undefined) {
       return;
     }
@@ -360,8 +366,13 @@ export class AccountRuntime extends EventEmitter<RuntimeEvents> {
     await this.#ledger.withInstrument(pair, async turn => {
       const reading = await turn.read();
       const instrument = pair.asString('/');
-      if (!reading.unread.has(instrument) && (reading.openOrders.get(instrument) ?? []).length === 0) {
-        await turn.claim(strategyId);
+      const byHand = stopSlot === undefined ? undefined : handPlacedStop(reading, pair);
+      if (stopSlot !== undefined && byHand) {
+        // Before the claim: owned but not in the journal, the stop would get a second one beside it.
+        await this.#router.adopt(id, pair, stopSlot, byHand);
+        await turn.claim(id);
+      } else if (!reading.unread.has(instrument) && (reading.openOrders.get(instrument) ?? []).length === 0) {
+        await turn.claim(id);
       }
     });
   }

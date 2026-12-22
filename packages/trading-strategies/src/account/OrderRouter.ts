@@ -157,6 +157,11 @@ export class OrderRouter {
     );
   }
 
+  /** {@link Reconciler.adopt} */
+  adopt(strategyId: string, pair: TradingPair, slot: string, order: PendingOrder): Promise<void> {
+    return this.#reconciler.adopt(strategyId, pair, slot, order);
+  }
+
   releaseIfIdle(strategyId: string, pair: TradingPair): Promise<void> {
     return this.#ledger.withInstrument(pair, async turn => {
       if (!(await this.journals(strategyId, pair))) {

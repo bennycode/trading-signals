@@ -172,16 +172,98 @@ describe('AtrTrail', () => {
     expect(trail.state.stops).toEqual({});
   });
 
-  it('waits while a stop placed by hand still works on the holding, rather than selling beside it', async () => {
+  it('replaces a lower stop placed by hand', async () => {
     const {broker, messages, runtime, trail} = createAccount();
-    const byHand = await broker.placeStopOrder(AAA, {side: OrderSide.SELL, size: '10', stopPrice: '90'});
+    // Guards part of the holding only.
+    await broker.placeStopOrder(AAA, {side: OrderSide.SELL, size: '4', stopPrice: '90'});
 
     await runtime.decideOnce(trail);
+
+    const open = await broker.getOpenOrders(AAA);
+    expect(open, 'one stop, for the whole holding').toMatchObject([{size: '10', stopPrice: '95'}]);
+    expect(messages).toEqual(['AAA: stop rests at 95.']);
+  });
+
+  it('keeps a higher stop placed by hand and trails on from it', async () => {
+    const {broker, market, runtime, trail} = createAccount();
+    const byHand = await broker.placeStopOrder(AAA, {side: OrderSide.SELL, size: '10', stopPrice: '98'});
+
+    await runtime.decideOnce(trail);
+    expect((await broker.getOpenOrders(AAA)).map(order => order.id)).toEqual([byHand.id]);
+
+    market.series = days([...Array.from({length: 30}, () => 100), 110]);
+    await runtime.decideOnce(trail);
+
+    const open = await broker.getOpenOrders(AAA);
+    expect(open).toHaveLength(1);
+    expect(open[0]?.id, 'raised once the high allows more').not.toBe(byHand.id);
+  });
+
+  it('puts the stop placed by hand back when its replacement is refused', async () => {
+    const {broker, messages, runtime, trail} = createAccount();
+    await broker.placeStopOrder(AAA, {side: OrderSide.SELL, size: '10', stopPrice: '90'});
+    // Replaced rather than spied on: tests run side by side, and each one that ends restores every spy.
+    const place = broker.placeStopOrder.bind(broker);
+    broker.placeStopOrder = async (pair, options) => {
+      if (options.stopPrice === '95') {
+        throw new Error('price not allowed');
+      }
+      return place(pair, options);
+    };
+
+    await runtime.decideOnce(trail);
+
+    expect(messages.join('\n')).toMatch(/price not allowed \(The previous stop at 90 was put back\)/);
+    expect(await broker.getOpenOrders(AAA)).toMatchObject([{size: '10', stopPrice: '90'}]);
+  });
+
+  it('takes over the stop left behind when the strategy was removed and added again', async () => {
+    const {broker, runtime, trail} = createAccount();
+    await runtime.decideOnce(trail);
+    await runtime.remove(trail.id);
+
+    const added = new AtrTrail({config: {atrMultiple: 2, symbols: ['AAA']}, id: 'added'});
+    await runtime.decideOnce(added);
+
+    expect(await broker.getOpenOrders(AAA)).toMatchObject([{stopPrice: '97'}]);
+  });
+
+  it('leaves a limit placed by hand alone', async () => {
+    const {broker, ledger, runtime, trail} = createAccount();
+    const byHand = await broker.placeLimitOrder(AAA, {price: '120', side: OrderSide.SELL, size: '10'});
+
     await runtime.decideOnce(trail);
 
     expect((await broker.getOpenOrders(AAA)).map(order => order.id)).toEqual([byHand.id]);
-    expect(messages, 'told once, not on every look').toEqual(['AAA: stop waiting: AAA/USD is traded by hand.']);
-    expect(trail.state.stops, 'a stop that never rested is no floor').toEqual({});
+    expect(ledger.ownerOf(AAA)).toBeUndefined();
+  });
+
+  it.each([
+    {name: 'would open a short', shares: '0', side: OrderSide.SELL},
+    {name: 'would buy more', shares: '10', side: OrderSide.BUY},
+  ])('leaves a stop alone that $name', async ({shares, side}) => {
+    const {broker, ledger, runtime, trail} = createAccount(shares);
+    // The mock rests neither of these, so the order is borrowed from an account holding shares.
+    const stop = await createAccount().broker.placeStopOrder(AAA, {side: OrderSide.SELL, size: '10', stopPrice: '90'});
+    broker.getOpenOrders = async () => [{...stop, side}];
+    const cancelled: string[] = [];
+    broker.cancelOrderById = async (_pair, orderId) => void cancelled.push(orderId);
+
+    await runtime.decideOnce(trail);
+
+    expect(cancelled).toEqual([]);
+    expect(ledger.ownerOf(AAA)).toBeUndefined();
+  });
+
+  it('leaves two stops placed by hand alone', async () => {
+    const {broker, ledger, runtime, trail} = createAccount();
+    await broker.placeStopOrder(AAA, {side: OrderSide.SELL, size: '5', stopPrice: '90'});
+    await broker.placeStopOrder(AAA, {side: OrderSide.SELL, size: '5', stopPrice: '85'});
+
+    await runtime.decideOnce(trail);
+
+    expect(await broker.getOpenOrders(AAA)).toHaveLength(2);
+    expect(ledger.ownerOf(AAA)).toBeUndefined();
   });
 
   it('leaves a holding another strategy owns alone', async () => {
