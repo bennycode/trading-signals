@@ -76,7 +76,9 @@ To run the examples without broker credentials, clone this repository and run `n
 
 ### Backtest the strategy
 
-[`BacktestExecutor`](./packages/trading-strategies/README.md#same-strategy-backtest-or-live) replays 1,000 one-minute candles for AMD. Each run starts with $10,000 in simulated cash and no shares. The mock broker fills market orders at the next candle's opening price.
+[`BacktestExecutor`](./packages/trading-strategies/README.md#same-strategy-backtest-or-live) runs a strategy on the historical candles you supply and reports its trades and performance.
+
+In this example, we replay the first 1,000 one-minute candles from the AMD dataset and start with $10,000 in simulated cash and no shares. The mock broker fills market orders at the next candle's opening price.
 
 ```ts
 import {AlpacaBroker, AlpacaBrokerMock, TradingPair} from '@typedtrader/exchange';
@@ -109,7 +111,9 @@ console.log('Max drawdown (%)', result.performance.maxDrawdownPercentage.toFixed
 
 ### Optimize the SMA period
 
-[`optimizeStrategy`](./packages/trading-strategies/README.md#parameter-search) tries four SMA periods and ranks them by return on the first 800 candles. It then tests the top two on the remaining 200 candles. Pass the strategy class so each run gets a fresh SMA and use `createBroker` to reset the account.
+[`optimizeStrategy`](./packages/trading-strategies/README.md#parameter-search) tests combinations of strategy settings on training data and ranks them using the metric you choose. It then evaluates the top candidates on separate validation data.
+
+In this example, we compare four SMA periods (3, 5, 10, and 20) by percentage return on the first 800 candles. We then test the top two on the remaining 200 candles. Each run starts with a fresh strategy and a new mock account.
 
 ```ts
 import {optimizeStrategy} from 'trading-strategies';
