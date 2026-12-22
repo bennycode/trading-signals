@@ -152,7 +152,7 @@ To [add your own broker](./packages/exchange/README.md#bring-your-own-broker), e
 
 The [`CandleFeed` interface](./packages/exchange/src/broker/MarketDataSource.ts) defines how to fetch historical candles and subscribe to new ones. You can choose a price feed independently of the broker that executes your orders. Pass a `MarketDataSource` to the broker's `marketData` option, or extend `MarketDataSource` to add your own provider.
 
-For example, you can use [Alpaca's free IEX feed](https://docs.alpaca.markets/us/docs/about-market-data-api) for US stock prices while Trading 212 handles balances and orders. Set both accounts' paper API credentials in your environment. This example reads the latest completed one-minute candle for AMD.
+For example, you can use [Alpaca's free IEX feed](https://docs.alpaca.markets/us/docs/about-market-data-api) for US stock prices while Trading 212 handles balances and orders. Set both accounts' [paper API credentials](#credentials) in your environment. This example reads the latest completed one-minute candle for AMD.
 
 ```ts
 import {AlpacaMarketData, getTrading212Client, TradingPair} from '@typedtrader/exchange';
@@ -220,8 +220,47 @@ npm test
 npm run start:docs
 ```
 
-To run the bot, follow the [Telegram setup instructions](./packages/messaging/README.md#usage). Set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_OWNER_IDS`, and `TYPEDTRADER_DB_ENCRYPTION_KEY` before starting it.
+## Credentials
+
+You can calculate indicators and run the backtest above without credentials. To connect a broker or start the [Telegram bot](./packages/messaging/README.md#usage), supply only the values you need.
+
+### Use a local `.env` file
+
+Create `.env` in the repository root. Git ignores this file. For example, to run the bot, replace these placeholders with your bot token, numeric Telegram user ID, and a private encryption key.
+
+```dotenv
+TELEGRAM_BOT_TOKEN=your-bot-token
+TELEGRAM_OWNER_IDS=123456789
+TYPEDTRADER_DB_ENCRYPTION_KEY=your-long-random-secret
+```
+
+Keep the encryption key safe across restarts. The bot needs the same key to read [stored broker credentials](./packages/messaging/README.md#security).
 
 ```bash
 npm run start:bot
 ```
+
+The bot's [environment loader](./loadEnv.ts) reads `.env` first, then [`.env.flags`](./.env.flags) for shared defaults. Values already set in the environment take precedence. Keep secrets out of the tracked `.env.flags` file.
+
+For the [broker example](#4-broker-connectivity), put the four paper API variables from the example in `.env`. If you saved the code as `prices.ts`, run `npx tsx --env-file=.env prices.ts` from the repository root.
+
+### Use 1Password CLI with a service account
+
+For an unattended bot, [1Password CLI](https://developer.1password.com/docs/service-accounts/use-with-1password-cli/) can load secrets at startup. The values stay out of your project's files.
+
+1. Store the bot token and database encryption key in a dedicated vault. [Create a 1Password Service Account](https://developer.1password.com/docs/service-accounts/get-started/) with read-only access to that vault.
+2. Set `OP_SERVICE_ACCOUNT_TOKEN` through your deployment's secret manager. Keep the token out of Git, logs, and shell history. Set `TELEGRAM_OWNER_IDS` in the environment or your local `.env`.
+3. Create `.env.op.local` in the repository root. Copy the [secret references](https://developer.1password.com/docs/cli/secret-reference-syntax/) for your two fields into it. In this example, the vault is called `trading-signals` and each item has a field named `credential`.
+
+```dotenv
+TELEGRAM_BOT_TOKEN=op://trading-signals/TELEGRAM_BOT_TOKEN/credential
+TYPEDTRADER_DB_ENCRYPTION_KEY=op://trading-signals/TYPEDTRADER_DB_ENCRYPTION_KEY/credential
+```
+
+[`op run`](https://developer.1password.com/docs/cli/reference/commands/run/) resolves those references and passes the values to the bot through its environment.
+
+```bash
+op run --env-file=.env.op.local -- npm run start:bot
+```
+
+If your service account can read every reference in the repository's [`.env.op`](./.env.op), `npm run start:bot:op` runs the same command with that file. It includes paper and live broker credentials. The two-entry file above lets you limit the bot's access to the secrets it needs.
