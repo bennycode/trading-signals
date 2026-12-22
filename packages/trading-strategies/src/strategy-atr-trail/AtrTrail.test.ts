@@ -69,6 +69,44 @@ function createAccount(shares = '10', symbols = ['AAA']) {
   return {broker, ledger, market, messages, runtime, stopOf, trail};
 }
 
+describe('AtrTrail.stopPrice', () => {
+  /** A last daily high of 101 and an ATR of 2. */
+  const daily = days(Array.from({length: 30}, () => 100));
+  const today = START + daily.length * ONE_DAY;
+  const minute = (high: string, openTimeInMillis: number): Candle[] =>
+    days([100]).map(candle => ({...candle, high, openTimeInMillis}));
+
+  it('sits the multiple of average ranges below the last daily high', () => {
+    expect(AtrTrail.stopPrice({atrMultiple: 3, daily, minutes: []})?.toFixed()).toBe('95');
+    expect(AtrTrail.stopPrice({atrMultiple: 2, daily, minutes: []})?.toFixed()).toBe('97');
+  });
+
+  it("measures from today's high once it is above the last daily high", () => {
+    const minutes = [...minute('104', today), ...minute('102', today + 60_000)];
+
+    expect(AtrTrail.stopPrice({atrMultiple: 3, daily, minutes})?.toFixed()).toBe('98');
+  });
+
+  it('ignores minutes from before today', () => {
+    const minutes = minute('150', today - 60_000);
+
+    expect(AtrTrail.stopPrice({atrMultiple: 3, daily, minutes})?.toFixed()).toBe('95');
+  });
+
+  it('keeps a higher old stop and replaces a lower one', () => {
+    const stopFrom = (oldStop: number) =>
+      AtrTrail.stopPrice({atrMultiple: 3, daily, minutes: [], oldStop: new Big(oldStop)})?.toFixed();
+
+    expect(stopFrom(96)).toBe('96');
+    expect(stopFrom(94)).toBe('95');
+  });
+
+  it('has no price before the average range has settled', () => {
+    expect(AtrTrail.stopPrice({atrMultiple: 3, daily: daily.slice(0, 5), minutes: []})).toBeUndefined();
+    expect(AtrTrail.stopPrice({atrMultiple: 3, daily: [], minutes: []})).toBeUndefined();
+  });
+});
+
 describe('AtrTrail', () => {
   it('rests a stop three average ranges below the latest daily high', async () => {
     const {runtime, stopOf, trail} = createAccount();
