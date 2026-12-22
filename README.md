@@ -4,7 +4,7 @@
 
 ## 1. Technical analysis
 
-[`trading-signals`](./packages/trading-signals) provides [over 120 technical indicators](./packages/trading-signals/README.md#supported-technical-indicators) with zero runtime dependencies. [Hundreds of projects](https://github.com/bennycode/trading-signals/network/dependents) use the library.
+[`trading-signals`](https://www.npmjs.com/package/trading-signals) provides **over 120 technical indicators** with zero runtime dependencies. [Hundreds of projects](https://github.com/bennycode/trading-signals/network/dependents) use the library.
 
 - **Trend** — Simple Moving Average (SMA), Exponential Moving Average (EMA), SuperTrend
 - **Momentum** — RSI, MACD, Stochastic RSI
@@ -29,14 +29,14 @@ sma.add(104);
 console.log(sma.getResult()); // 102
 ```
 
-Calling `sma.add(104)` moves the window from `[98, 100, 102]` to `[100, 102, 104]`. If the current candle is still forming, `sma.replace(105)` revises its price without advancing the window.
+Calling `sma.add(104)` moves the window from `[98, 100, 102]` to `[100, 102, 104]`.
 
 ## 2. Trading strategies
 
 Use [`trading-strategies`](./packages/trading-strategies) to turn the moving average above into a simple strategy. Buy one share when the closing price is below the SMA. Once you hold the share, sell it when the price closes above the SMA.
 
 ```bash
-npm install trading-signals trading-strategies zod
+npm install trading-signals trading-strategies
 ```
 
 ```ts
