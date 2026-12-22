@@ -23,4 +23,4 @@ Test the bot end to end in [Telegram Web](https://web.telegram.org/) with [Claud
 - The running bot may be connected to live broker accounts. Read-only commands such as `/strategyList`, `/accountList` and `/uptime` are safe to send. Commands that change strategies or orders can be tested on paper accounts: check in `/accountList` that the account is a paper one before sending them. Ask the user before sending any that affect a live account.
 - Leave `/accountAdd` and `/accountEdit` to the user, since both ask for API keys in the chat.
 - Open only the bot's chat, and never write its handle into the repository, commits or pull requests.
-- `/uptime` shows whether the bot restarted since the last deploy, so check it before testing a new change.
+- Send `/version` before testing a new change. It replies with the commit SHA the bot was deployed from, so you can tell whether the change is live. `/uptime` shows when the bot last restarted.
