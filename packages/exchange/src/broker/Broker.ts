@@ -56,9 +56,7 @@ export interface FeeRate {
   MARKET: Big;
   /**
    * Per-leg rate charged when the account currency differs from `pair.counter` and the
-   * broker auto-converts. Undefined / zero when no conversion happens. The name matches
-   * Trading212's tax line `CURRENCY_CONVERSION_FEE` so post-trade fees and pre-trade
-   * estimates speak the same vocabulary.
+   * broker auto-converts. Undefined / zero when no conversion happens.
    */
   CURRENCY_CONVERSION_FEE?: Big;
 }
@@ -107,7 +105,7 @@ export type RealisedProfitLoss = {
 
 /**
  * Base-asset quantity a fill delivered, which is less than `fill.size` when the venue takes its
- * commission out of the asset it credits — Alpaca does this on a crypto BUY. `fill.size` stays the
+ * commission out of the asset it credits, as some do on a crypto BUY. `fill.size` stays the
  * executed quantity because `size × price` is the cost basis.
  */
 export function getFilledBaseAmount(fill: Fill): Big {
@@ -220,6 +218,19 @@ export interface Balance {
   position: OrderPosition;
 }
 
+/** A held instrument and what it is worth, which {@link Balance} leaves out. */
+export interface Holding {
+  /** What the position cost, in {@link currency}. Negative for a short, like {@link value}. */
+  costBasis?: string | undefined;
+  /** Currency of the amounts: the account's own where the broker converts them, else the instrument's. */
+  currency: string;
+  position: OrderPosition;
+  size: string;
+  symbol: string;
+  /** What the position is worth now; less {@link costBasis} it is the unrealized profit. */
+  value?: string | undefined;
+}
+
 export interface ExchangeAvailableBalance {
   base: Big;
   counter: Big;
@@ -275,6 +286,11 @@ export abstract class Broker extends EventEmitter {
    * [{ available: '548.20', currency: 'EUR', hold: '0.00000000' }]
    */
   abstract listBalances(): Promise<Balance[]>;
+
+  /** Lists held instruments with their cost and current worth. Cash is not among them. */
+  async listHoldings(): Promise<Holding[]> {
+    throw new Error(`${this.getName()} does not report what its positions are worth.`);
+  }
 
   /**
    * Cancel pending orders.
@@ -407,7 +423,7 @@ export abstract class Broker extends EventEmitter {
 
   /**
    * The currency in which broker fees are debited. Defaults to `pair.counter`; brokers
-   * with cross-currency accounts (e.g. Trading212 EUR account trading USD instruments)
+   * with cross-currency accounts (e.g. a EUR account trading USD instruments)
    * override this to return the account currency.
    */
   protected async getFeeAsset(pair: TradingPair) {
@@ -457,7 +473,7 @@ export abstract class Broker extends EventEmitter {
    * Proves the configured credentials are authorized by issuing an authenticated network request,
    * so bad keys surface immediately instead of at the first real trade. The default probe is
    * {@link getTime}. Subclasses whose `getTime()` never leaves the process (brokers without a
-   * server-time endpoint, e.g. Trading212) MUST override this with a genuinely authenticated call.
+   * server-time endpoint) MUST override this with a genuinely authenticated call.
    */
   async verifyCredentials(): Promise<void> {
     await this.getTime();
@@ -555,7 +571,7 @@ export abstract class Broker extends EventEmitter {
 
   /**
    * The pair as strategies name it: the symbol the market knows the instrument by, in the currency it
-   * trades in. A broker whose own names differ (Trading212's `FB_US_EQ` for `META`) accepts either and
+   * trades in. A broker whose own names differ (e.g. `FB_US_EQ` for `META`) accepts either and
    * translates this way, so a pair saved under the broker's name can be renamed once.
    */
   async toSymbolPair(pair: TradingPair): Promise<TradingPair> {

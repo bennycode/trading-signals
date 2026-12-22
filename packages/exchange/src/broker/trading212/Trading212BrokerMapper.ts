@@ -7,6 +7,7 @@ import {
   OrderType,
   type Balance,
   type Fill,
+  type Holding,
   type LimitOrderOptions,
   type MarketOrderOptions,
   type OrderOptions,
@@ -21,7 +22,7 @@ import {
   type TradingRules,
 } from '../Broker.js';
 import type {Instrument} from './api/schema/InstrumentSchema.js';
-import type {Position} from './api/schema/PositionSchema.js';
+import type {EquityPosition, Position} from './api/schema/PositionSchema.js';
 import type {HistoryOrder, WalletImpact} from './api/schema/HistoryOrderSchema.js';
 import type {Order} from './api/schema/OrderSchema.js';
 import {Trading212OrderStatus} from './api/schema/OrderSchema.js';
@@ -270,6 +271,17 @@ export class Trading212BrokerMapper {
       currency: position.ticker,
       hold: '0',
       position: position.quantity < 0 ? OrderPosition.SHORT : OrderPosition.LONG,
+    };
+  }
+
+  static toHolding({instrument, quantity, walletImpact}: EquityPosition): Holding {
+    return {
+      costBasis: walletImpact.totalCost?.toString(),
+      currency: walletImpact.currency,
+      position: quantity < 0 ? OrderPosition.SHORT : OrderPosition.LONG,
+      size: new Big(quantity).abs().toFixed(),
+      symbol: instrument.ticker,
+      value: walletImpact.currentValue.toString(),
     };
   }
 

@@ -11,6 +11,7 @@ import {
   type ClientOrderState,
   type FeeRate,
   type Fill,
+  type Holding,
   type LimitOrderOptions,
   type MarketOrderOptions,
   type OrderOptions,
@@ -290,6 +291,11 @@ export class AlpacaBroker extends Broker implements CandleFeed {
     });
 
     return balances;
+  }
+
+  override async listHoldings(): Promise<Holding[]> {
+    const positions = await this.#alpacaAPI.getPositions();
+    return positions.map(position => AlpacaBrokerMapper.toHolding(position));
   }
 
   /**

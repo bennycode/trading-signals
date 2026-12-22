@@ -9,6 +9,7 @@ import {
   type FeeEstimateOrder,
   type FeeRate,
   type Fill,
+  type Holding,
   type LimitOrderOptions,
   type MarketOrderOptions,
   type OrderOptions,
@@ -227,6 +228,11 @@ export class IbkrBroker extends Broker implements CandleFeed {
   async listBalances(): Promise<Balance[]> {
     const {ledger, positions} = await this.#loadPortfolio();
     return IbkrBrokerMapper.toBalances(ledger, positions);
+  }
+
+  override async listHoldings(): Promise<Holding[]> {
+    const accountId = await this.getAccountId();
+    return IbkrBrokerMapper.toHoldings(await getAllIbkrPositions({accountId, api: this.#api}));
   }
 
   /** The raw ledger and every page of positions, fetched together. */

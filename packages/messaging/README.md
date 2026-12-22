@@ -40,6 +40,7 @@ Command names are case-insensitive — `/reportAdd`, `/reportadd`, and `/REPORTA
 | `/accountRemove`  | Remove a trading account                                 |
 | `/accountTime`    | Show the current server time from an account's exchange  |
 | `/candle`         | Fetch OHLC candle data for a trading pair                |
+| `/holdings`       | Show what each account holds, with value and profit      |
 | `/myAddress`      | Show your address/ID on the current platform             |
 | `/price`          | Get the latest closing price for a trading pair          |
 | `/time`           | Display the current system time                          |
@@ -55,6 +56,10 @@ Command names are case-insensitive — `/reportAdd`, `/reportadd`, and `/REPORTA
 | `/reportList`     | List all scheduled reports                               |
 | `/reportRemove`   | Remove a scheduled report                                |
 | `/yourAddress`    | Show the bot's address on the current platform           |
+
+### Showing your holdings
+
+`/holdings` lists every position of all your accounts with its amount, current value and unrealized profit. Add an account ID (`/holdings 2`) to see only that one. Amounts are in the account currency on Trading212, so exchange rate changes count towards the profit, and in the instrument's currency on Alpaca and Interactive Brokers.
 
 ### Removing an account
 

@@ -6,6 +6,7 @@ import {
   type Balance,
   type Candle,
   type Fill,
+  type Holding,
   type PendingOrder,
 } from '../Broker.js';
 import type {TradingPair} from '../TradingPair.js';
@@ -76,6 +77,24 @@ export class IbkrBrokerMapper {
     }
 
     return balances;
+  }
+
+  static toHoldings(positions: IbkrPosition[]): Holding[] {
+    return positions.flatMap(({avgCost, contractDesc, currency, mktValue, position, ticker}) => {
+      const symbol = ticker ?? contractDesc;
+      if (position === 0 || !symbol) {
+        return [];
+      }
+      return {
+        // `avgCost` already counts a contract's multiplier, as `mktValue` does; `avgPrice` does not.
+        costBasis: typeof avgCost === 'number' ? new Big(avgCost).times(position).toFixed() : undefined,
+        currency: currency ?? '?',
+        position: position < 0 ? OrderPosition.SHORT : OrderPosition.LONG,
+        size: new Big(position).abs().toFixed(),
+        symbol,
+        value: typeof mktValue === 'number' ? new Big(mktValue).toFixed() : undefined,
+      };
+    });
   }
 
   /**

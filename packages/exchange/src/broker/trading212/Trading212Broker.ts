@@ -12,6 +12,7 @@ import {
   type ExchangeAvailableBalance,
   type FeeRate,
   type Fill,
+  type Holding,
   type LimitOrderOptions,
   type MarketOrderOptions,
   type OrderOptions,
@@ -289,6 +290,14 @@ export class Trading212Broker extends Broker implements CandleFeed {
   async listBalances(): Promise<Balance[]> {
     const {balances} = await this.#readBalances();
     return balances;
+  }
+
+  override async listHoldings(): Promise<Holding[]> {
+    const [positions, symbols] = await Promise.all([this.#api.getEquityPositions(), this.#getSymbols()]);
+    return positions.map(position => ({
+      ...Trading212BrokerMapper.toHolding(position),
+      symbol: symbols.symbolOf(position.instrument.ticker),
+    }));
   }
 
   async #readBalances(): Promise<{balances: Balance[]; currency: string}> {

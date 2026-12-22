@@ -1,6 +1,6 @@
 import Big from 'big.js';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
-import {OrderSide, OrderType, type Candle, type Fill} from '../Broker.js';
+import {OrderPosition, OrderSide, OrderType, type Candle, type Fill} from '../Broker.js';
 import {MarketDataSource} from '../MarketDataSource.js';
 import {TradingPair} from '../TradingPair.js';
 import type * as ActualIbkrAPIModuleNamespace from './api/IbkrAPI.js';
@@ -974,6 +974,31 @@ describe('IbkrBroker', {concurrent: false}, () => {
       expect(result.profit.gte(new Big('0.01')), 'a take-profit that realises a loss is the bug this prevents').toBe(
         true
       );
+    });
+  });
+
+  describe('listHoldings', () => {
+    it('values open positions and leaves out what is sold or has no name', async () => {
+      mockMethods.getPositions.mockResolvedValue([
+        {avgCost: 100, conid: 1, currency: 'USD', mktValue: 480, position: 4, ticker: 'AAPL'},
+        {avgCost: 50, conid: 2, contractDesc: 'SAP', currency: 'EUR', mktValue: -90, position: -2},
+        {avgCost: 1, conid: 3, currency: 'USD', mktValue: 0, position: 0, ticker: 'SOLD'},
+        {avgCost: 1, conid: 4, currency: 'USD', mktValue: 1, position: 1},
+        {conid: 5, currency: 'USD', position: 1, ticker: 'NEW'},
+      ]);
+
+      expect(await broker.listHoldings()).toEqual([
+        {costBasis: '400', currency: 'USD', position: OrderPosition.LONG, size: '4', symbol: 'AAPL', value: '480'},
+        {costBasis: '-100', currency: 'EUR', position: OrderPosition.SHORT, size: '2', symbol: 'SAP', value: '-90'},
+        {
+          costBasis: undefined,
+          currency: 'USD',
+          position: OrderPosition.LONG,
+          size: '1',
+          symbol: 'NEW',
+          value: undefined,
+        },
+      ]);
     });
   });
 

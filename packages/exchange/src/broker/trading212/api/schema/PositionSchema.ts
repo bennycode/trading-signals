@@ -21,7 +21,7 @@ export const EquityPositionSchema = z.looseObject({
   currentPrice: z.number(),
   instrument: z.looseObject({currency: z.string(), ticker: z.string()}),
   quantity: z.number(),
-  walletImpact: z.looseObject({currency: z.string(), currentValue: z.number()}),
+  walletImpact: z.looseObject({currency: z.string(), currentValue: z.number(), totalCost: z.number().nullish()}),
 });
 
 export type EquityPosition = z.infer<typeof EquityPositionSchema>;

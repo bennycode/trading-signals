@@ -2,7 +2,7 @@ import {beforeEach, describe, expect, it, onTestFinished, vi} from 'vitest';
 import Big from 'big.js';
 import {ms} from 'ms';
 import {AmbiguousOrderError} from '../AmbiguousOrderError.js';
-import {OrderSide, OrderType, type Candle} from '../Broker.js';
+import {OrderPosition, OrderSide, OrderType, type Candle} from '../Broker.js';
 import {TradingPair} from '../TradingPair.js';
 import {MarketDataSource} from '../MarketDataSource.js';
 import type {Trading212API} from './api/Trading212API.js';
@@ -519,6 +519,30 @@ describe('Trading212Broker', {concurrent: false}, () => {
       ).toHaveBeenCalledTimes(1);
     });
   });
+  describe('listHoldings', () => {
+    it('values positions in the account currency under the symbol strategies use', async () => {
+      mockMethods.getEquityPositions.mockResolvedValue([
+        {
+          currentPrice: 600,
+          instrument: {currency: 'USD', ticker: 'FB_US_EQ'},
+          quantity: 2.5,
+          walletImpact: {currency: 'EUR', currentValue: 1350.5, totalCost: 1400.25},
+        },
+      ]);
+
+      expect(await broker.listHoldings()).toEqual([
+        {
+          costBasis: '1400.25',
+          currency: 'EUR',
+          position: OrderPosition.LONG,
+          size: '2.5',
+          symbol: 'META',
+          value: '1350.5',
+        },
+      ]);
+    });
+  });
+
   describe('getAvailableBalances', () => {
     const msft = new TradingPair('MSFT_US_EQ', 'USD');
     const sap = new TradingPair('SAPd_EQ', 'EUR');
