@@ -210,7 +210,9 @@ flowchart TD
 
 ## Quickstart
 
-To work on the monorepo locally, use the [Node.js version in `.nvmrc`](./.nvmrc) and run these commands from the repository root. [Lerna](https://lerna.js.org/) manages the independently versioned packages.
+This project uses [nvm](https://github.com/nvm-sh/nvm) to manage Node.js versions. [Lerna](https://lerna.js.org/) manages the independently versioned packages.
+
+Run these commands from the repository root.
 
 ```bash
 npm install
