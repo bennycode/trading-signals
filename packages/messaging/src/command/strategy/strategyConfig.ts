@@ -1,5 +1,6 @@
 import {Strategy} from '../../database/models/Strategy.js';
 import {assertId} from '../../validation/assertId.js';
+import {pairLabel} from './pairLabel.js';
 
 // Request Example: "5"
 export const strategyConfig = async (request: string, userId: string) => {
@@ -11,7 +12,7 @@ export const strategyConfig = async (request: string, userId: string) => {
       return `Strategy with ID "${strategyId}" not found`;
     }
 
-    const header = `Config for strategy "${strategyId}" (${row.strategyName} on ${row.pair}):`;
+    const header = `Config for strategy "${strategyId}" (${row.strategyName} on ${pairLabel(row)}):`;
     const pretty = JSON.stringify(JSON.parse(row.config), null, 2);
     return `${header}\n\n\`\`\`json\n${pretty}\n\`\`\``;
   } catch (error) {

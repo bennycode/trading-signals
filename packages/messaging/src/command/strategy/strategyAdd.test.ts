@@ -47,6 +47,7 @@ describe('strategyAdd', {concurrent: false}, () => {
       const result = await strategyAdd('@typedtrader/strategy-atr-trail 3 {"symbols":["META"]}', 'telegram:42');
 
       expect(result.message).toContain('Strategy created');
+      expect(result.message).toContain('Pair: META');
       expect(mockStrategyModel.create).toHaveBeenCalledOnce();
     }
   );
