@@ -7,6 +7,7 @@ import type {
   Balance,
   Candle,
   Fill,
+  Holding,
   OrderOptions,
   PendingLimitOrder,
   PendingMarketOrder,
@@ -232,6 +233,19 @@ export class AlpacaBrokerMapper {
       currency,
       hold: '0',
       position: position.side === PositionSide.LONG ? OrderPosition.LONG : OrderPosition.SHORT,
+    };
+  }
+
+  static toHolding(position: Position): Holding {
+    const {available, currency, position: side} = AlpacaBrokerMapper.toBalance(position);
+    return {
+      costBasis: position.cost_basis,
+      // Alpaca trades nothing but US listings and crypto pairs, and values both in dollars.
+      currency: 'USD',
+      position: side,
+      size: available,
+      symbol: currency,
+      value: position.market_value,
     };
   }
 

@@ -117,6 +117,34 @@ describe('AlpacaBroker', {concurrent: false}, () => {
     });
   });
 
+  describe('listHoldings', () => {
+    it('values positions, naming a coin without its dollar suffix', async () => {
+      mockMethods.getPositions.mockResolvedValue([
+        {
+          asset_class: 'us_equity',
+          cost_basis: '-300',
+          market_value: '-270',
+          qty: '-3',
+          side: PositionSide.SHORT,
+          symbol: 'SHOP',
+        },
+        {
+          asset_class: 'crypto',
+          cost_basis: '50',
+          market_value: '60',
+          qty: '0.001',
+          side: PositionSide.LONG,
+          symbol: 'BTCUSD',
+        },
+      ]);
+
+      expect(await exchange.listHoldings()).toEqual([
+        {costBasis: '-300', currency: 'USD', position: OrderPosition.SHORT, size: '3', symbol: 'SHOP', value: '-270'},
+        {costBasis: '50', currency: 'USD', position: OrderPosition.LONG, size: '0.001', symbol: 'BTC', value: '60'},
+      ]);
+    });
+  });
+
   describe('listBalances', () => {
     beforeEach(() => {
       mockMethods.getOpenOrderCommitments.mockResolvedValue([]);

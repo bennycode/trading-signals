@@ -220,6 +220,19 @@ export interface Balance {
   position: OrderPosition;
 }
 
+/** A held instrument and what it is worth, which {@link Balance} leaves out. */
+export interface Holding {
+  /** What the position cost, in {@link currency}. Negative for a short, like {@link value}. */
+  costBasis?: string | undefined;
+  /** Currency of the amounts: the account's own on Trading212, which converts, else the instrument's. */
+  currency: string;
+  position: OrderPosition;
+  size: string;
+  symbol: string;
+  /** What the position is worth now; less {@link costBasis} it is the unrealized profit. */
+  value?: string | undefined;
+}
+
 export interface ExchangeAvailableBalance {
   base: Big;
   counter: Big;
@@ -275,6 +288,11 @@ export abstract class Broker extends EventEmitter {
    * [{ available: '548.20', currency: 'EUR', hold: '0.00000000' }]
    */
   abstract listBalances(): Promise<Balance[]>;
+
+  /** Lists held instruments with their cost and current worth. Cash is not among them. */
+  async listHoldings(): Promise<Holding[]> {
+    throw new Error(`${this.getName()} does not report what its positions are worth.`);
+  }
 
   /**
    * Cancel pending orders.
