@@ -15,11 +15,11 @@ export const NewsArticleSchema = z.looseObject({
   url: z.string().nullable(),
 });
 
-export type NewsArticle = z.infer<typeof NewsArticleSchema>;
+export type AlpacaNewsArticle = z.infer<typeof NewsArticleSchema>;
 
 export const NewsResponseSchema = z.looseObject({
   news: z.array(NewsArticleSchema),
   next_page_token: z.string().nullable(),
 });
 
-export type NewsResponse = z.infer<typeof NewsResponseSchema>;
+export type AlpacaNewsResponse = z.infer<typeof NewsResponseSchema>;

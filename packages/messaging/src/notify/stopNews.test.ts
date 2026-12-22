@@ -1,129 +1,76 @@
-import {beforeEach, describe, expect, it, vi} from 'vitest';
-import {
-  AlpacaAPI,
-  AlpacaBroker,
-  OrderPosition,
-  OrderSide,
-  OrderType,
-  Trading212Broker,
-  TradingPair,
-} from '@typedtrader/exchange';
-import type {Account, AccountAttributes} from '../database/models/Account.js';
+import {setTimeout} from 'node:timers/promises';
+import {describe, expect, it, vi} from 'vitest';
+import {OrderPosition, OrderSide, OrderType, TradingPair, type NewsSource} from '@typedtrader/exchange';
 import type {logger} from '../logger.js';
-import type {Notifier} from './Notifier.js';
+import type {Notifier, TradeEvent} from './Notifier.js';
 import {withStopNews} from './stopNews.js';
-
-const accounts: AccountAttributes[] = [];
-
-vi.mock(import('../database/models/Account.js'), () => ({
-  Account: {
-    findByUserIdAndId: (userId: string, id: number) =>
-      accounts.find(account => account.userId === userId && account.id === id),
-  } as unknown as typeof Account,
-}));
 
 vi.mock(import('../logger.js'), () => ({
   logger: {debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn()} as unknown as typeof logger,
 }));
 
-const alpaca: AccountAttributes = {
-  apiKey: 'key',
-  apiSecret: 'secret',
-  brokerAccountId: null,
-  createdAt: null,
-  exchange: AlpacaBroker.NAME,
-  id: 1,
-  isPaper: false,
-  marketDataAccountId: null,
-  name: 'alpaca-live',
-  updatedAt: null,
+/** Never fires unless a test lets it. */
+vi.mock(import('node:timers/promises'), async importActual => ({
+  ...(await importActual()),
+  setTimeout: vi.fn(() => new Promise<never>(() => {})),
+}));
+
+const event: TradeEvent = {
+  accountId: 3,
+  accountName: 'live',
+  fill: {
+    created_at: '2026-10-30T15:00:00.000Z',
+    fee: '0',
+    feeAsset: 'USD',
+    order_id: '7',
+    orderType: OrderType.STOP,
+    pair: new TradingPair('NET', 'USD'),
+    position: OrderPosition.LONG,
+    price: '338.10',
+    side: OrderSide.SELL,
+    size: '37.29',
+  },
+  kind: 'stopFilled',
   userId: 'telegram:42',
 };
 
-const trading212: AccountAttributes = {...alpaca, exchange: Trading212Broker.NAME, id: 2, marketDataAccountId: 1};
-
-/** The news a wrapped notifier is told of, for a stop that filled on the first of the accounts. */
-async function newsFor(stored: [AccountAttributes, ...AccountAttributes[]], base = 'NET', counter = 'USD') {
-  accounts.splice(0, Infinity, ...stored);
-  const [{id, name, userId}] = stored;
+const setup = (getNews: NewsSource['getNews']) => {
   const notify = vi.fn<Notifier['notify']>().mockResolvedValue();
-  await withStopNews({notify}).notify({
-    accountId: id,
-    accountName: name,
-    fill: {
-      created_at: '2026-10-30T15:00:00.000Z',
-      fee: '0',
-      feeAsset: 'USD',
-      order_id: 'order-1',
-      orderType: OrderType.STOP,
-      pair: new TradingPair(base, counter),
-      position: OrderPosition.LONG,
-      price: '338.10',
-      side: OrderSide.SELL,
-      size: '37.29',
-    },
-    kind: 'stopFilled',
-    userId,
-  });
-  expect(notify, 'the stop fill is told of whatever the lookup brings').toHaveBeenCalledOnce();
-  return notify.mock.calls[0]?.[0].news;
-}
+  return {notifier: withStopNews({notify}, () => ({getNews})), notify};
+};
 
 describe('withStopNews', () => {
-  const getNews = () => vi.mocked(AlpacaAPI.prototype.getNews);
+  it('tells of the stop with the news of the three days before it', async () => {
+    const news = [{headline: 'Partner Award', publishedAtInISO: '2026-10-30T14:00:00Z', source: 'benzinga'}];
+    const getNews = vi.fn<NewsSource['getNews']>().mockResolvedValue(news);
+    const {notifier, notify} = setup(getNews);
 
-  beforeEach(() => {
-    vi.spyOn(AlpacaAPI.prototype, 'getNews').mockResolvedValue({news: [], next_page_token: null});
+    await notifier.notify(event);
+
+    expect(getNews).toHaveBeenCalledWith(event.fill.pair, {limit: 5, startTimeInISO: '2026-10-27T15:00:00.000Z'});
+    expect(notify).toHaveBeenCalledExactlyOnceWith({...event, news});
   });
 
-  it.each([
-    ['its own feed', alpaca],
-    ['the Alpaca account it is linked to', trading212],
-  ])('reads the three days before the fill from %s', async (_source, account) => {
-    expect(await newsFor([account, alpaca])).toEqual([]);
-    expect(getNews()).toHaveBeenCalledWith(
-      {exclude_contentless: true, limit: 5, start: '2026-10-27T15:00:00.000Z', symbols: 'NET'},
-      expect.any(AbortSignal)
-    );
+  it('keeps a listing the source does not cover apart from one without news', async () => {
+    const {notifier, notify} = setup(async () => undefined);
+    await notifier.notify(event);
+    expect(notify).toHaveBeenCalledExactlyOnceWith({...event, news: 'notCovered'});
   });
 
-  it.each([
-    ['USD_US_EQ', 'USD'],
-    ['BRK_B_US_EQ', 'BRK.B'],
-    ['BRK.B', 'BRK.B'],
-  ])('asks for %s as %s', async (base, symbols) => {
-    await newsFor([alpaca], base);
-    expect(getNews()).toHaveBeenCalledWith(expect.objectContaining({symbols}), expect.any(AbortSignal));
+  it('still tells of the stop when the lookup fails or the account has no source', async () => {
+    const {notifier, notify} = setup(async () => Promise.reject(new Error('down')));
+    await notifier.notify(event);
+    await withStopNews({notify}, () => undefined).notify(event);
+    expect(notify.mock.calls).toEqual([[{...event, news: 'unavailable'}], [{...event, news: 'unavailable'}]]);
   });
 
-  it.each([
-    ['SAP', 'EUR'],
-    ['CYBRl_EQ', 'USD'],
-  ])('does not ask for %s in %s, which Alpaca does not cover', async (base, counter) => {
-    expect(await newsFor([alpaca], base, counter)).toBe('unsupportedVenue');
-    expect(getNews()).not.toHaveBeenCalled();
-  });
+  it('does not wait longer than five seconds for a source that hangs', async () => {
+    vi.mocked(setTimeout).mockResolvedValueOnce(undefined);
+    const {notifier, notify} = setup(async () => new Promise(() => {}));
 
-  it.each([
-    ['is not linked', {...trading212, marketDataAccountId: null}, alpaca],
-    ['belongs to another owner', trading212, {...alpaca, userId: 'telegram:99'}],
-  ])('is unavailable when the Alpaca account %s', async (_reason, account, source) => {
-    expect(await newsFor([account, source])).toBe('unavailable');
-    expect(getNews()).not.toHaveBeenCalled();
-  });
+    await notifier.notify(event);
 
-  it('gives up after five seconds, so a hanging lookup does not hold back the stop alert', async () => {
-    const deadline = new AbortController();
-    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
-    getNews().mockImplementation(
-      (_params, signal) =>
-        new Promise((_resolve, reject) => signal?.addEventListener('abort', () => reject(new Error('aborted'))))
-    );
-
-    const news = newsFor([alpaca]);
-    deadline.abort();
-
-    expect(await news).toBe('unavailable');
-    expect(timeout).toHaveBeenCalledWith(5_000);
+    expect(setTimeout).toHaveBeenCalledWith(5_000, undefined, {ref: false});
+    expect(notify).toHaveBeenCalledExactlyOnceWith({...event, news: 'unavailable'});
   });
 });

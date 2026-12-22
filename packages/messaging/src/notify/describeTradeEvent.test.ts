@@ -45,25 +45,20 @@ describe('describeTradeEvent', () => {
 
   it('lists the headlines, with a link where the article has one', () => {
     const article = {
-      author: '',
-      created_at: '2026-12-07T14:00:00Z',
       headline: 'Cloudflare Announces Quarterly Results',
-      id: 1,
+      publishedAtInISO: '2026-12-07T14:00:00Z',
       source: 'benzinga',
-      summary: '',
-      symbols: ['NET'],
-      updated_at: '2026-12-07T14:00:00Z',
       url: 'https://example.com/1',
     };
-    expect(describeTradeEvent({...event(undefined), news: [article, {...article, url: null}]})).toMatch(
+    expect(describeTradeEvent({...event(undefined), news: [article, {...article, url: undefined}]})).toMatch(
       /\n\nRecent news \(last 3 days\):\n- Cloudflare Announces Quarterly Results \(benzinga\) https:\/\/example\.com\/1\n- Cloudflare Announces Quarterly Results \(benzinga\)$/
     );
   });
 
   it('does not pass off a missing lookup as a quiet tape', () => {
     expect(describeTradeEvent({...event(undefined), news: []})).toMatch(/\n\nNo news found in the last 3 days\.$/);
-    expect(describeTradeEvent({...event(undefined), news: 'unsupportedVenue'})).toMatch(
-      /\nNews coverage is unavailable for non-US listings\.$/
+    expect(describeTradeEvent({...event(undefined), news: 'notCovered'})).toMatch(
+      /\nThe news source does not cover this listing\.$/
     );
     expect(describeTradeEvent({...event(undefined), news: 'unavailable'})).toMatch(/\nNews lookup unavailable\.$/);
   });

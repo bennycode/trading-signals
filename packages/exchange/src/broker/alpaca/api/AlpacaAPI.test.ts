@@ -93,7 +93,7 @@ describe('CONTINUOUS_PRICE_ADJUSTMENT', () => {
   });
 });
 
-describe('getNews', () => {
+describe('getNews', {concurrent: false}, () => {
   it('asks the market-data host for the news and accepts an article without a link', async () => {
     const article = {
       author: 'Benzinga Newsdesk',
@@ -110,15 +110,11 @@ describe('getNews', () => {
       .spyOn(axios.Axios.prototype, 'request')
       .mockResolvedValue({data: {news: [article], next_page_token: null}});
     const params = {exclude_contentless: true, limit: 5, start: '2026-10-27T14:02:11.000Z', symbols: 'NET'};
-    const {signal} = new AbortController();
 
-    const {news} = await new AlpacaAPI({apiKey: 'test', apiSecret: 'test', usePaperTrading: true}).getNews(
-      params,
-      signal
-    );
+    const {news} = await new AlpacaAPI({apiKey: 'test', apiSecret: 'test', usePaperTrading: true}).getNews(params);
 
     expect(news).toEqual([article]);
-    expect(request).toHaveBeenCalledWith(expect.objectContaining({params, signal, url: '/v1beta1/news'}));
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({params, url: '/v1beta1/news'}));
     expect(request.mock.contexts[0]).toMatchObject({defaults: {baseURL: 'https://data.alpaca.markets'}});
   });
 });

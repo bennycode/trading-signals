@@ -22,6 +22,7 @@ import {
   watchList,
   watchRemove,
 } from './command/index.js';
+import {getAccountNewsSource} from './broker/getAccountNewsSource.js';
 import {initializeDatabase} from './database/initializeDatabase.js';
 import {logger} from './logger.js';
 import nodemailer from 'nodemailer';
@@ -233,7 +234,7 @@ export async function startServer() {
     });
     notifiers.push(new EmailNotifier(mailer, GMAIL_ADDRESS, GMAIL_OWNER_ID));
   }
-  const stopFills = new StopFillReporter(notifiers.map(withStopNews));
+  const stopFills = new StopFillReporter(notifiers.map(notifier => withStopNews(notifier, getAccountNewsSource)));
   const lifecycle = new AccountLifecycle(dispatcher, stopFills);
 
   for (const [, platform] of platforms) {

@@ -6,8 +6,8 @@ const signed = (value: Big, places: number) =>
   `${value.lt(0) ? '−' : '+'}${value.abs().toFixed(places, Big.roundHalfUp)}`;
 
 function describeNews(news: StopNews): string {
-  if (news === 'unsupportedVenue') {
-    return 'News coverage is unavailable for non-US listings.';
+  if (news === 'notCovered') {
+    return 'The news source does not cover this listing.';
   }
   if (news === 'unavailable') {
     return 'News lookup unavailable.';
