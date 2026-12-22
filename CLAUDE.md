@@ -19,7 +19,7 @@ Scripts that need configuration preload `loadEnv.ts` with `tsx --import ../../lo
 
 ## Dependencies for Scripts
 
-- Scripts that are not published (e.g. under `src/start/`, which each package's `files` excludes) may use a small devDependency instead of hand-rolled parsing, e.g. `read-excel-file` in `packages/exchange/src/start/updateSp500Sectors.ts`. A readable script beats a short dependency list when nothing reaches consumers of the package.
+- Scripts that are not published (e.g. under `src/start/`, which each package's `files` excludes) may use a small devDependency instead of hand-rolled parsing. A readable script beats a short dependency list when nothing reaches consumers of the package.
 - Vet the package first: maintainers, age of the latest release, and any new transitive dependencies.
 - Code that ships in a published package keeps the stricter default of no new dependencies.
 
