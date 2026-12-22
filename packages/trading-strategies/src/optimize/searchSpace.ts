@@ -31,12 +31,9 @@ function settingsOf(node: JsonSchema, settings = new Map<string, JsonSchema>()):
   }
   for (const [name, property] of Object.entries(node.properties ?? {})) {
     // A branch that forbids a setting (`never`) says nothing about the values it takes.
-    if (typeof property === 'boolean' || property.not) {
-      continue;
+    if (typeof property !== 'boolean' && !property.not) {
+      settings.set(name, property);
     }
-    const known = settings.get(name);
-    const choices = known?.enum && property.enum ? [...new Set([...known.enum, ...property.enum])] : undefined;
-    settings.set(name, choices ? {...known, enum: choices} : (known ?? property));
   }
   return settings;
 }
@@ -89,20 +86,15 @@ export function countCombinations(space: readonly Dimension[]): number {
   return space.reduce((count, dimension) => count * dimension.size, 1);
 }
 
-function candidateAt(space: readonly Dimension[], indices: readonly number[]): Candidate {
-  return Object.fromEntries(space.map((dimension, at) => [dimension.name, dimension.valueAt(indices[at] ?? 0)]));
-}
-
 /** Every combination, the last dimension changing fastest. Check {@link countCombinations} first. */
 export function gridSearch(space: readonly Dimension[]): Candidate[] {
-  return Array.from({length: countCombinations(space)}, (_, combination) => {
-    const indices = [...space].reverse().map(dimension => {
-      const index = combination % dimension.size;
-      combination = Math.floor(combination / dimension.size);
-      return index;
-    });
-    return candidateAt(space, indices.reverse());
-  });
+  return space.reduce<Candidate[]>(
+    (candidates, {name, size, valueAt}) =>
+      candidates.flatMap(candidate =>
+        Array.from({length: size}, (_, index) => ({...candidate, [name]: valueAt(index)}))
+      ),
+    [{}]
+  );
 }
 
 /** Mulberry32. `Math.random` cannot be seeded, and a search that cannot be repeated cannot be compared. */
@@ -126,7 +118,10 @@ export function randomSearch(space: readonly Dimension[], {samples, seed}: {samp
   const drawn = new Map<string, Candidate>();
   while (drawn.size < Math.min(samples, countCombinations(space))) {
     const indices = space.map(dimension => Math.floor(random() * dimension.size));
-    drawn.set(indices.join(), candidateAt(space, indices));
+    drawn.set(
+      indices.join(),
+      Object.fromEntries(space.map(({name, valueAt}, at) => [name, valueAt(indices[at] ?? 0)]))
+    );
   }
   return [...drawn.values()];
 }

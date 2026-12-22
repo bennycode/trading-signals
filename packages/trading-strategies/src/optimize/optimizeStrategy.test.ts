@@ -24,7 +24,7 @@ function options(overrides: Partial<Options> = {}): Options {
   return {
     base: {buyBelow: '90'},
     candles,
-    createBroker: history => createBroker(flatWithCash, [...history]),
+    createBroker: () => createBroker(flatWithCash),
     fitness: 'returnPercentage',
     search: {sellAbove: {max: 130, min: 104, step: 13}},
     strategy: BuyBelowSellAbove,
@@ -64,6 +64,7 @@ describe('splitCandles', () => {
 
     expect(split.training).toHaveLength(4);
     expect(split.validation.map(candle => candle.close)).toStrictEqual(['5']);
+    expect(() => splitCandles(candlesAt(['1', '2']), 0.1)).toThrow('both windows need candles');
     expect(() => splitCandles(candlesAt(['1']), 0.8)).toThrow('both windows need candles');
     expect(() => splitCandles(candlesAt(['1', '2']), 1)).toThrow('both windows need candles');
   });
@@ -181,10 +182,10 @@ describe('optimizeStrategy', () => {
     const common = {candles: series, search: {margin: {values: [0]}}, tradingPair};
     const warm = await optimizeStrategy({
       ...common,
-      createBroker: history =>
+      createBroker: () =>
         new AlpacaBrokerMock({
           balances: new Map([['USDT', {available: new Big(50000), hold: new Big(0)}]]),
-          marketData: marketDataFrom(tradingPair, history),
+          marketData: marketDataFrom(tradingPair, series),
         }),
       fitness: 'returnPercentage',
       strategy: breakout(warmUps),
@@ -205,6 +206,31 @@ describe('optimizeStrategy', () => {
       warmUps.at(-1)?.map(bar => bar.openTimeInMillis),
       'the last three training bars, none of validation'
     ).toStrictEqual(series.slice(2, 5).map(bar => bar.openTimeInMillis));
+  });
+
+  it('warms the training run up on candles from before the series', async () => {
+    const earlier = candlesAt(['99', '99', '99']);
+    const series = candlesAt(['100', '100', '100', '100'], 3 * 60_000);
+    const warmUps: Candle[][] = [];
+    const result = await optimizeStrategy({
+      candles: series,
+      createBroker: () =>
+        new AlpacaBrokerMock({
+          balances: new Map([['USDT', {available: new Big(50000), hold: new Big(0)}]]),
+          marketData: marketDataFrom(tradingPair, [...earlier, ...series]),
+        }),
+      fitness: 'returnPercentage',
+      search: {margin: {values: [0]}},
+      strategy: breakout(warmUps),
+      tradingPair,
+      trainingShare: 0.5,
+    });
+
+    expect(
+      warmUps[0]?.map(bar => bar.close),
+      'only the bars before training'
+    ).toStrictEqual(['99', '99', '99']);
+    expect(result.ranking[0]?.training.result.trades).toHaveLength(1);
   });
 
   it('runs as many random candidates as it samples, the same ones for the same seed', async () => {

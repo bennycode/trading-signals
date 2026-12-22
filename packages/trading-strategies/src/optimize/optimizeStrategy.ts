@@ -17,10 +17,10 @@ export interface OptimizeOptions<Schema extends z.ZodType<Record<string, unknown
   candles: readonly Candle[];
   /**
    * Called once per run. A broker mock changes the balance map it is given, so build a new map on
-   * every call. `history` holds the candles before the window being run (none for training), to
-   * pass on with {@link marketDataFrom} for a strategy to warm up on.
+   * every call. For a strategy that warms up on past bars, serve it `candles` and the ones before
+   * them with {@link marketDataFrom}. Without the earlier ones, training starts cold.
    */
-  createBroker: (history: readonly Candle[]) => BrokerMock;
+  createBroker: () => BrokerMock;
   fitness: FitnessMetric;
   /** A search with more candidates than this is refused before anything runs. Defaults to 1000. */
   maxCombinations?: number;
@@ -60,7 +60,7 @@ export interface OptimizationResult<Settings> {
 
 export function splitCandles(candles: readonly Candle[], trainingShare: number) {
   const cut = Math.round(candles.length * trainingShare);
-  if (!(trainingShare > 0 && trainingShare < 1) || cut === 0 || cut === candles.length) {
+  if (!(cut > 0 && cut < candles.length)) {
     throw new Error(`${candles.length} candles cannot be split at ${trainingShare}: both windows need candles`);
   }
   return {training: candles.slice(0, cut), validation: candles.slice(cut)};
@@ -92,8 +92,8 @@ export async function optimizeStrategy<Schema extends z.ZodType<Record<string, u
   }
 
   let firstStart: string | undefined;
-  const run = async (config: z.input<Schema>, window: Candle[], history: Candle[]): Promise<CandidateRun> => {
-    const broker = options.createBroker(history);
+  const run = async (config: z.input<Schema>, window: Candle[]): Promise<CandidateRun> => {
+    const broker = options.createBroker();
     const result = await new BacktestExecutor({
       broker,
       candles: window,
@@ -131,7 +131,7 @@ export async function optimizeStrategy<Schema extends z.ZodType<Record<string, u
     seen.add(key);
     // The strategy parses its own input, so it gets the original rather than the parsed output.
     const config = merged as z.input<Schema>;
-    const trained = await run(config, training, []);
+    const trained = await run(config, training);
     const complete = trained.result.failures.length === 0 && trained.stoppedBy === null;
     (complete ? result.ranking : result.excluded).push({config, training: trained});
   }
@@ -143,7 +143,7 @@ export async function optimizeStrategy<Schema extends z.ZodType<Record<string, u
     return fitness === 'maxDrawdownPercentage' ? one - other : other - one;
   });
   for (const candidate of result.ranking.slice(0, topCandidates)) {
-    result.validated.push({...candidate, validation: await run(candidate.config, validation, training)});
+    result.validated.push({...candidate, validation: await run(candidate.config, validation)});
   }
   return result;
 }

@@ -51,18 +51,13 @@ describe('deriveParameterSpace', () => {
     expect(valuesOf(space[0]), 'the schema only accepts amounts as strings').toStrictEqual(['1', '1.5', '2']);
   });
 
-  it('enumerates every option of an enum and both booleans, merged across union branches', () => {
+  it('enumerates every option of an enum and both booleans', () => {
     const schema = z.object({extendedHours: z.boolean(), order: z.enum(['limit', 'market'])});
-    const union = z.union([
-      z.object({mode: z.enum(['limit', 'market'])}),
-      z.object({mode: z.enum(['market', 'stop'])}),
-    ]);
 
     expect(deriveParameterSpace(schema, {extendedHours: 'each', order: 'each'}).map(valuesOf)).toStrictEqual([
       [false, true],
       ['limit', 'market'],
     ]);
-    expect(valuesOf(deriveParameterSpace(union, {mode: 'each'})[0])).toStrictEqual(['limit', 'market', 'stop']);
   });
 
   it('finds the settings of a schema composed of an intersection and a union', () => {

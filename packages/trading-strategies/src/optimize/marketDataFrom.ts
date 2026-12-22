@@ -3,14 +3,14 @@ import type {Candle, MarketDataSource, TradingPair} from '@typedtrader/exchange'
 
 /**
  * Serves candles already on hand as the market data of a broker mock, batched up to whatever bar
- * size a strategy's warm-up asks for. Hand it the candles before a backtest window, e.g. the
- * `history` an optimizer gives its broker factory, and the strategy warms up on them. The candles
- * have to be no larger than the bars asked for, and are only served for the pair they are of.
+ * size a strategy's warm-up asks for. The mock only asks for bars that closed before its clock,
+ * so the whole series can be handed over. The candles have to be no larger than the bars asked for,
+ * and are only served for the pair they are of.
  */
 export function marketDataFrom(pair: TradingPair, candles: readonly Candle[]): Pick<MarketDataSource, 'getCandles'> {
   return {
     getCandles: async (requested, {intervalInMillis, startTimeFirstCandle, startTimeLastCandle}) => {
-      if (requested.asString('/') !== pair.asString('/') || candles.length === 0) {
+      if (requested.asString('/') !== pair.asString('/')) {
         return [];
       }
       const from = Date.parse(startTimeFirstCandle);
