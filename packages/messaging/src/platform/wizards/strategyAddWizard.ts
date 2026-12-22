@@ -1,6 +1,7 @@
 import {TradingPair} from '@typedtrader/exchange';
 import {createStrategy, getAccountStrategyNames, getStrategyNames, isAccountStrategy} from 'trading-strategies';
-import {ACCOUNT_WIDE, assertAccountStrategyFits} from '../../command/strategy/strategyAdd.js';
+import {ACCOUNT_WIDE, pairLabel} from '../../command/strategy/pairLabel.js';
+import {assertAccountStrategyFits} from '../../command/strategy/strategyAdd.js';
 import {Account} from '../../database/models/Account.js';
 import {Strategy} from '../../database/models/Strategy.js';
 import {logger} from '../../logger.js';
@@ -135,7 +136,7 @@ export function makeStrategyAddWizard(deps: {strategyMonitor: () => StrategyMoni
     }
 
     await ctx.reply(
-      `Strategy created (ID: ${result.strategy.id})\nStrategy: ${strategyName}\nPair: ${pairStr}\nAccount: ${result.accountName}`
+      `Strategy created (ID: ${result.strategy.id})\nStrategy: ${strategyName}\nPair: ${pairLabel(result.strategy)}\nAccount: ${result.accountName}`
     );
 
     const strategyMonitor = deps.strategyMonitor();

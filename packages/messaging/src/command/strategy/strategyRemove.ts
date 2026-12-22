@@ -1,5 +1,6 @@
 import {Strategy} from '../../database/models/Strategy.js';
 import {assertId} from '../../validation/assertId.js';
+import {pairLabel} from './pairLabel.js';
 
 export interface StrategyRemoveResult {
   message: string;
@@ -27,7 +28,7 @@ export const strategyRemove = async (
     Strategy.destroy(strategyId);
 
     return {
-      message: `Strategy "${strategyId}" (${row.strategyName} on ${row.pair}) removed successfully`,
+      message: `Strategy "${strategyId}" (${row.strategyName} on ${pairLabel(row)}) removed successfully`,
       strategyId,
     };
   } catch (error) {

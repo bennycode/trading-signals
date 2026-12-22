@@ -1,5 +1,6 @@
 import {TradingPair} from '@typedtrader/exchange';
 import {createAccountStrategy, createStrategy, isAccountStrategy} from 'trading-strategies';
+import {ACCOUNT_WIDE} from '../command/strategy/pairLabel.js';
 import type {Strategy as TradingStrategy} from 'trading-strategies';
 import {z} from 'zod';
 import {Account, type AccountAttributes} from '../database/models/Account.js';
@@ -347,7 +348,7 @@ export class StrategyMonitor {
   async #clearInactive(strategyId: number): Promise<void> {
     const row = Strategy.findByPk(strategyId);
     const account = row ? Account.findByPk(row.accountId) : undefined;
-    if (!row || !account || isAccountStrategy(row.strategyName) || row.pair === '*') {
+    if (!row || !account || isAccountStrategy(row.strategyName) || row.pair === ACCOUNT_WIDE) {
       return;
     }
     try {

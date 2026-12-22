@@ -10,14 +10,12 @@ import {
 import {Strategy, type StrategyAttributes} from '../../database/models/Strategy.js';
 import {assertId} from '../../validation/assertId.js';
 import {getAccountOrError} from '../../validation/getAccountOrError.js';
+import {ACCOUNT_WIDE, pairLabel} from './pairLabel.js';
 
 export interface StrategyAddResult {
   message: string;
   strategy?: StrategyAttributes;
 }
-
-/** Stored in place of a pair by strategies that trade many instruments on their account. */
-export const ACCOUNT_WIDE = '*';
 
 /*
  * Request Example: "/strategyAdd @typedtrader/strategy-momentum-portfolio 1 {"dryRun":true}"
@@ -111,7 +109,7 @@ function addAccountStrategy(parts: string[], userId: string): StrategyAddResult 
     assertAccountStrategyFits(strategyName, account, config);
     const row = Strategy.create({accountId: account.id, config: configJson, pair: ACCOUNT_WIDE, strategyName});
     return {
-      message: `Strategy created (ID: ${row.id})\nStrategy: ${strategyName}\nAccount: ${account.name}`,
+      message: `Strategy created (ID: ${row.id})\nStrategy: ${strategyName}\nPair: ${pairLabel(row)}\nAccount: ${account.name}`,
       strategy: row,
     };
   } catch (error) {

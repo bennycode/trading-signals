@@ -1,5 +1,6 @@
 import {Strategy} from '../../database/models/Strategy.js';
 import {assertId} from '../../validation/assertId.js';
+import {pairLabel} from './pairLabel.js';
 
 // Request Example: "5"
 export const strategyState = async (request: string, userId: string) => {
@@ -11,7 +12,7 @@ export const strategyState = async (request: string, userId: string) => {
       return `Strategy with ID "${strategyId}" not found`;
     }
 
-    const header = `State for strategy "${strategyId}" (${row.strategyName} on ${row.pair}):`;
+    const header = `State for strategy "${strategyId}" (${row.strategyName} on ${pairLabel(row)}):`;
 
     if (!row.state) {
       return `${header}\n\n_No state persisted yet._`;
