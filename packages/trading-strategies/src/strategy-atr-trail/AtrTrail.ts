@@ -81,6 +81,32 @@ export class AtrTrail implements AccountStrategy {
   /** What each holding was last told, so a stop waiting on every hourly look is reported once. */
   readonly #told = new Map<string, string>();
 
+  /**
+   * `max(oldStop, latestHigh - atrMultiple * ATR)`, or `undefined` before the range has settled. The
+   * range comes from closed days only; the high also counts the minutes of the day still forming.
+   * The result may sit at or above the market: whether it can rest there is for the caller to check.
+   */
+  static stopPrice(options: {
+    atrMultiple: number;
+    daily: readonly Candle[];
+    minutes: readonly Candle[];
+    oldStop?: Big | undefined;
+  }): Big | undefined {
+    const {atrMultiple, daily, minutes, oldStop} = options;
+    const range = AtrPercent.of(TRUE_RANGE_PERIOD, daily);
+    const lastDay = daily.at(-1);
+    if (range.atr === null || lastDay === undefined) {
+      return undefined;
+    }
+    const today = minutes.filter(minute => minute.openTimeInMillis >= lastDay.openTimeInMillis + ONE_DAY_IN_MS);
+    const latestHigh = today.reduce(
+      (highest, minute) => (highest.gte(minute.high) ? highest : new Big(minute.high)),
+      new Big(lastDay.high)
+    );
+    const trailed = atrTrailStop(latestHigh, range.atr, atrMultiple);
+    return oldStop?.gte(trailed) ? oldStop : trailed;
+  }
+
   get state(): AtrTrailState {
     return this.#state;
   }
@@ -106,18 +132,17 @@ export class AtrTrail implements AccountStrategy {
       }
       const minutes = latest.get(instrument) ?? [];
       const price = minutes.at(-1)?.close;
-      const trailed = trailedStop(daily.get(instrument) ?? [], minutes, atrMultiple);
-      if (price === undefined || trailed === undefined) {
+      // The stop resting now counts too: one raised just before a restart may not have been saved.
+      const oldStop = [stops[symbol], restingStop(context.snapshot, pair)]
+        .flatMap(price => (price === undefined ? [] : [new Big(price)]))
+        .reduce<Big | undefined>((highest, price) => (highest?.gte(price) ? highest : price), undefined);
+      const raised = AtrTrail.stopPrice({atrMultiple, daily: daily.get(instrument) ?? [], minutes, oldStop});
+      if (price === undefined || raised === undefined) {
         this.onMessage?.(`${symbol}: no price or average range yet, so its stop stays where it is.`);
         return [];
       }
-      // The stop resting now counts too: one raised just before a restart may not have been saved.
-      const previous = [stops[symbol], restingStop(context.snapshot, pair)]
-        .flatMap(price => (price === undefined ? [] : [new Big(price)]))
-        .reduce<Big | undefined>((highest, price) => (highest?.gte(price) ? highest : price), undefined);
-      const raised = previous?.gte(trailed) ? previous : trailed;
       // A trigger at or above the market fires the moment it rests, selling what the stop exists to keep.
-      const stop = [raised, previous].find(candidate => candidate?.lt(price));
+      const stop = [raised, oldStop].find(candidate => candidate?.lt(price));
       if (stop === undefined) {
         this.onMessage?.(
           `${symbol}: a stop at ${raised.toFixed(2)} would sell at ${price} at once, so none rests yet.`
@@ -180,22 +205,4 @@ function restingStop(snapshot: AccountSnapshot, pair: TradingPair): string | und
 function heldOf(snapshot: AccountSnapshot, pair: TradingPair): Big {
   const balance = snapshot.balances.find(entry => entry.currency === pair.base);
   return balance?.position === OrderPosition.LONG ? new Big(balance.available).plus(balance.hold) : new Big(0);
-}
-
-/**
- * `atrMultiple` average ranges below the latest high, or `undefined` before the range has settled. The
- * range comes from closed days only; the high also counts the minutes of the day still forming.
- */
-function trailedStop(daily: readonly Candle[], minutes: readonly Candle[], atrMultiple: number): Big | undefined {
-  const range = AtrPercent.of(TRUE_RANGE_PERIOD, daily);
-  const lastDay = daily.at(-1);
-  if (range.atr === null || lastDay === undefined) {
-    return undefined;
-  }
-  const today = minutes.filter(minute => minute.openTimeInMillis >= lastDay.openTimeInMillis + ONE_DAY_IN_MS);
-  const high = today.reduce(
-    (highest, minute) => (highest.gte(minute.high) ? highest : new Big(minute.high)),
-    new Big(lastDay.high)
-  );
-  return atrTrailStop(high, range.atr, atrMultiple);
 }
