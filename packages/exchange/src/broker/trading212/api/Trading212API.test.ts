@@ -107,6 +107,21 @@ describe('Trading212API', () => {
       expect(sent.length, 'a walk down the decimals ends at whole units rather than at an empty order').toBe(2);
     });
 
+    it('holds an order that follows a refused one until the throttle has passed', async () => {
+      const {api, sentAt} = apiAnswering([
+        config => refusedWith({detail: 'Price too far', type: '/api-errors/price-too-far'}, config),
+        config => placedOrder(config),
+      ]);
+      await expect(api.placeStopOrder(stopOrder)).rejects.toThrow('price-too-far');
+
+      await api.placeStopOrder({...stopOrder, stopPrice: 120});
+
+      expect(
+        (sentAt[1] ?? 0) - (sentAt[0] ?? 0),
+        'a stop put back right after its replacement was refused must not be rate-limited'
+      ).toBeGreaterThanOrEqual(1_900);
+    });
+
     it('sends nothing again when the venue refused the order for another reason', async () => {
       const {api, sent} = apiAnswering([
         config =>

@@ -53,6 +53,8 @@ export class Trading212API {
   static readonly URL_DEMO = 'https://demo.trading212.com';
 
   readonly #httpClient: AxiosInstance;
+  /** When each order endpoint last refused an order: a refusal uses up the throttle like a placement does. */
+  readonly #refusedAt = new Map<string, number>();
 
   constructor(options: {apiKey: string; apiSecret: string; usePaperTrading: boolean}) {
     this.#httpClient = axios.create({
@@ -145,9 +147,14 @@ export class Trading212API {
     let attempt = order;
 
     for (;;) {
+      const wait = (this.#refusedAt.get(url) ?? 0) + ORDER_THROTTLE_MS - Date.now();
+      if (wait > 0) {
+        await new Promise(resolve => setTimeout(resolve, wait));
+      }
       try {
         return await readOrderResponse(this.#httpClient.post(url, attempt), OrderSchema, context);
       } catch (error) {
+        this.#refusedAt.set(url, Date.now());
         /*
          * The quantity carried more decimals than this instrument allows. Sending it again is safe
          * because `readOrderResponse` rethrows only the venue's own refusal, which it answered
@@ -165,7 +172,6 @@ export class Trading212API {
         }
 
         attempt = {...attempt, quantity};
-        await new Promise(resolve => setTimeout(resolve, ORDER_THROTTLE_MS));
       }
     }
   }

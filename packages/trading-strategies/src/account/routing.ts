@@ -68,6 +68,22 @@ export function ownedBase(snapshot: AccountSnapshot, pair: TradingPair): Big {
   return held && held.position === OrderPosition.LONG ? new Big(held.available).plus(held.hold) : new Big(0);
 }
 
+/** Whether an instrument no strategy owns has orders or a position, which are then someone's by hand. */
+export function tradedByHand(snapshot: AccountSnapshot, pair: TradingPair): boolean {
+  const held = snapshot.balances.find(balance => balance.currency === pair.base);
+  const open = snapshot.openOrders.get(pair.asString('/')) ?? [];
+  return open.length > 0 || new Big(held?.available ?? 0).plus(held?.hold ?? 0).gt(0);
+}
+
+/** An order the strategy's own reading already showed gone was decided on knowingly, so its end is no news. */
+export function dropKnownEnds(ended: Map<string, string | undefined>, seen: readonly PendingOrder[] | undefined): void {
+  for (const [slot, orderId] of ended) {
+    if (seen !== undefined && orderId !== undefined && !seen.some(order => order.id === orderId)) {
+      ended.delete(slot);
+    }
+  }
+}
+
 export function workingOrder(entry: JournalEntry, open: readonly PendingOrder[]): PendingOrder | undefined {
   return open.find(
     order =>
