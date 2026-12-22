@@ -9,7 +9,7 @@ export const GAPO: IndicatorConfig = {
   createIndicator: () => new GAPOClass(14),
   description: 'Gopalakrishnan Range Index',
   details:
-    'Relates the trading range of the window (highest high minus lowest low) to the window length on a logarithmic scale. Rising readings mean the range is widening (growing volatility), falling readings a contracting, quiet market. Range expansion carries no directional information, so the reading must be paired with a trend indicator to trade it.',
+    'The Gopalakrishnan Range Index measures the distance between the highest high and lowest low on a logarithmic scale. With a 14-candle window, a price range of 14 gives a reading of 1. The same range gives the same reading whether prices rose or fell.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['high', 'low']}),
   id: 'gapo',
   name: 'Gopalakrishnan Range Index',

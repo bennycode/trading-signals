@@ -9,7 +9,7 @@ export const AO: IndicatorConfig = {
   createIndicator: () => new AOClass(5, 34),
   description: 'Awesome Oscillator',
   details:
-    "Measures market momentum using the difference between a 5-period and 34-period simple moving average of the bar's midpoints.",
+    "AO uses the midpoint between each candle's high and low. In this example, it subtracts the 34-period simple moving average of those midpoints from the 5-period average. A positive value means the shorter average is higher.",
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['high', 'low']}),
   id: 'ao',
   name: 'AO',

@@ -9,7 +9,7 @@ export const McGinleyDynamic: IndicatorConfig = {
   createIndicator: () => new McGinleyDynamicClass(14),
   description: 'McGinley Dynamic',
   details:
-    'A self-adjusting moving average that speeds up in falling markets and slows down in rising ones, hugging price more closely than an EMA without the whipsaws of a fixed-period average.',
+    'The McGinley Dynamic adjusts its speed by comparing the latest price with the previous average. For example, if the average is 100, a drop to 95 changes the line more than a rise to 105.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'mcginley-dynamic',
   name: 'MD',

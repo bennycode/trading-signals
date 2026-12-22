@@ -7,19 +7,36 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Projection Oscillator (PO)
 
-Locates the close within projection bands that ride the linear regression trend of the window: 100 means the close sits on the upper band, 0 on the lower band. Because the bands follow the trend, readings of 80/20 flag overbought/oversold conditions relative to the trend channel instead of a horizontal range.
-
-## Live Demo
-
-Pick a market regime to see how PO(14) reacts:
-
-<IndicatorPageDemo category="volatility" id="projection-oscillator" />
+The Projection Oscillator uses the slope of a line fitted to recent closes to project earlier highs and lows to the latest candle. It then locates the close between the projected extremes. A reading of 80 puts the close 80% of the way from the lower band to the upper band.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {ProjectionOscillator} from 'trading-signals';
 
-// ProjectionOscillator yields results once 14 inputs have been added
 const projectionOscillator = new ProjectionOscillator({interval: 14});
+for (const candle of candles) {
+  projectionOscillator.add({
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+  });
+}
+
+console.log(projectionOscillator.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 14. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+58.3291
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare PO across the two datasets.
+
+<IndicatorPageDemo category="volatility" id="projection-oscillator" />

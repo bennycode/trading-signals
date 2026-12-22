@@ -151,7 +151,7 @@ export const IchimokuCloud: IndicatorConfig = {
   customRender: renderIchimokuCloud,
   description: 'Ichimoku Cloud',
   details:
-    'Maps trend and equilibrium at a glance: each line is the midpoint between the highest high and the lowest low of its window, and the two spans enclose the cloud that traders read as support and resistance. All values are computed at the current bar — the traditional 26-bar forward displacement of the cloud is left to the chart.',
+    'The conversion and base lines mark the midpoint between the highest high and lowest low over 9 and 26 candles respectively. The cloud lies between `spanA`, the average of those two lines, and `spanB`, the 52-candle midpoint. The indicator returns all four values for the current candle, so any forward shift happens in the chart.',
   id: 'ichimoku',
   name: 'Ichimoku Cloud',
   type: 'custom',

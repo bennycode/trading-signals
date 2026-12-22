@@ -9,7 +9,7 @@ export const SMI: IndicatorConfig = {
   createIndicator: () => new SMIClass(),
   description: 'Stochastic Momentum Index',
   details:
-    'Locates the close relative to the midpoint of the recent high/low range and double-smooths that distance with two EMAs, bounding readings between -100 and +100. Readings of +40 and above indicate an overbought market, -40 and below an oversold market.',
+    'SMI tracks how far each close sits above or below the midpoint of the recent price range. It smooths both the distance and the range to give a value between −100 and 100. Closes near the top of the range push the reading toward 100.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['high', 'low', 'close']}),
   id: 'smi',
   name: 'SMI',

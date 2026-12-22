@@ -1,0 +1,1 @@
+TTM Squeeze sets `isSqueezed` to `true` when both [Bollinger Bands](/indicators/volatility/bbands) sit inside the [Keltner Channels](/indicators/volatility/keltner-channels). Use that flag to track when volatility contracts. The separate `momentum` value shows the direction and strength of the price move.

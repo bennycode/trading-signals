@@ -1,12 +1,25 @@
 ---
 title: 'Utility Functions'
-description: 'Mathematical utilities for technical analysis'
+description: 'Calculate percentage changes, averages, and position sizes with trading-signals.'
 ---
 
 import {UtilitiesDemo} from '../../components/UtilitiesDemo';
 
 # Utility Functions
 
-Mathematical utility functions that support technical analysis calculations. These are the building blocks used by many indicators and are also useful for custom analysis.
+A stock closes at $100, $102, then $104. How much did the price change from the first close to the last? What was the average close?
+
+```ts twoslash
+import {addPercentageChange, getAverage, getPercentageChange} from 'trading-signals';
+
+const change = getPercentageChange(100, 104);
+console.log(change); // 4
+console.log(addPercentageChange(100, change)); // 104
+console.log(getAverage([100, 102, 104])); // 102
+```
+
+`getPercentageChange` returns `4` for a 4% increase. The [ROC indicator](/indicators/momentum/roc) expresses that same change as `0.04`. Pass `4` to `addPercentageChange` to calculate the final price. Try a negative percentage in the calculator below to see how a price drop affects the result.
+
+For examples with account balances and stop prices, see [Risk Management](/basics/risk-management).
 
 <UtilitiesDemo />

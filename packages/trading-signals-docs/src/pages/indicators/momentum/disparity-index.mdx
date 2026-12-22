@@ -7,19 +7,32 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Disparity Index (DI)
 
-Measures how far the close has stretched above or below its own moving average, expressed as a percentage of that average. Above zero the close trades above its average (bullish pressure), below zero beneath it (bearish pressure). Extreme readings flag an over-extended move that is prone to snap back toward the average.
-
-## Live Demo
-
-Pick a market regime to see how DI(14) reacts:
-
-<IndicatorPageDemo category="momentum" id="disparity-index" />
+The Disparity Index measures the gap between the latest close and its moving average as a percentage of that average. If the 14-period average is 100 and the close is 103, the index reads 3.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {DisparityIndex} from 'trading-signals';
 
-// DisparityIndex yields results once 14 inputs have been added
 const disparityIndex = new DisparityIndex(14);
+for (const candle of candles) {
+  disparityIndex.add(Number(candle.close));
+}
+
+console.log(disparityIndex.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 14. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+-0.150909
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare DI across the two datasets.
+
+<IndicatorPageDemo category="momentum" id="disparity-index" />

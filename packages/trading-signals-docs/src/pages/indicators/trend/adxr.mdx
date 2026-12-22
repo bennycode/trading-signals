@@ -7,19 +7,36 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Average Directional Movement Index Rating (ADXR)
 
-Averages the current ADX with its reading from one interval earlier, smoothing out ADX spikes. Wilder used it to rate how trendy a market is: high ratings mark instruments in sustained trends, low ratings mark directionless ones. Like the ADX, it measures only trend strength, never direction.
-
-## Live Demo
-
-Pick a market regime to see how ADXR(14) reacts:
-
-<IndicatorPageDemo category="trend" id="adxr" />
+ADXR smooths trend strength by averaging two ADX readings. In this example, `ADXR(14)` uses the oldest and newest readings in a window of 14. If those readings are 20 and 30, the result is 25.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {ADXR} from 'trading-signals';
 
-// ADXR yields results once 40 inputs have been added
 const adxr = new ADXR(14);
+for (const candle of candles) {
+  adxr.add({
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+  });
+}
+
+console.log(adxr.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 40. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+16.0053
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare ADXR across the two datasets.
+
+<IndicatorPageDemo category="trend" id="adxr" />

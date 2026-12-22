@@ -1,0 +1,1 @@
+RVGI compares the change from open to close with the full range from low to high. It smooths both series before dividing them. Compare `rvgi` with its smoothed `signal` line to see when the two cross.

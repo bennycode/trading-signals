@@ -9,7 +9,7 @@ export const IBS: IndicatorConfig = {
   createIndicator: () => new IBSClass(),
   description: 'Internal Bar Strength',
   details:
-    'Locates each close within its candle range on a scale from 0 (close at the low) to 1 (close at the high). A mean-reversion primitive: values of 0.8 or above indicate overbought, 0.2 or below indicate oversold.',
+    'IBS tells you where the price closed within a single candle. A close at the low gives 0, a close at the high gives 1 and a close halfway between them gives 0.5. If the high and low are equal, IBS also returns 0.5.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['high', 'low', 'close']}),
   id: 'ibs',
   name: 'IBS',

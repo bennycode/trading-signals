@@ -9,7 +9,7 @@ export const AccumulativeSwingIndex: IndicatorConfig = {
   createIndicator: () => new AccumulativeSwingIndexClass(),
   description: 'Accumulative Swing Index',
   details:
-    "Running total of Wilder's Swing Index, which scores each bar-to-bar move by weighing the close-to-close change against gaps and candle bodies. The accumulated line forms a synthetic price chart: trendline breaks on the index confirm breakouts on price, while a breakout the index refuses to follow is suspect.",
+    "Wilder's Swing Index gives each price move a score based on the change between closes, the high and low, and the two candle bodies. ASI adds those scores over time. Compare its peaks and troughs with the ones on the price chart.",
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['open', 'high', 'low', 'close']}),
   id: 'asi',
   name: 'ASI',

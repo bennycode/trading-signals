@@ -9,7 +9,7 @@ export const PVT: IndicatorConfig = {
   createIndicator: () => new PVTClass(),
   description: 'Price Volume Trend',
   details:
-    'Cumulative indicator that adds a proportional amount of volume based on percentage price change. More sensitive than OBV because it weights volume by price change rather than adding full volume.',
+    'Price Volume Trend keeps a running total of volume weighted by the change in closing price. A 2% rise on 1,000 shares adds 20 to the total. A 2% drop on the same volume subtracts 20.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close', 'volume']}),
   id: 'pvt',
   name: 'PVT',

@@ -5,21 +5,41 @@ description: 'Elder Ray Index'
 
 import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
-# Elder Ray Index (Elder Ray)
+# Elder Ray Index
 
-Elder Ray Index
-
-## Live Demo
-
-Pick a market regime to see how Elder Ray(13) reacts:
-
-<IndicatorPageDemo category="momentum" id="elder-ray" />
+Elder Ray compares a candle's high and low with an [EMA](/indicators/trend/ema) of closing prices. Subtract the EMA from the high to get `bullPower` and from the low to get `bearPower`. When both values are negative, the entire candle sits below the EMA.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {ElderRay} from 'trading-signals';
 
-// ElderRay yields results once 13 inputs have been added
 const elderRay = new ElderRay(13);
+for (const candle of candles) {
+  elderRay.add({
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+  });
+}
+
+console.log(elderRay.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 13. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+{
+  "bearPower": -0.655291,
+  "bullPower": -0.155291
+}
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare Elder Ray across the two datasets.
+
+<IndicatorPageDemo category="momentum" id="elder-ray" />

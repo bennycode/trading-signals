@@ -9,7 +9,7 @@ export const KAMA: IndicatorConfig = {
   createIndicator: () => new KAMAClass(10),
   description: "Kaufman's Adaptive Moving Average",
   details:
-    'Adapts its smoothing based on how efficiently price traveled over the interval: fast in clean trends, slow in noise. Hugs trending prices closely while staying flat through choppy sideways markets.',
+    'KAMA gives the latest close more weight when prices move consistently in one direction. For example, if the last ten price changes total $10 in absolute terms but the price ends only $2 higher, the efficiency ratio is `2 / 10 = 0.2`. A steady $10 rise gives a ratio of 1.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'kama',
   name: 'KAMA',

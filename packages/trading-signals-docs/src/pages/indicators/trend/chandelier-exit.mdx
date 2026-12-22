@@ -7,19 +7,39 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Chandelier Exit
 
-A volatility-adjusted trailing stop: the long exit hangs three ATRs below the highest high of the lookback, the short exit mirrors it above the lowest low. Volatile markets get more room to breathe, quiet markets get a tighter stop.
-
-## Live Demo
-
-Pick a market regime to see how Chandelier Exit(22) reacts:
-
-<IndicatorPageDemo category="trend" id="chandelier-exit" />
+The Chandelier Exit uses the average true range (ATR) to calculate exit levels for long and short positions. By default, it subtracts three times the ATR from the highest high of the last 22 candles and adds the same distance to the lowest low.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {ChandelierExit} from 'trading-signals';
 
-// ChandelierExit yields results once 22 inputs have been added
 const chandelierExit = new ChandelierExit();
+for (const candle of candles) {
+  chandelierExit.add({
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+  });
+}
+
+console.log(chandelierExit.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 22. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+{
+  "long": 150.648,
+  "short": 150.937
+}
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare Chandelier Exit across the two datasets.
+
+<IndicatorPageDemo category="trend" id="chandelier-exit" />

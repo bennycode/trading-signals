@@ -7,19 +7,32 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Bollinger Bands Width (BBW)
 
-Measures the width between the upper and lower Bollinger Bands relative to the middle band. Useful for identifying squeezes and potential breakouts.
-
-## Live Demo
-
-Pick a market regime to see how BBW(20) reacts:
-
-<IndicatorPageDemo category="volatility" id="bbw" />
+Bollinger Bands Width measures the gap between the outer bands relative to the middle band. If the bands sit at 105, 100, and 95, the gap is 10. Dividing by the middle value of 100 gives a reading of 0.1, or 10%.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {BollingerBands, BollingerBandsWidth} from 'trading-signals';
 
-// BollingerBandsWidth yields results once 20 inputs have been added
 const bollingerBandsWidth = new BollingerBandsWidth(new BollingerBands(20, 2));
+for (const candle of candles) {
+  bollingerBandsWidth.add(Number(candle.close));
+}
+
+console.log(bollingerBandsWidth.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 20. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+0.0348395
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare BBW across the two datasets.
+
+<IndicatorPageDemo category="volatility" id="bbw" />

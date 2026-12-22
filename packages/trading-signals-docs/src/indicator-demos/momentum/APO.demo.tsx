@@ -9,7 +9,7 @@ export const APO: IndicatorConfig = {
   createIndicator: () => new APOClass(),
   description: 'Absolute Price Oscillator',
   details:
-    "The MACD line without the signal line: reports the spread between the fast and slow EMA in the instrument's own price units, so the reading is directly actionable for a single instrument. Crossings of the zero line signal trend changes.",
+    'APO measures the gap between two exponential moving averages in price units. With the default settings, a reading of 2 means the 12-period EMA is two price units above the 26-period EMA. Use [PPO](/indicators/momentum/ppo) for the same gap as a percentage.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'apo',
   name: 'APO',

@@ -9,7 +9,7 @@ export const SMA15: IndicatorConfig = {
   createIndicator: () => new SMA15Class(15),
   description: "Spencer's 15-Point Moving Average",
   details:
-    'A specialized 15-point weighted moving average using Spencer’s fixed weights, designed to preserve trend while filtering seasonal and irregular variations.',
+    "Spencer's moving average applies 15 fixed weights to the last 15 prices. The middle price has the most weight, and the three prices at either end have negative weights. This lets the result fall outside the range of the input prices.",
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'sma15',
   name: 'SMA15',

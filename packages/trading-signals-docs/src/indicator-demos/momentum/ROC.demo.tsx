@@ -9,11 +9,11 @@ export const ROC: IndicatorConfig = {
   createIndicator: () => new ROCClass(9),
   description: 'Rate of Change',
   details:
-    'Measures the percentage change in price from n periods ago. Positive values indicate upward momentum, negative values indicate downward momentum.',
+    'ROC returns the price change as a fraction of the earlier price. A reading of 0.05 means the price rose 5%.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'roc',
   name: 'ROC',
   processData: makeProcessData({rowInputs: ['close']}),
   type: 'single',
-  yAxisLabel: 'ROC %',
+  yAxisLabel: 'ROC (ratio)',
 };

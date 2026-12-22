@@ -7,19 +7,32 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Zero-Lag Exponential Moving Average (ZLEMA)
 
-Cancels most of the EMA lag by amplifying the newest price with its gain over the price from half an interval ago before smoothing. Hugs turning points that a plain EMA reaches several bars later.
-
-## Live Demo
-
-Pick a market regime to see how ZLEMA(5) reacts:
-
-<IndicatorPageDemo category="trend" id="zlema" />
+ZLEMA adjusts each price before applying exponential smoothing. In this example, `ZLEMA(5)` adds the change over two candles to the latest close. If the close rose from 100 to 103, the average uses 106 for that update.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {ZLEMA} from 'trading-signals';
 
-// ZLEMA yields results once 5 inputs have been added
 const zlema = new ZLEMA(5);
+for (const candle of candles) {
+  zlema.add(Number(candle.close));
+}
+
+console.log(zlema.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 5. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+149.463
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare ZLEMA across the two datasets.
+
+<IndicatorPageDemo category="trend" id="zlema" />

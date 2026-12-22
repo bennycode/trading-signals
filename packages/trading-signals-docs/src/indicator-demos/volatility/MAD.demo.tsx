@@ -9,7 +9,7 @@ export const MAD: IndicatorConfig = {
   createIndicator: () => new MADClass(10),
   description: 'Mean Absolute Deviation',
   details:
-    'Average absolute deviation from the mean. Measures the average distance between each data point and the mean of the dataset.',
+    'Mean absolute deviation measures how far values sit from their average. The prices 98, 100, 100, and 102 average 100. Their distances from that average are 2, 0, 0, and 2, so the mean absolute deviation is 1.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'mad',
   name: 'MAD',

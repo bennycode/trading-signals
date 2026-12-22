@@ -1,0 +1,1 @@
+WAE combines momentum and volatility. The `trend` value tracks changes in [MACD](/indicators/momentum/macd). Compare `explosion`, the width of the [Bollinger Bands](/indicators/volatility/bbands), with `deadZone`, a threshold based on [ATR](/indicators/volatility/atr). The indicator uses the sign of `trend` to determine direction only when `explosion` exceeds `deadZone`.

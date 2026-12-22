@@ -1,0 +1,1 @@
+Bollinger Bands show how far prices spread around a moving average. In this example, `middle` is the average of the last 20 closing prices. The `upper` and `lower` bands sit two standard deviations above and below it. As the closes cluster together, the bands narrow.

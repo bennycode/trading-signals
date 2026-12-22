@@ -7,19 +7,32 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Schaff Trend Cycle (STC)
 
-STC runs the MACD line through two rounds of stochastic scaling and halfway smoothing, so it completes its 0-100 swings well before the MACD turns. Values of 75 or above indicate overbought, 25 or below indicate oversold.
-
-## Live Demo
-
-Pick a market regime to see how STC(68) reacts:
-
-<IndicatorPageDemo category="momentum" id="stc" />
+STC measures where the gap between two exponential moving averages sits within its recent range. It repeats that calculation on the smoothed result to produce a value from 0 to 100. The default thresholds are 75 and 25.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {STC} from 'trading-signals';
 
-// STC yields results once 68 inputs have been added
 const stc = new STC();
+for (const candle of candles) {
+  stc.add(Number(candle.close));
+}
+
+console.log(stc.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 68. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+0.0131381
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare STC across the two datasets.
+
+<IndicatorPageDemo category="momentum" id="stc" />

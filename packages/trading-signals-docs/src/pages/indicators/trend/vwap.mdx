@@ -7,19 +7,37 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Volume Weighted Average Price (VWAP)
 
-Calculates the average price weighted by volume. Used to assess whether trades are being executed at favorable prices.
-
-## Live Demo
-
-Pick a market regime to see how VWAP(1) reacts:
-
-<IndicatorPageDemo category="trend" id="vwap" />
+VWAP averages each candle's typical price, `(high + low + close) / 3`, weighted by volume. A candle with twice the volume has twice the weight. The calculation includes every candle you add, so create a new `VWAP` instance to start a new session.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {VWAP} from 'trading-signals';
 
-// VWAP yields results once 1 input has been added
 const vwap = new VWAP();
+for (const candle of candles) {
+  vwap.add({
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+    volume: Number(candle.volume),
+  });
+}
+
+console.log(vwap.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 1. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+151.022
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare VWAP across the two datasets.
+
+<IndicatorPageDemo category="trend" id="vwap" />

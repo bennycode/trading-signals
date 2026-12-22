@@ -7,19 +7,32 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Chande Forecast Oscillator (CFO)
 
-Measures the percentage gap between the close and the close projected by a linear regression over the preceding closes. Positive readings show price running ahead of its own trend (bullish pressure), negative readings show it falling short (bearish pressure).
-
-## Live Demo
-
-Pick a market regime to see how CFO(14) reacts:
-
-<IndicatorPageDemo category="momentum" id="cfo" />
+CFO fits a straight line to the previous 14 closes and projects it one candle ahead. If the projection is 98 and the actual close is 100, CFO returns 2. It measures the gap as a percentage of the actual close.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {CFO} from 'trading-signals';
 
-// CFO yields results once 15 inputs have been added
 const cfo = new CFO(14);
+for (const candle of candles) {
+  cfo.add(Number(candle.close));
+}
+
+console.log(cfo.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 15. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+0.106489
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare CFO across the two datasets.
+
+<IndicatorPageDemo category="momentum" id="cfo" />

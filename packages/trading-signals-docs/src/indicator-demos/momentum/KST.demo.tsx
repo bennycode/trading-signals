@@ -9,7 +9,7 @@ export const KST: IndicatorConfig = {
   createIndicator: () => new KSTClass(),
   description: 'Know Sure Thing',
   details:
-    "Martin Pring's Know Sure Thing blends the smoothed percentage rate of change of four timeframes, weighting the longer ones more heavily. Readings above zero mean bullish momentum confirmed across timeframes, readings below zero mean bearish momentum; zero-line crossings signal momentum shifts.",
+    'KST combines smoothed price changes over 10, 15, 20 and 30 periods. The 30-period change gets four times the weight of the 10-period change, so the combined reading can be positive even when the shortest one is negative.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'kst',
   name: 'KST',

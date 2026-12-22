@@ -9,7 +9,7 @@ export const PVI: IndicatorConfig = {
   createIndicator: () => new PVIClass(),
   description: 'Positive Volume Index',
   details:
-    'Cumulative index starting at 1000 that compounds the percentage price change only on bars with rising volume — tracking what the crowd does on busy days. Read against its own long moving average: above suggests bull-market odds, below warns of a bear market.',
+    'The Positive Volume Index starts at 1,000. It follows the percentage change in closing price only when volume rises from one candle to the next. A 2% price drop on higher volume takes the index from 1,000 to 980. If volume stays level or falls, the index stays unchanged.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close', 'volume']}),
   id: 'pvi',
   name: 'PVI',

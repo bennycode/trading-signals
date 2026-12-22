@@ -1,0 +1,1 @@
+ATR measures the size of price movements in the same units as the price. Each candle's [true range](/indicators/volatility/tr) takes the previous close into account, so a gap between candles can increase ATR even when the new candle's high and low are close together.

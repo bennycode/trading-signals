@@ -9,7 +9,7 @@ export const WilliamsR: IndicatorConfig = {
   createIndicator: () => new WilliamsRClass(14),
   description: 'Williams Percent Range',
   details:
-    'Measures overbought and oversold levels on an inverted scale from 0 to -100. Values from 0 to -20 indicate overbought conditions, while -80 to -100 indicate oversold conditions.',
+    "Williams %R shows where the latest close sits in the last 14 candles' price range. A close at the high gives 0, a close at the low gives −100 and a close halfway between them gives −50.",
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['high', 'low', 'close']}),
   id: 'willr',
   name: 'Williams %R',

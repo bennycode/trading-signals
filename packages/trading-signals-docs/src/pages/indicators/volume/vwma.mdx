@@ -7,19 +7,37 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Volume Weighted Moving Average (VWMA)
 
-Similar to SMA but weights each price by its volume. High-volume bars have more influence. Uses a signal line (SMA by default) for crossover signals. When VWMA crosses above the signal line, it indicates bullish momentum.
-
-## Live Demo
-
-Pick a market regime to see how VWMA(20) reacts:
-
-<IndicatorPageDemo category="volume" id="vwma" />
+VWMA gives more weight to closing prices on candles with higher volume. If two candles close at 100 and 104 and the second has three times the volume of the first, the volume-weighted average is 103. An [SMA](/indicators/trend/sma) gives both closes equal weight and returns 102.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {VWMA} from 'trading-signals';
 
-// VWMA yields results once 20 inputs have been added
 const vwma = new VWMA(20);
+for (const candle of candles) {
+  vwma.add({
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+    volume: Number(candle.volume),
+  });
+}
+
+console.log(vwma.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 20. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+150.45
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare VWMA across the two datasets.
+
+<IndicatorPageDemo category="volume" id="vwma" />

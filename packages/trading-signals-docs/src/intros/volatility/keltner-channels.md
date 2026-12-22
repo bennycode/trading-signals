@@ -1,0 +1,1 @@
+Keltner Channels place two bands around an [exponential moving average](/indicators/trend/ema) of closing prices. By default, each band sits twice the [average true range](/indicators/volatility/atr) away from that average. If the 20-period EMA is 100 and the 10-period ATR is 3, the upper band is 106 and the lower band is 94.

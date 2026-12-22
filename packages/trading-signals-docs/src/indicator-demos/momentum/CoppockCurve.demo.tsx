@@ -9,7 +9,7 @@ export const CoppockCurve: IndicatorConfig = {
   createIndicator: () => new CoppockCurveClass(),
   description: 'Coppock Curve',
   details:
-    'A long-term momentum oscillator designed for monthly bars: it adds a 14-period and an 11-period rate of change and smooths the sum with a 10-period weighted moving average. Readings above zero signal bullish momentum; the classic buy signal is an upturn from below zero after a major bottom.',
+    'The Coppock Curve adds the percentage changes over 14 and 11 periods, then smooths the sum with a 10-period weighted moving average. The original calculation uses monthly candles. Here each period represents one hour.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'coppock',
   name: 'Coppock Curve',

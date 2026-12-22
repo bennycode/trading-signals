@@ -7,19 +7,35 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Gopalakrishnan Range Index
 
-Relates the trading range of the window (highest high minus lowest low) to the window length on a logarithmic scale. Rising readings mean the range is widening (growing volatility), falling readings a contracting, quiet market. Range expansion carries no directional information, so the reading must be paired with a trend indicator to trade it.
-
-## Live Demo
-
-Pick a market regime to see how Gopalakrishnan Range Index(14) reacts:
-
-<IndicatorPageDemo category="volatility" id="gapo" />
+The Gopalakrishnan Range Index measures the distance between the highest high and lowest low on a logarithmic scale. With a 14-candle window, a price range of 14 gives a reading of 1. The same range gives the same reading whether prices rose or fell.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {GAPO} from 'trading-signals';
 
-// GAPO yields results once 14 inputs have been added
 const gapo = new GAPO(14);
+for (const candle of candles) {
+  gapo.add({
+    high: Number(candle.high),
+    low: Number(candle.low),
+  });
+}
+
+console.log(gapo.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 14. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+0.316431
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare Gopalakrishnan Range Index across the two datasets.
+
+<IndicatorPageDemo category="volatility" id="gapo" />

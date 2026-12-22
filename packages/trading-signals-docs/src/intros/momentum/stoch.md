@@ -1,0 +1,1 @@
+Where did the price close within its recent range? `stochK` smooths the position of the close on a scale from 0 at the low to 100 at the high. `stochD` averages `stochK`. The third line, `stochJ`, amplifies the difference between them and can move outside that range.

@@ -7,19 +7,37 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Rogers-Satchell Volatility
 
-Drift-independent range volatility estimator by Rogers and Satchell (1991). Each bar contributes a variance estimate built from how far its high and low stray from open and close, and the reading is the root of the window mean. A trending bar that runs straight from open to close reads as drift, not volatility, so it complements the close-to-close standard deviation, which is blind to intrabar ranges. Volatility carries no directional information, so there is no signal.
-
-## Live Demo
-
-Pick a market regime to see how Rogers-Satchell Volatility(14) reacts:
-
-<IndicatorPageDemo category="volatility" id="rogers-satchell" />
+Rogers-Satchell Volatility uses each candle's open, high, low, and close. A candle that opens at its low of 100 and closes at its high of 104 contributes zero to the variance estimate. With the same open and close, a dip to 98 or a rise to 106 increases the estimate.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {RogersSatchellVolatility} from 'trading-signals';
 
-// RogersSatchellVolatility yields results once 14 inputs have been added
 const rogersSatchellVolatility = new RogersSatchellVolatility(14);
+for (const candle of candles) {
+  rogersSatchellVolatility.add({
+    open: Number(candle.open),
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+  });
+}
+
+console.log(rogersSatchellVolatility.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 14. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+0.00282033
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare Rogers-Satchell Volatility across the two datasets.
+
+<IndicatorPageDemo category="volatility" id="rogers-satchell" />

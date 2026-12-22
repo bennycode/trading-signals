@@ -7,19 +7,38 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Simple Moving Average (SMA)
 
-Calculates the arithmetic mean of prices over a specified period. Smooths out price fluctuations to identify the trend direction.
+import {SmaWindow} from '../../../components/SmaWindow';
 
-## Live Demo
+A simple moving average gives each price the same weight. Its **period** tells you how many closing prices to include. For example, `SMA(5)` averages the last five closes.
 
-Pick a market regime to see how SMA(5) reacts:
+When the sixth candle closes at 104, the window moves forward by one candle. Switch the period from 5 to 3 to see how the same new price affects a shorter average.
 
-<IndicatorPageDemo category="trend" id="sma" />
+<SmaWindow initialPeriod={5} />
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {SMA} from 'trading-signals';
 
-// SMA yields results once 5 inputs have been added
 const sma = new SMA(5);
+for (const candle of candles) {
+  sma.add(Number(candle.close));
+}
+
+console.log(sma.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 5. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+149.709
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare SMA across the two datasets.
+
+<IndicatorPageDemo category="trend" id="sma" />

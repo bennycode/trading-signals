@@ -130,7 +130,7 @@ export const GannHiLo: IndicatorConfig = {
   customRender: renderGannHiLo,
   description: 'Gann HiLo Activator',
   details:
-    'Robert Krausz built his Gann swing trading plans around this activator: it tracks a simple moving average of the highs and one of the lows, and the close picks which of the two is plotted. Closing above the previous average of the highs activates the average of the lows as rising support, closing below the previous average of the lows activates the average of the highs as falling resistance, and between the two averages the line freezes, so a pullback never loosens the stop.',
+    'Gann HiLo uses two simple moving averages. A close above the previous average of 13 highs selects the current average of 21 lows. A close below the previous average of 21 lows selects the current average of 13 highs. Otherwise, the line stays at its last value.',
   id: 'gann-hilo',
   name: 'Gann HiLo Activator',
   type: 'custom',

@@ -5,21 +5,41 @@ description: 'TTM Squeeze (Squeeze Momentum)'
 
 import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
-# TTM Squeeze (Squeeze Momentum) (TTM Squeeze)
+# TTM Squeeze (Squeeze Momentum)
 
-TTM Squeeze (Squeeze Momentum)
-
-## Live Demo
-
-Pick a market regime to see how TTM Squeeze(39) reacts:
-
-<IndicatorPageDemo category="volatility" id="ttm-squeeze" />
+TTM Squeeze sets `isSqueezed` to `true` when both [Bollinger Bands](/indicators/volatility/bbands) sit inside the [Keltner Channels](/indicators/volatility/keltner-channels). Use that flag to track when volatility contracts. The separate `momentum` value shows the direction and strength of the price move.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {TTMSqueeze} from 'trading-signals';
 
-// TTMSqueeze yields results once 39 inputs have been added
-const tTMSqueeze = new TTMSqueeze();
+const ttmSqueeze = new TTMSqueeze();
+for (const candle of candles) {
+  ttmSqueeze.add({
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+  });
+}
+
+console.log(ttmSqueeze.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 39. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+{
+  "isSqueezed": false,
+  "momentum": -1.48184
+}
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare TTM Squeeze across the two datasets.
+
+<IndicatorPageDemo category="volatility" id="ttm-squeeze" />

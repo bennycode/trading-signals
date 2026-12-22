@@ -7,19 +7,37 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Klinger Volume Oscillator (KVO)
 
-Turns each candle into a signed "volume force" — full volume counted as buying or selling pressure by the trend of the high/low/close sum and scaled by its share of the current swing — then charts the spread between a short and a long EMA of that force to catch money-flow reversals early.
-
-## Live Demo
-
-Pick a market regime to see how KVO(2) reacts:
-
-<IndicatorPageDemo category="volume" id="kvo" />
+The Klinger Volume Oscillator assigns a direction to volume by tracking changes in the sum of each candle's high, low, and close. It adjusts that volume using recent trading ranges to calculate volume force. By default, the result is the 34-period exponential moving average of that force minus the 55-period average.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {KVO} from 'trading-signals';
 
-// KVO yields results once 2 inputs have been added
 const kvo = new KVO();
+for (const candle of candles) {
+  kvo.add({
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+    volume: Number(candle.volume),
+  });
+}
+
+console.log(kvo.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 2. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+-164718
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare KVO across the two datasets.
+
+<IndicatorPageDemo category="volume" id="kvo" />

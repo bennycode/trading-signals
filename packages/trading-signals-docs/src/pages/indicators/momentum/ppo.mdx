@@ -7,19 +7,32 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Percentage Price Oscillator (PPO)
 
-The MACD's percentage sibling: divides the spread between the fast and slow EMA by the slow EMA, making momentum readings comparable across differently priced instruments. Crossings of the zero line signal trend changes.
-
-## Live Demo
-
-Pick a market regime to see how PPO(26) reacts:
-
-<IndicatorPageDemo category="momentum" id="ppo" />
+PPO measures the gap between two exponential moving averages as a percentage of the slower average. With the default settings, a 12-period EMA of 102 and a 26-period EMA of 100 give a reading of 2, or 2%.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {PPO} from 'trading-signals';
 
-// PPO yields results once 26 inputs have been added
 const ppo = new PPO();
+for (const candle of candles) {
+  ppo.add(Number(candle.close));
+}
+
+console.log(ppo.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 26. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+-0.370009
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare PPO across the two datasets.
+
+<IndicatorPageDemo category="momentum" id="ppo" />

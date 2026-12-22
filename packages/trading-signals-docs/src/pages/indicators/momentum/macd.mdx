@@ -7,19 +7,36 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Moving Average Convergence Divergence (MACD)
 
-Moving Average Convergence Divergence
-
-## Live Demo
-
-Pick a market regime to see how MACD(26) reacts:
-
-<IndicatorPageDemo category="momentum" id="macd" />
+MACD tracks the gap between two moving averages. In this example, `macd` is the 12-period [EMA](/indicators/trend/ema) minus the 26-period EMA. The `signal` line is a 9-period EMA of that difference. When `macd` falls below `signal`, the `histogram` turns negative.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {EMA, MACD} from 'trading-signals';
 
-// MACD yields results once 26 inputs have been added
 const macd = new MACD(new EMA(12), new EMA(26), new EMA(9));
+for (const candle of candles) {
+  macd.add(Number(candle.close));
+}
+
+console.log(macd.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 26. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+{
+  "histogram": -0.0387292,
+  "macd": -0.556901,
+  "signal": -0.518172
+}
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare MACD across the two datasets.
+
+<IndicatorPageDemo category="momentum" id="macd" />

@@ -9,7 +9,7 @@ export const PSL: IndicatorConfig = {
   createIndicator: () => new PSLClass(),
   description: 'Psychological Line',
   details:
-    'Measures crowd sentiment as the percentage of the last 12 bars that closed above their previous close. Readings of 75 or above indicate overbought, 25 or below indicate oversold — the conventional bands on the Asian trading platforms where the indicator (also known as PSY) is a standard.',
+    'PSL counts how often a candle closes higher than the previous one. If 9 of the last 12 closes rose, PSL returns 75. A one-cent rise counts just as much as a one-dollar rise.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'psl',
   name: 'PSL',

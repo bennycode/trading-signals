@@ -9,7 +9,7 @@ export const MassIndex: IndicatorConfig = {
   createIndicator: () => new MassIndexClass(25),
   description: 'Mass Index',
   details:
-    'Sums the ratio of a single- to a double-smoothed high-low range over 25 bars, so widening ranges inflate the reading regardless of direction. Donald Dorsey’s "reversal bulge" — a rise above 27 followed by a drop below 26.5 — flags a likely trend change, while the direction of the new trend must be read from a companion indicator.',
+    "The Mass Index uses two exponential moving averages to track changes in the range between each candle's high and low. It smooths the range once, smooths that average again, then divides the first average by the second. In this example, a constant range gives a reading of 25 because the indicator adds up 25 ratios of 1.",
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['high', 'low']}),
   id: 'mass-index',
   name: 'Mass Index',

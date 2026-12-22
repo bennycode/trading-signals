@@ -9,7 +9,7 @@ export const CVI: IndicatorConfig = {
   createIndicator: () => new CVIClass(10),
   description: 'Chaikin Volatility',
   details:
-    'Smooths the candle range (high minus low) and reports how much that smoothed range has grown or shrunk over the lookback, in percent. Positive readings mean volatility is expanding, negative readings a calming market, so a zero-cross flags a volatility regime change. Marc Chaikin reads it together with price direction: a volatility spike while prices fall often marks panic selling near a bottom, while fading volatility during rising prices points to a maturing uptrend.',
+    "Chaikin Volatility measures how much the smoothed range between each candle's high and low has changed. In this example, a reading of 25 means the range's exponential moving average is 25% larger than it was 10 candles ago.",
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['high', 'low']}),
   id: 'cvi',
   name: 'Chaikin Volatility',

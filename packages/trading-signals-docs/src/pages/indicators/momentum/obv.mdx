@@ -7,19 +7,38 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # On-Balance Volume (OBV)
 
-Cumulative volume-based indicator. Rising OBV with rising prices confirms uptrend.
-
-## Live Demo
-
-Pick a market regime to see how OBV(5) reacts:
-
-<IndicatorPageDemo category="momentum" id="obv" />
+OBV keeps a running total of volume. Starting with the fifth candle in this example, it adds the candle's volume when the close rises, subtracts it when the close falls and leaves the total unchanged when the close stays the same.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {OBV} from 'trading-signals';
 
-// OBV yields results once 5 inputs have been added
 const obv = new OBV(5);
+for (const candle of candles) {
+  obv.add({
+    open: Number(candle.open),
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+    volume: Number(candle.volume),
+  });
+}
+
+console.log(obv.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 5. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+232038
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare OBV across the two datasets.
+
+<IndicatorPageDemo category="momentum" id="obv" />

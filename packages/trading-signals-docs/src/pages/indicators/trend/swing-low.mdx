@@ -7,19 +7,35 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Swing Low Detector (SwingLow)
 
-Detects symmetric pullback lows (fractal pivots). A candle is confirmed as a swing low once the configured number of candles on each side print strictly higher lows. Commonly used to mark support levels and structural stop-loss references.
-
-## Live Demo
-
-Pick a market regime to see how SwingLow(5) reacts:
-
-<IndicatorPageDemo category="trend" id="swing-low" />
+A swing low is a candle with a lower low than its neighbors on both sides. With a lookback of two, the lows `105, 103, 100, 102, 104` confirm 100 as a swing low only when the fifth candle arrives.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {SwingLookback, SwingLow} from 'trading-signals';
 
-// SwingLow yields results once 5 inputs have been added
 const swingLow = new SwingLow({lookback: SwingLookback.BILL_WILLIAMS});
+for (const candle of candles) {
+  swingLow.add({
+    high: Number(candle.high),
+    low: Number(candle.low),
+  });
+}
+
+console.log(swingLow.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 6. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+148.485
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare SwingLow across the two datasets.
+
+<IndicatorPageDemo category="trend" id="swing-low" />

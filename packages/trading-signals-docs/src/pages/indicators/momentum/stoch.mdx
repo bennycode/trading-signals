@@ -5,21 +5,42 @@ description: 'Stochastic Oscillator'
 
 import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
-# Stochastic Oscillator (Stochastic)
+# Stochastic Oscillator
 
-Stochastic Oscillator
-
-## Live Demo
-
-Pick a market regime to see how Stochastic(18) reacts:
-
-<IndicatorPageDemo category="momentum" id="stoch" />
+Where did the price close within its recent range? `stochK` smooths the position of the close on a scale from 0 at the low to 100 at the high. `stochD` averages `stochK`. The third line, `stochJ`, amplifies the difference between them and can move outside that range.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {StochasticOscillator} from 'trading-signals';
 
-// StochasticOscillator yields results once 18 inputs have been added
 const stochasticOscillator = new StochasticOscillator({dPeriod: 3, kPeriod: 14, kSlowingPeriod: 3});
+for (const candle of candles) {
+  stochasticOscillator.add({
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+  });
+}
+
+console.log(stochasticOscillator.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 18. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+{
+  "stochD": 31.5996,
+  "stochJ": 41.6539,
+  "stochK": 34.951
+}
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare Stochastic across the two datasets.
+
+<IndicatorPageDemo category="momentum" id="stoch" />

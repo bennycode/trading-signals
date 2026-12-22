@@ -7,19 +7,32 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Volume Rate of Change (VROC)
 
-Measures percentage change in volume over a period. Positive VROC indicates increasing volume (confirms trend), negative VROC indicates declining volume (weakening trend).
-
-## Live Demo
-
-Pick a market regime to see how VROC(14) reacts:
-
-<IndicatorPageDemo category="volume" id="vroc" />
+VROC measures the percentage change in trading volume. With `VROC(14)`, a reading of `25` means the latest candle had 25% more volume than the candle 14 periods earlier. You only need the volume of each candle for this calculation.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {VROC} from 'trading-signals';
 
-// VROC yields results once 15 inputs have been added
 const vroc = new VROC(14);
+for (const candle of candles) {
+  vroc.add(Number(candle.volume));
+}
+
+console.log(vroc.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 15. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+66.6395
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare VROC across the two datasets.
+
+<IndicatorPageDemo category="volume" id="vroc" />

@@ -9,7 +9,7 @@ export const RCI: IndicatorConfig = {
   createIndicator: () => new RCIClass(9),
   description: 'Rank Correlation Index',
   details:
-    'RCI applies Spearman rank correlation to price and time: it ranks the closes of the last 9 bars by recency and by price and measures how well the two rankings agree. A market that closes higher every bar reads +100, one that closes lower every bar reads -100. Values above +80 indicate overbought, below -80 indicate oversold.',
+    'RCI ranks closing prices by time and by price, then compares the two rankings. In this example, nine steadily rising closes give a reading of 100 and nine steadily falling closes give −100. The size of each move makes no difference to the ranking.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'rci',
   name: 'RCI',

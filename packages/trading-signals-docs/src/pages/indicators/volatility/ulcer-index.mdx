@@ -7,19 +7,32 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Ulcer Index
 
-Downside volatility measure by Peter Martin. Root mean square of percentage drawdowns from the highest close in the window, penalizing both the depth and the duration of declines — upside moves never increase it.
-
-## Live Demo
-
-Pick a market regime to see how Ulcer Index(14) reacts:
-
-<IndicatorPageDemo category="volatility" id="ulcer-index" />
+The Ulcer Index tracks how far each close falls below the highest close seen so far in the window. It squares those percentage declines, averages them, and takes the square root. This gives more weight to deep declines and counts every candle spent below a peak.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {UlcerIndex} from 'trading-signals';
 
-// UlcerIndex yields results once 14 inputs have been added
 const ulcerIndex = new UlcerIndex(14);
+for (const candle of candles) {
+  ulcerIndex.add(Number(candle.close));
+}
+
+console.log(ulcerIndex.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 14. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+0.55052
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare Ulcer Index across the two datasets.
+
+<IndicatorPageDemo category="volatility" id="ulcer-index" />

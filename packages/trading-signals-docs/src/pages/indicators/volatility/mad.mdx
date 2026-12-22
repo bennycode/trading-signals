@@ -7,19 +7,32 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Mean Absolute Deviation (MAD)
 
-Average absolute deviation from the mean. Measures the average distance between each data point and the mean of the dataset.
-
-## Live Demo
-
-Pick a market regime to see how MAD(10) reacts:
-
-<IndicatorPageDemo category="volatility" id="mad" />
+Mean absolute deviation measures how far values sit from their average. The prices 98, 100, 100, and 102 average 100. Their distances from that average are 2, 0, 0, and 2, so the mean absolute deviation is 1.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {MAD} from 'trading-signals';
 
-// MAD yields results once 10 inputs have been added
 const mad = new MAD(10);
+for (const candle of candles) {
+  mad.add(Number(candle.close));
+}
+
+console.log(mad.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 10. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+0.4505
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare MAD across the two datasets.
+
+<IndicatorPageDemo category="volatility" id="mad" />

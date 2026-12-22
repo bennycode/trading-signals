@@ -7,19 +7,32 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Exponential Moving Average (EMA)
 
-Gives more weight to recent prices, reacting faster to price changes than SMA. Popular for identifying short-term trends.
-
-## Live Demo
-
-Pick a market regime to see how EMA(5) reacts:
-
-<IndicatorPageDemo category="trend" id="ema" />
+An exponential moving average gives more weight to recent prices. In this example, `EMA(5)` gives the latest close one third of the weight and the previous average two thirds. Compare it with [SMA(5)](/indicators/trend/sma) on the same candles to see how quickly each line responds to a price change.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {EMA} from 'trading-signals';
 
-// EMA yields results once 5 inputs have been added
 const ema = new EMA(5);
+for (const candle of candles) {
+  ema.add(Number(candle.close));
+}
+
+console.log(ema.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 5. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+149.668
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare EMA across the two datasets.
+
+<IndicatorPageDemo category="trend" id="ema" />

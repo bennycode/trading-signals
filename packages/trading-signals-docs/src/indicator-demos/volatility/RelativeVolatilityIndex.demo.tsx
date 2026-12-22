@@ -9,7 +9,7 @@ export const RelativeVolatilityIndex: IndicatorConfig = {
   createIndicator: () => new RelativeVolatilityIndexClass(),
   description: 'Relative Volatility Index',
   details:
-    "Donald Dorsey's RSI-style oscillator over volatility instead of price change: the standard deviation of recent closes feeds an up stream when the close rises and a down stream when it falls, and Wilder-smoothing both streams yields the share of recent volatility that built up while prices were rising (0 to 100). Values above 60 indicate volatility building on the upside, below 40 on the downside. Dorsey designed it as a confirmation filter for other indicators, not a standalone signal.",
+    'The Relative Volatility Index separates the standard deviation of recent closes into two groups based on whether the latest close rose or fell. It smooths each group and reports the share associated with rising closes. A reading of 60 means that share is 60%.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'rvi',
   name: 'RVI',

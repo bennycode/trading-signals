@@ -7,19 +7,37 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Qstick
 
-Averages the candle bodies (close minus open) over an interval to show whether buyers or sellers control the closes. Above zero buyers close candles above their opens, below zero sellers pin closes below the opens.
-
-## Live Demo
-
-Pick a market regime to see how Qstick(8) reacts:
-
-<IndicatorPageDemo category="momentum" id="qstick" />
+Qstick averages each candle's close minus its open. With the default eight candles, a reading of 0.25 means the closes were 0.25 price units above their opens on average.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {Qstick} from 'trading-signals';
 
-// Qstick yields results once 8 inputs have been added
 const qstick = new Qstick();
+for (const candle of candles) {
+  qstick.add({
+    open: Number(candle.open),
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+  });
+}
+
+console.log(qstick.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 8. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+0.029375
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare Qstick across the two datasets.
+
+<IndicatorPageDemo category="momentum" id="qstick" />

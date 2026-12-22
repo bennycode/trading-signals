@@ -9,7 +9,7 @@ export const UlcerIndex: IndicatorConfig = {
   createIndicator: () => new UlcerIndexClass(14),
   description: 'Ulcer Index',
   details:
-    'Downside volatility measure by Peter Martin. Root mean square of percentage drawdowns from the highest close in the window, penalizing both the depth and the duration of declines — upside moves never increase it.',
+    'The Ulcer Index tracks how far each close falls below the highest close seen so far in the window. It squares those percentage declines, averages them, and takes the square root. This gives more weight to deep declines and counts every candle spent below a peak.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'ulcer-index',
   name: 'Ulcer Index',

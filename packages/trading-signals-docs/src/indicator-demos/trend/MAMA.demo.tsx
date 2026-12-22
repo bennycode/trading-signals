@@ -132,7 +132,7 @@ export const MAMA: IndicatorConfig = {
   customRender: renderMAMA,
   description: 'MESA Adaptive Moving Average',
   details:
-    'Adapts its smoothing to the dominant market cycle measured by a Hilbert transform: it hugs price during trends and freezes in congestion. MAMA crossing above its following average (FAMA) signals bullish pressure, crossing below signals bearish pressure.',
+    'MAMA uses a Hilbert transform to estimate where prices are in a cycle. Changes in that estimate adjust the weight of the latest close. The second line, FAMA, smooths MAMA using half that weight, so you can compare the faster and slower averages.',
   id: 'mama',
   name: 'MAMA',
   type: 'custom',

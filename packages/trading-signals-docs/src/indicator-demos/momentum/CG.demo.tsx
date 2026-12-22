@@ -8,7 +8,8 @@ export const CG: IndicatorConfig = {
   color: '#f97316',
   createIndicator: () => new CGClass(10, 10),
   description: 'Center of Gravity',
-  details: 'Identifies turning points with minimal lag. Oscillates around zero line.',
+  details:
+    'CG numbers the candles from oldest to newest and averages their positions, using each closing price as its weight. In this ten-candle example, ten equal positive closes give a reading of 5.5. Higher prices near the end of the window pull the reading up.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'cg',
   name: 'CG',

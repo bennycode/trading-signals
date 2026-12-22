@@ -9,7 +9,7 @@ export const MFI: IndicatorConfig = {
   createIndicator: () => new MFIClass(14),
   description: 'Money Flow Index',
   details:
-    "A volume-weighted RSI: each candle's typical price is weighted by trading volume, so moves backed by heavy volume shift the index more than moves on thin volume. Values above 80 indicate overbought, below 20 indicate oversold.",
+    "MFI multiplies each candle's typical price (the average of its high, low and close) by its volume. It groups that money flow by whether the typical price rose or fell. A reading of 80 means 80% of the measured flow came from candles where the typical price rose.",
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close', 'volume']}),
   id: 'mfi',
   name: 'MFI',

@@ -9,7 +9,7 @@ export const PremierStochastic: IndicatorConfig = {
   createIndicator: () => new PremierStochasticClass(),
   description: 'Premier Stochastic Oscillator',
   details:
-    'Centers a fast stochastic around zero, calms it with a double EMA pass, and normalizes the outcome into the -1..+1 range. Lee Leibfarth published it in 2008: the zero line separates bullish from bearish momentum, readings beyond ±0.9 flag exhausted moves, and a pullback through ±0.2 marks the reversal.',
+    "Premier Stochastic tracks where the close falls within the last eight candles' price range. It centers the reading on zero, smooths it twice and scales it between −1 and 1. Sustained closes near the top of the range push it toward 1.",
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'premier-stochastic',
   name: 'Premier Stochastic',

@@ -5,21 +5,41 @@ description: 'WaveTrend Oscillator'
 
 import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
-# WaveTrend Oscillator (WaveTrend)
+# WaveTrend Oscillator
 
-WaveTrend Oscillator
-
-## Live Demo
-
-Pick a market regime to see how WaveTrend(21) reacts:
-
-<IndicatorPageDemo category="momentum" id="wavetrend" />
+WaveTrend starts with the average of each candle's high, low and close. The fast line, `wt1`, tracks how far that price moves from its recent average, adjusted for typical fluctuations. The slower line, `wt2`, averages `wt1`. Compare the two to spot changes in momentum.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {WaveTrend} from 'trading-signals';
 
-// WaveTrend yields results once 21 inputs have been added
 const waveTrend = new WaveTrend();
+for (const candle of candles) {
+  waveTrend.add({
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+  });
+}
+
+console.log(waveTrend.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 21. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+{
+  "wt1": -36.5941,
+  "wt2": -34.5169
+}
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare WaveTrend across the two datasets.
+
+<IndicatorPageDemo category="momentum" id="wavetrend" />

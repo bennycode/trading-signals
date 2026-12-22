@@ -8,7 +8,8 @@ export const REI: IndicatorConfig = {
   color: '#a855f7',
   createIndicator: () => new REIClass(5),
   description: 'Range Expansion Index',
-  details: 'Measures range expansion to identify potential breakouts.',
+  details:
+    "REI compares each candle's high and low with those from two candles earlier. It uses earlier highs, lows and closes to filter those changes. Positive values mean upward moves outweigh downward ones after filtering.",
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'rei',
   name: 'REI',

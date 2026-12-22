@@ -9,7 +9,7 @@ export const ALMA: IndicatorConfig = {
   createIndicator: () => new ALMAClass(9),
   description: 'Arnaud Legoux Moving Average',
   details:
-    'Weights the price window with a Gaussian bell whose peak is shifted toward the newest prices: prices near the peak dominate the average for low lag, while the tails of the bell still dampen outliers for smoothness. Offset steers the peak, sigma the width of the bell.',
+    'ALMA uses a bell curve to weight closing prices. The `offset` moves the peak along the window, and a larger `sigma` narrows the curve. With the defaults in `ALMA(9)`, the second-newest close gets the most weight.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'alma',
   name: 'ALMA',

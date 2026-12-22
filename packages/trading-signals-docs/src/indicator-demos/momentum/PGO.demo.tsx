@@ -9,7 +9,7 @@ export const PGO: IndicatorConfig = {
   createIndicator: () => new PGOClass(),
   description: 'Pretty Good Oscillator',
   details:
-    'Measures how far the close has traveled from its simple moving average, expressed in units of smoothed true range. Mark Johnson used it as a breakout system: readings above +3 flag a long breakout, readings below -3 a short breakout.',
+    'PGO divides the gap between the close and its simple moving average by a smoothed [ATR](/indicators/volatility/atr). If the close is 106, the moving average is 100 and the smoothed ATR is 2, PGO returns 3.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'pgo',
   name: 'PGO',

@@ -5,21 +5,34 @@ description: 'SuperSmoother Filter'
 
 import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
-# SuperSmoother Filter (SuperSmoother)
+# SuperSmoother Filter
 
-John Ehlers' 2-pole Butterworth low-pass filter fed with a two-bar price average. It rejects wave components shorter than the interval as aliasing noise while following price with considerably less lag than an SMA or EMA of comparable smoothness.
-
-## Live Demo
-
-Pick a market regime to see how SuperSmoother(10) reacts:
-
-<IndicatorPageDemo category="trend" id="supersmoother" />
+The SuperSmoother reduces short-term price fluctuations. After the first two closes, each update combines the average of the two latest closes with the two previous filter values. The interval controls how much the line smooths the price changes.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {SuperSmoother} from 'trading-signals';
 
-// SuperSmoother yields results once 10 inputs have been added
 const superSmoother = new SuperSmoother(10);
+for (const candle of candles) {
+  superSmoother.add(Number(candle.close));
+}
+
+console.log(superSmoother.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 10. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+149.736
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare SuperSmoother across the two datasets.
+
+<IndicatorPageDemo category="trend" id="supersmoother" />

@@ -1,0 +1,1 @@
+RSI compares recent gains with recent losses on a scale from 0 to 100. A reading of 50 means the smoothed average gain equals the smoothed average loss. A reading of 75 means the average gain is three times the average loss.

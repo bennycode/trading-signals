@@ -7,19 +7,35 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Fisher Transform
 
-Reshapes prices into a nearly Gaussian distribution by locating each bar's midpoint within the recent high-low range, turning reversals into sharp peaks and troughs around the zero line. The prior bar's value doubles as the classic signal line.
-
-## Live Demo
-
-Pick a market regime to see how Fisher Transform(10) reacts:
-
-<IndicatorPageDemo category="momentum" id="fisher" />
+The Fisher Transform tracks the midpoint between each candle's high and low. It compares the latest midpoint with the range of the last ten midpoints and amplifies changes near the extremes. Use the previous reading as a signal line.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {FisherTransform} from 'trading-signals';
 
-// FisherTransform yields results once 10 inputs have been added
 const fisherTransform = new FisherTransform(10);
+for (const candle of candles) {
+  fisherTransform.add({
+    high: Number(candle.high),
+    low: Number(candle.low),
+  });
+}
+
+console.log(fisherTransform.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 10. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+0.0937401
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare Fisher Transform across the two datasets.
+
+<IndicatorPageDemo category="momentum" id="fisher" />

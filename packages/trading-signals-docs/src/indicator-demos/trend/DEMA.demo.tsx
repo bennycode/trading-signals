@@ -9,7 +9,7 @@ export const DEMA: IndicatorConfig = {
   createIndicator: () => new DEMAClass(5),
   description: 'Double Exponential Moving Average',
   details:
-    'Reduces lag by applying EMA twice, providing faster signals than standard EMA while maintaining smoothness.',
+    'DEMA combines two exponential moving averages. It calculates an EMA of the closing prices, smooths that EMA a second time, then subtracts the second average from twice the first to reduce lag.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'dema',
   name: 'DEMA',

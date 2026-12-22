@@ -9,7 +9,7 @@ export const MOM: IndicatorConfig = {
   createIndicator: () => new MOMClass(5),
   description: 'Momentum',
   details:
-    'Momentum measures the change in price over n periods. Bullish when momentum is positive (price rising), bearish when momentum is negative (price falling).',
+    'MOM measures a price change in the same units as the price. With `MOM(5)`, a rise from 50 five candles ago to 53 now gives you `3`. Use [ROC](/indicators/momentum/roc) to measure the change relative to the starting price.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'mom',
   name: 'MOM',

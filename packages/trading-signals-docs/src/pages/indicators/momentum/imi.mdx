@@ -7,19 +7,37 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Intraday Momentum Index (IMI)
 
-Applies the RSI recipe to candle bodies: sums the open-to-close gains of up candles and losses of down candles over an interval, expressing buying pressure as a share of total pressure. Values above 70 indicate overbought, below 30 indicate oversold.
-
-## Live Demo
-
-Pick a market regime to see how IMI(14) reacts:
-
-<IndicatorPageDemo category="momentum" id="imi" />
+IMI measures each candle's change from open to close. It adds the gains and losses separately over 14 candles and reports the gains as a percentage of the total movement. A reading of 75 means gains account for three quarters of that movement.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {IMI} from 'trading-signals';
 
-// IMI yields results once 14 inputs have been added
 const imi = new IMI();
+for (const candle of candles) {
+  imi.add({
+    open: Number(candle.open),
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+  });
+}
+
+console.log(imi.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 14. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+31.996
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare IMI across the two datasets.
+
+<IndicatorPageDemo category="momentum" id="imi" />

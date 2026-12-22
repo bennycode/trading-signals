@@ -9,7 +9,7 @@ export const PercentB: IndicatorConfig = {
   createIndicator: () => new PercentBClass({deviationMultiplier: 2, interval: 20}),
   description: 'Bollinger Bands %B',
   details:
-    'Locates the close within the Bollinger Bands: 1 means the close sits on the upper band, 0 on the lower band and 0.5 on the middle band. The reading is not clamped, so values above 1 or below 0 flag closes breaking out of the bands (overbought/oversold pressure).',
+    'Bollinger Bands %B tells you where the close sits relative to the bands. A reading of 0 puts the close on the lower band, 0.5 on the middle band, and 1 on the upper band. A close outside the bands gives a value below 0 or above 1.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'percent-b',
   name: '%B',

@@ -9,7 +9,7 @@ export const KVO: IndicatorConfig = {
   createIndicator: () => new KVOClass(),
   description: 'Klinger Volume Oscillator',
   details:
-    'Turns each candle into a signed "volume force" — full volume counted as buying or selling pressure by the trend of the high/low/close sum and scaled by its share of the current swing — then charts the spread between a short and a long EMA of that force to catch money-flow reversals early.',
+    "The Klinger Volume Oscillator assigns a direction to volume by tracking changes in the sum of each candle's high, low, and close. It adjusts that volume using recent trading ranges to calculate volume force. By default, the result is the 34-period exponential moving average of that force minus the 55-period average.",
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close', 'volume']}),
   id: 'kvo',
   name: 'KVO',

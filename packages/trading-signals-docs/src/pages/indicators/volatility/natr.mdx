@@ -7,19 +7,36 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Normalized Average True Range (NATR)
 
-Expresses the ATR as a percentage of the closing price, making volatility comparable across differently priced instruments — a raw $5 ATR is huge for a $50 stock and noise for a $5,000 one.
-
-## Live Demo
-
-Pick a market regime to see how NATR(14) reacts:
-
-<IndicatorPageDemo category="volatility" id="natr" />
+Normalized Average True Range expresses ATR as a percentage of the closing price. An ATR of 5 gives a reading of 10 for a stock priced at 50 and a reading of 1 for a stock priced at 500. This lets you compare price swings across stocks.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {NATR} from 'trading-signals';
 
-// NATR yields results once 14 inputs have been added
 const natr = new NATR(14);
+for (const candle of candles) {
+  natr.add({
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+  });
+}
+
+console.log(natr.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 14. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+0.528286
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare NATR across the two datasets.
+
+<IndicatorPageDemo category="volatility" id="natr" />

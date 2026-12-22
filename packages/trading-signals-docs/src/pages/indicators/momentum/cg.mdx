@@ -7,19 +7,32 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Center of Gravity (CG)
 
-Identifies turning points with minimal lag. Oscillates around zero line.
-
-## Live Demo
-
-Pick a market regime to see how CG(10) reacts:
-
-<IndicatorPageDemo category="momentum" id="cg" />
+CG numbers the candles from oldest to newest and averages their positions, using each closing price as its weight. In this ten-candle example, ten equal positive closes give a reading of 5.5. Higher prices near the end of the window pull the reading up.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {CG} from 'trading-signals';
 
-// CG yields results once 10 inputs have been added
 const cg = new CG(10, 10);
+for (const candle of candles) {
+  cg.add(Number(candle.close));
+}
+
+console.log(cg.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 10. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+5.50227
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare CG across the two datasets.
+
+<IndicatorPageDemo category="momentum" id="cg" />

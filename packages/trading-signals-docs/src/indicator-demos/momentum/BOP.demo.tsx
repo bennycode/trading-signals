@@ -9,7 +9,7 @@ export const BOP: IndicatorConfig = {
   createIndicator: () => new BOPClass(),
   description: 'Balance of Power',
   details:
-    'Relates each candle body to its full range to show whether buyers or sellers were in control. Unsmoothed, so pair it with an SMA for the smoothed variant many chart platforms display.',
+    "BOP divides the change from open to close by the candle's high-to-low range. A candle that opens at its low and closes at its high scores 1. If it opens and closes at the same price, it scores 0.",
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['open', 'high', 'low', 'close']}),
   id: 'bop',
   name: 'BOP',

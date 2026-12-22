@@ -7,19 +7,32 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Momentum (MOM)
 
-Momentum measures the change in price over n periods. Bullish when momentum is positive (price rising), bearish when momentum is negative (price falling).
-
-## Live Demo
-
-Pick a market regime to see how MOM(5) reacts:
-
-<IndicatorPageDemo category="momentum" id="mom" />
+MOM measures a price change in the same units as the price. With `MOM(5)`, a rise from 50 five candles ago to 53 now gives you `3`. Use [ROC](/indicators/momentum/roc) to measure the change relative to the starting price.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {MOM} from 'trading-signals';
 
-// MOM yields results once 6 inputs have been added
 const mom = new MOM(5);
+for (const candle of candles) {
+  mom.add(Number(candle.close));
+}
+
+console.log(mom.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 6. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+-0.915
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare MOM across the two datasets.
+
+<IndicatorPageDemo category="momentum" id="mom" />

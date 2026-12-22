@@ -9,7 +9,7 @@ export const VWAP: IndicatorConfig = {
   createIndicator: () => new VWAPClass(),
   description: 'Volume Weighted Average Price',
   details:
-    'Calculates the average price weighted by volume. Used to assess whether trades are being executed at favorable prices.',
+    "VWAP averages each candle's typical price, `(high + low + close) / 3`, weighted by volume. A candle with twice the volume has twice the weight. The calculation includes every candle you add, so create a new `VWAP` instance to start a new session.",
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close', 'volume']}),
   id: 'vwap',
   name: 'VWAP',

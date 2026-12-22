@@ -9,7 +9,7 @@ export const DerivativeOscillator: IndicatorConfig = {
   createIndicator: () => new DerivativeOscillatorClass(),
   description: 'Derivative Oscillator',
   details:
-    'Constance Brown’s histogram of a double smoothed RSI: the RSI is filtered through two EMAs and the plotted value is its distance from a simple moving average signal line — the MACD construction applied to the RSI. Readings above zero signal bullish momentum, below zero bearish momentum, and divergences from price warn of exhaustion.',
+    'The Derivative Oscillator smooths [RSI](/indicators/momentum/rsi) with two exponential moving averages, then subtracts a simple moving average of the smoothed RSI. A positive bar means the smoothed RSI is above its recent average.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'derivative-oscillator',
   name: 'DOSC',

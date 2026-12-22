@@ -5,21 +5,37 @@ description: 'ZigZag Indicator'
 
 import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
-# ZigZag Indicator (ZigZag)
+# ZigZag Indicator
 
-Filters out minor price movements by connecting significant pivot highs and lows. A new pivot is only confirmed once price reverses by at least the configured percentage (deviation).
-
-## Live Demo
-
-Pick a market regime to see how ZigZag(1) reacts:
-
-<IndicatorPageDemo category="trend" id="zigzag" />
+ZigZag tracks highs and lows and reports a turning point when the price reverses far enough. For example, after a rise from 100 to 110, a 5% deviation puts the reversal threshold at 109.50. If the next candle makes no new high and falls below 109.50, the indicator returns the earlier peak of 110.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {ZigZag} from 'trading-signals';
 
-// ZigZag yields results once 1 input has been added
 const zigZag = new ZigZag({deviation: 5});
+for (const candle of candles) {
+  zigZag.add({
+    high: Number(candle.high),
+    low: Number(candle.low),
+  });
+}
+
+console.log(zigZag.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 1. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+150.68
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare ZigZag across the two datasets.
+
+<IndicatorPageDemo category="trend" id="zigzag" />

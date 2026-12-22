@@ -7,19 +7,32 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Stochastic RSI (StochRSI)
 
-Applies Stochastic Oscillator to RSI values. More sensitive to overbought/oversold than standard RSI.
-
-## Live Demo
-
-Pick a market regime to see how StochRSI(14) reacts:
-
-<IndicatorPageDemo category="momentum" id="stochrsi" />
+StochRSI shows where the latest [RSI](/indicators/momentum/rsi) falls within its recent range. If RSI ranges from 40 to 60 and the latest reading is 55, StochRSI returns 0.75. If all RSI values in the window are identical, this implementation returns 100.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {StochasticRSI} from 'trading-signals';
 
-// StochasticRSI yields results once 28 inputs have been added
 const stochasticRSI = new StochasticRSI(14);
+for (const candle of candles) {
+  stochasticRSI.add(Number(candle.close));
+}
+
+console.log(stochasticRSI.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 28. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+0.670957
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare StochRSI across the two datasets.
+
+<IndicatorPageDemo category="momentum" id="stochrsi" />

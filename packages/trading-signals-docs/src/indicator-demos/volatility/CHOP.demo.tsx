@@ -9,7 +9,7 @@ export const CHOP: IndicatorConfig = {
   createIndicator: () => new CHOPClass(14),
   description: 'Choppiness Index',
   details:
-    'Compares the ground price actually covered (the sum of true ranges) with the span of the window on a logarithmic scale, bounded between 0 and 100. Readings above 61.8 mark a consolidating, choppy market where trend-following entries are prone to whipsaws; readings below 38.2 mark a strong trend. The reading is direction-agnostic — a crash and a rally both read as trending — so the direction must come from a companion trend indicator.',
+    "The Choppiness Index compares the sum of the candles' true ranges with the total price range over the same period. Readings near 100 indicate that the ranges overlap heavily or prices stayed flat. Readings near 0 indicate a more direct move, whether prices rose or fell.",
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'chop',
   name: 'Choppiness Index',

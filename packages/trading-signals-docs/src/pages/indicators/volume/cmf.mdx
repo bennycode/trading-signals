@@ -7,19 +7,37 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Chaikin Money Flow (CMF)
 
-Measures buying and selling pressure over a period. Oscillates between -1 and +1. Values above 0 indicate accumulation (buying pressure), below 0 indicate distribution (selling pressure).
-
-## Live Demo
-
-Pick a market regime to see how CMF(20) reacts:
-
-<IndicatorPageDemo category="volume" id="cmf" />
+Chaikin Money Flow measures where candles close within their ranges and gives more weight to candles with higher volume. The result ranges from -1 to 1. If every candle closes halfway between its high and low, the result is 0.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {CMF} from 'trading-signals';
 
-// CMF yields results once 20 inputs have been added
 const cmf = new CMF(20);
+for (const candle of candles) {
+  cmf.add({
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+    volume: Number(candle.volume),
+  });
+}
+
+console.log(cmf.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 20. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+-0.191148
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare CMF across the two datasets.
+
+<IndicatorPageDemo category="volume" id="cmf" />

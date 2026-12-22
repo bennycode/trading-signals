@@ -9,7 +9,7 @@ export const ADX: IndicatorConfig = {
   createIndicator: () => new ADXClass(14),
   description: 'Average Directional Index',
   details:
-    'Measures trend strength regardless of direction. Values above 25 indicate a strong trend, below 20 suggest a weak trend.',
+    'ADX smooths the Directional Movement Index (DX) to measure trend strength. A rising ADX can accompany either a rally or a decline. Compare `adx.pdi` and `adx.mdi` to see which direction is stronger.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['high', 'low', 'close']}),
   id: 'adx',
   name: 'ADX',

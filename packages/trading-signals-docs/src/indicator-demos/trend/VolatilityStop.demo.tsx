@@ -127,7 +127,7 @@ export const VolatilityStop: IndicatorConfig = {
   customRender: renderVolatilityStop,
   description: 'Volatility Stop',
   details:
-    "Trails a stop a multiple of the Average True Range behind the closing price, so the stop only ratchets in the trade's favor: it rises (never falls) below price in an uptrend and falls (never rises) above price in a downtrend. A close beyond the stop flips it to the other side of the price — the stop switches from acting as support to acting as resistance (or back), signaling a trend change rather than mere noise.",
+    'The Volatility Stop calculates a trailing level from the close and the average true range (ATR). With the default multiplier of 3.5, a first reading at a close of $100 and an ATR of $2 puts the stop at $93. The stop can rise as long as closes stay above it. A close at or below it moves the stop above the price.',
   id: 'volatility-stop',
   name: 'Volatility Stop',
   type: 'custom',

@@ -7,19 +7,36 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Average Directional Index (ADX)
 
-Measures trend strength regardless of direction. Values above 25 indicate a strong trend, below 20 suggest a weak trend.
-
-## Live Demo
-
-Pick a market regime to see how ADX(14) reacts:
-
-<IndicatorPageDemo category="trend" id="adx" />
+ADX smooths the Directional Movement Index (DX) to measure trend strength. A rising ADX can accompany either a rally or a decline. Compare `adx.pdi` and `adx.mdi` to see which direction is stronger.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {ADX} from 'trading-signals';
 
-// ADX yields results once 27 inputs have been added
 const adx = new ADX(14);
+for (const candle of candles) {
+  adx.add({
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+  });
+}
+
+console.log(adx.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 27. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+16.8721
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare ADX across the two datasets.
+
+<IndicatorPageDemo category="trend" id="adx" />

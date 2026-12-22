@@ -1,0 +1,1 @@
+An exponential moving average gives more weight to recent prices. In this example, `EMA(5)` gives the latest close one third of the weight and the previous average two thirds. Compare it with [SMA(5)](/indicators/trend/sma) on the same candles to see how quickly each line responds to a price change.

@@ -7,19 +7,36 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Pretty Good Oscillator (PGO)
 
-Measures how far the close has traveled from its simple moving average, expressed in units of smoothed true range. Mark Johnson used it as a breakout system: readings above +3 flag a long breakout, readings below -3 a short breakout.
-
-## Live Demo
-
-Pick a market regime to see how PGO(14) reacts:
-
-<IndicatorPageDemo category="momentum" id="pgo" />
+PGO divides the gap between the close and its simple moving average by a smoothed [ATR](/indicators/volatility/atr). If the close is 106, the moving average is 100 and the smoothed ATR is 2, PGO returns 3.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {PGO} from 'trading-signals';
 
-// PGO yields results once 27 inputs have been added
 const pgo = new PGO();
+for (const candle of candles) {
+  pgo.add({
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+  });
+}
+
+console.log(pgo.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 27. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+-0.263364
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare PGO across the two datasets.
+
+<IndicatorPageDemo category="momentum" id="pgo" />

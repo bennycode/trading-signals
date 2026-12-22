@@ -120,7 +120,7 @@ export const Aroon: IndicatorConfig = {
   customRender: renderAroon,
   description: 'Aroon',
   details:
-    'Identifies emerging trends by measuring how recently the highest high and lowest low occurred within the interval. An Aroon Up above 70 with an Aroon Down below 30 indicates a strong uptrend; crossovers of the two lines can signal trend changes.',
+    'Aroon Up measures how recently the highest high occurred. Aroon Down does the same for the lowest low. With `Aroon(14)`, Aroon Up is 100 if the latest candle sets a new high and 50 if the highest high was seven candles ago.',
   id: 'aroon',
   name: 'Aroon',
   type: 'custom',

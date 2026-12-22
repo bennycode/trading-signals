@@ -8,7 +8,8 @@ export const StochasticRSI: IndicatorConfig = {
   color: '#ef4444',
   createIndicator: () => new StochasticRSIClass(14),
   description: 'Stochastic RSI',
-  details: 'Applies Stochastic Oscillator to RSI values. More sensitive to overbought/oversold than standard RSI.',
+  details:
+    'StochRSI shows where the latest [RSI](/indicators/momentum/rsi) falls within its recent range. If RSI ranges from 40 to 60 and the latest reading is 55, StochRSI returns 0.75. If all RSI values in the window are identical, this implementation returns 100.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'stochrsi',
   name: 'StochRSI',

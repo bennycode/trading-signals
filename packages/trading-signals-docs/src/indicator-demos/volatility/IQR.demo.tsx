@@ -9,7 +9,7 @@ export const IQR: IndicatorConfig = {
   createIndicator: () => new IQRClass(13),
   description: 'Interquartile Range',
   details:
-    'Statistical measure of variability showing the middle 50% of data. Robust measure of spread that is less sensitive to outliers than standard deviation.',
+    'The interquartile range measures the spread of the middle 50% of values. If the lower quartile is 98 and the upper quartile is 104, the result is 6. An unusually high or low price has less influence on this measure than on standard deviation.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'iqr',
   name: 'IQR',

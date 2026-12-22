@@ -133,7 +133,7 @@ export const RandomWalkIndex: IndicatorConfig = {
   customRender: renderRandomWalkIndex,
   description: 'Random Walk Index',
   details:
-    'Compares how far price actually travelled against how far a random walk would drift. Readings above 1 mark non-random, trending movement; the greater line names the side in control.',
+    'The Random Walk Index compares upward and downward price moves with a benchmark based on average true range (ATR) and the length of the move. This example checks windows of 2 to 14 candles and reports the largest ratio in each direction. A reading of 1.5 means the move was 1.5 times the benchmark.',
   id: 'rwi',
   name: 'Random Walk Index',
   type: 'custom',

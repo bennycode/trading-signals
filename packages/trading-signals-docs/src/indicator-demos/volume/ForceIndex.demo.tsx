@@ -9,7 +9,7 @@ export const ForceIndex: IndicatorConfig = {
   createIndicator: () => new ForceIndexClass(),
   description: 'Force Index',
   details:
-    "Dr. Alexander Elder's Force Index combines the direction of a price change, its extent, and the volume behind it into a single measure of the power of buyers or sellers, smoothed with a 13-period EMA. Readings above zero indicate buying pressure, below zero selling pressure.",
+    'The Force Index multiplies the change in closing price by the latest volume. A rise from 100 to 102 on 500 shares contributes 1,000 before smoothing. By default, the indicator smooths these values with a 13-period exponential moving average.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close', 'volume']}),
   id: 'force-index',
   name: 'ForceIndex',

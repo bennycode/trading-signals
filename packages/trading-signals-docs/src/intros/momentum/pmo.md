@@ -1,0 +1,1 @@
+PMO measures how quickly the closing price changes. It smooths the percentage change between consecutive closes twice and scales it by 10. Compare `pmo` with `signal`, an [EMA](/indicators/trend/ema) of the oscillator, to see when momentum moves above or below its recent average.

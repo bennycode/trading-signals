@@ -7,19 +7,35 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # MESA Adaptive Moving Average (MAMA)
 
-Adapts its smoothing to the dominant market cycle measured by a Hilbert transform: it hugs price during trends and freezes in congestion. MAMA crossing above its following average (FAMA) signals bullish pressure, crossing below signals bearish pressure.
-
-## Live Demo
-
-Pick a market regime to see how MAMA(33) reacts:
-
-<IndicatorPageDemo category="trend" id="mama" />
+MAMA uses a Hilbert transform to estimate where prices are in a cycle. Changes in that estimate adjust the weight of the latest close. The second line, FAMA, smooths MAMA using half that weight, so you can compare the faster and slower averages.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {MAMA} from 'trading-signals';
 
-// MAMA yields results once 33 inputs have been added
 const mama = new MAMA();
+for (const candle of candles) {
+  mama.add(Number(candle.close));
+}
+
+console.log(mama.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 33. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+{
+  "fama": 150.699,
+  "mama": 149.723
+}
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare MAMA across the two datasets.
+
+<IndicatorPageDemo category="trend" id="mama" />

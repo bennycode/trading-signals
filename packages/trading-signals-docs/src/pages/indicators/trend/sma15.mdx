@@ -7,19 +7,32 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Spencer's 15-Point Moving Average (SMA15)
 
-A specialized 15-point weighted moving average using Spencer’s fixed weights, designed to preserve trend while filtering seasonal and irregular variations.
-
-## Live Demo
-
-Pick a market regime to see how SMA15(15) reacts:
-
-<IndicatorPageDemo category="trend" id="sma15" />
+Spencer's moving average applies 15 fixed weights to the last 15 prices. The middle price has the most weight, and the three prices at either end have negative weights. This lets the result fall outside the range of the input prices.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {SMA15} from 'trading-signals';
 
-// SMA15 yields results once 15 inputs have been added
 const sma15 = new SMA15(15);
+for (const candle of candles) {
+  sma15.add(Number(candle.close));
+}
+
+console.log(sma15.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 15. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+149.566
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare SMA15 across the two datasets.
+
+<IndicatorPageDemo category="trend" id="sma15" />

@@ -9,7 +9,7 @@ export const TRIX: IndicatorConfig = {
   createIndicator: () => new TRIXClass(9),
   description: 'Triple Smoothed EMA Rate of Change',
   details:
-    'The percent change of a triple smoothed EMA. The smoothing filters out moves shorter than the interval, so zero-line crossings whipsaw less than raw momentum oscillators.',
+    'TRIX applies an exponential moving average three times and measures the change from one smoothed value to the next. This implementation divides that change by the latest smoothed value and multiplies by 100. A negative reading means the smoothed price has fallen.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'trix',
   name: 'TRIX',

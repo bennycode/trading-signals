@@ -141,7 +141,7 @@ export const Alligator: IndicatorConfig = {
   customRender: renderAlligator,
   description: 'Williams Alligator',
   details:
-    'Bill Williams reads the market as an alligator that sleeps, awakens and eats: three smoothed moving averages of the median price form its jaw (13 bars), teeth (8 bars) and lips (5 bars). Because each line is displaced forward by a different amount (8, 5 and 3 bars) and their alignment is the indicator, the displacement is applied internally — every value shown is the one its line produced that many bars earlier.',
+    "The Alligator compares three smoothed averages of the midpoint between each candle's high and low. By default, the jaw uses 13 candles, the teeth use 8, and the lips use 5. The indicator already shifts the lines forward by 8, 5, and 3 candles respectively.",
   id: 'alligator',
   name: 'Williams Alligator',
   type: 'custom',

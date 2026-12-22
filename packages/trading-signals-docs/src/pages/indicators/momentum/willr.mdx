@@ -7,19 +7,36 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Williams Percent Range (Williams %R)
 
-Measures overbought and oversold levels on an inverted scale from 0 to -100. Values from 0 to -20 indicate overbought conditions, while -80 to -100 indicate oversold conditions.
-
-## Live Demo
-
-Pick a market regime to see how Williams %R(14) reacts:
-
-<IndicatorPageDemo category="momentum" id="willr" />
+Williams %R shows where the latest close sits in the last 14 candles' price range. A close at the high gives 0, a close at the low gives −100 and a close halfway between them gives −50.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {WilliamsR} from 'trading-signals';
 
-// WilliamsR yields results once 14 inputs have been added
 const williamsR = new WilliamsR(14);
+for (const candle of candles) {
+  williamsR.add({
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+  });
+}
+
+console.log(williamsR.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 14. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+-52.4946
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare Williams %R across the two datasets.
+
+<IndicatorPageDemo category="momentum" id="willr" />

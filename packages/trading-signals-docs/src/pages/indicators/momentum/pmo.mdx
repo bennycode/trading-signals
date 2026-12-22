@@ -7,19 +7,35 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # DecisionPoint Price Momentum Oscillator (PMO)
 
-DecisionPoint Price Momentum Oscillator
-
-## Live Demo
-
-Pick a market regime to see how PMO(55) reacts:
-
-<IndicatorPageDemo category="momentum" id="pmo" />
+PMO measures how quickly the closing price changes. It smooths the percentage change between consecutive closes twice and scales it by 10. Compare `pmo` with `signal`, an [EMA](/indicators/trend/ema) of the oscillator, to see when momentum moves above or below its recent average.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {PMO} from 'trading-signals';
 
-// PMO yields results once 55 inputs have been added
 const pmo = new PMO();
+for (const candle of candles) {
+  pmo.add(Number(candle.close));
+}
+
+console.log(pmo.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 55. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+{
+  "pmo": -0.372004,
+  "signal": -0.291045
+}
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare PMO across the two datasets.
+
+<IndicatorPageDemo category="momentum" id="pmo" />

@@ -7,19 +7,35 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Parabolic SAR (PSAR)
 
-Identifies potential reversal points by placing dots above or below price. Dots below = uptrend, dots above = downtrend.
-
-## Live Demo
-
-Pick a market regime to see how PSAR(2) reacts:
-
-<IndicatorPageDemo category="trend" id="psar" />
+Parabolic SAR calculates a stop level below the price in an uptrend and above it in a downtrend. Each new high in an uptrend or new low in a downtrend increases the acceleration factor until it reaches the configured maximum.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {PSAR} from 'trading-signals';
 
-// PSAR yields results once 2 inputs have been added
 const psar = new PSAR({accelerationMax: 0.2, accelerationStep: 0.02});
+for (const candle of candles) {
+  psar.add({
+    high: Number(candle.high),
+    low: Number(candle.low),
+  });
+}
+
+console.log(psar.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 2. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+150.033
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare PSAR across the two datasets.
+
+<IndicatorPageDemo category="trend" id="psar" />

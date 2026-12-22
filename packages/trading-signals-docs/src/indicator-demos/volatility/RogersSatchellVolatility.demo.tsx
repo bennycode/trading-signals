@@ -9,7 +9,7 @@ export const RogersSatchellVolatility: IndicatorConfig = {
   createIndicator: () => new RogersSatchellVolatilityClass(14),
   description: 'Rogers-Satchell Volatility',
   details:
-    'Drift-independent range volatility estimator by Rogers and Satchell (1991). Each bar contributes a variance estimate built from how far its high and low stray from open and close, and the reading is the root of the window mean. A trending bar that runs straight from open to close reads as drift, not volatility, so it complements the close-to-close standard deviation, which is blind to intrabar ranges. Volatility carries no directional information, so there is no signal.',
+    "Rogers-Satchell Volatility uses each candle's open, high, low, and close. A candle that opens at its low of 100 and closes at its high of 104 contributes zero to the variance estimate. With the same open and close, a dip to 98 or a rise to 106 increases the estimate.",
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['open', 'high', 'low', 'close']}),
   id: 'rogers-satchell',
   name: 'Rogers-Satchell Volatility',

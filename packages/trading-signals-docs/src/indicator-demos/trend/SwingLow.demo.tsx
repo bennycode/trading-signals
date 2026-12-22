@@ -9,7 +9,7 @@ export const SwingLow: IndicatorConfig = {
   createIndicator: () => new SwingLowClass({lookback: SwingLookback.BILL_WILLIAMS}),
   description: 'Swing Low Detector',
   details:
-    'Detects symmetric pullback lows (fractal pivots). A candle is confirmed as a swing low once the configured number of candles on each side print strictly higher lows. Commonly used to mark support levels and structural stop-loss references.',
+    'A swing low is a candle with a lower low than its neighbors on both sides. With a lookback of two, the lows `105, 103, 100, 102, 104` confirm 100 as a swing low only when the fifth candle arrives.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['low', 'close']}),
   id: 'swing-low',
   name: 'SwingLow',

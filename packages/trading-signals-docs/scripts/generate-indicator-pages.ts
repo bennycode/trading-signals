@@ -6,6 +6,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import {type Candle, sidewaysPgCandles} from '@typedtrader/candles';
 import * as tradingSignals from 'trading-signals';
 import {categories, categoryMeta} from '../src/indicator-demos/registry.js';
 import type {IndicatorConfig} from '../src/utils/types.js';
@@ -13,6 +14,17 @@ import type {IndicatorConfig} from '../src/utils/types.js';
 const indicatorsDir = path.join(import.meta.dirname, '../src/pages/indicators');
 const introsDir = path.join(import.meta.dirname, '../src/intros');
 const sidebarPath = path.join(import.meta.dirname, '../src/sidebar.generated.ts');
+
+const categoryIntros: Record<(typeof categoryMeta)[number]['id'], string> = {
+  momentum:
+    'How fast is the price changing? [ROC](/indicators/momentum/roc) expresses the change as a fraction of the earlier price. For example, a 5% rise gives a reading of `0.05`. Use [RSI](/indicators/momentum/rsi) to compare recent gains and losses on a scale from 0 to 100.',
+  trend:
+    'To see the direction of a price series, start with a moving average. Compare [SMA](/indicators/trend/sma) and [EMA](/indicators/trend/ema) on the same candles to see how giving more weight to recent prices changes the line.',
+  volatility:
+    'How widely does the price move? Use [ATR](/indicators/volatility/atr) to measure the average range in price units, including gaps between candles. Try [Bollinger Bands](/indicators/volatility/bbands) to see how the spread around a moving average changes over time.',
+  volume:
+    'Use [VROC](/indicators/volume/vroc) to see how trading volume has changed. To see how that volume affects an average price, compare [VWMA](/indicators/volume/vwma) with an [SMA](/indicators/trend/sma) over the same period.',
+};
 
 /** Hand-written prose from `src/intros/<category>/<id>.md`, preferred over the config's details. */
 function readIntro(category: string, id: string): string | undefined {
@@ -23,12 +35,9 @@ function readIntro(category: string, id: string): string | undefined {
   return fs.readFileSync(introPath, 'utf8').trim();
 }
 
-/** Turns a class name into a variable name: all-caps stays lowercase (RSI → rsi), otherwise lower-camel. */
+/** Lowercase the initial word, including acronyms such as RSI or TTM in TTMSqueeze. */
 function toVariableName(className: string): string {
-  if (className === className.toUpperCase()) {
-    return className.toLowerCase();
-  }
-  return className.charAt(0).toLowerCase() + className.slice(1);
+  return className.replace(/^[A-Z]+(?=[A-Z][a-z]|\d|$)|^[A-Z]/, prefix => prefix.toLowerCase());
 }
 
 /**
@@ -68,10 +77,28 @@ function extractConstructorArgs(config: IndicatorConfig): string | undefined {
     .replace(/:(?=\S)/g, ': ');
 }
 
-/** Twoslash-checked usage snippet, or undefined when the class is not a public trading-signals export. */
-function buildUsageSnippet(config: IndicatorConfig, requiredInputs: number): string | undefined {
-  const className = config.createIndicator().constructor.name;
-  if (!(className in tradingSignals)) {
+/** Use the same candle fields to generate the example and calculate its output. */
+function exampleInput(shape: tradingSignals.IndicatorInputShapes) {
+  const {PRICE, VOLUME} = tradingSignals.IndicatorInputShape;
+  if (shape === PRICE || shape === VOLUME) {
+    const field = shape === PRICE ? 'close' : 'volume';
+    return {
+      code: `Number(candle.${field})`,
+      read: (candle: Candle) => Number(candle[field]),
+    };
+  }
+  const fields = tradingSignals.INPUT_SHAPE_FIELDS[shape];
+  return {
+    code: `{\n${fields.map(field => `    ${field}: Number(candle.${field}),`).join('\n')}\n  }`,
+    read: (candle: Candle) => Object.fromEntries(fields.map(field => [field, Number(candle[field])])),
+  };
+}
+
+/** Generate a Twoslash example for each public indicator that accepts candle data. */
+function buildUsageSnippet(config: IndicatorConfig): string | undefined {
+  const indicator = config.createIndicator();
+  const className = indicator.constructor.name;
+  if (!(className in tradingSignals) || !(indicator instanceof tradingSignals.TechnicalIndicator)) {
     return undefined;
   }
   const args = extractConstructorArgs(config);
@@ -84,10 +111,44 @@ function buildUsageSnippet(config: IndicatorConfig, requiredInputs: number): str
     name => name !== className && name in tradingSignals
   );
   const imports = [className, ...referencedExports].sort((a, b) => a.localeCompare(b));
-  return `import {${imports.join(', ')}} from 'trading-signals';
+  const input = exampleInput(indicator.inputShape);
+  // Event-based indicators can take longer than getRequiredInputs() to produce a reading.
+  let firstReading: number | undefined;
+  for (const [index, candle] of sidewaysPgCandles.entries()) {
+    indicator.add(input.read(candle));
+    if (firstReading === undefined && indicator.getResult() !== null) {
+      firstReading = index + 1;
+    }
+  }
+  if (firstReading === undefined) {
+    throw new Error(`The sample candles did not produce a reading for ${className}.`);
+  }
+  const result = JSON.stringify(
+    indicator.getResult(),
+    (_, value: unknown) => (typeof value === 'number' ? Number(value.toPrecision(6)) : value),
+    2
+  );
+  return `## Usage
 
-// ${className} yields results once ${requiredInputs} ${requiredInputs === 1 ? 'input has' : 'inputs have'} been added
-const ${variableName} = new ${className}(${args});`;
+Run \`npm install trading-signals @typedtrader/candles\` to try this example with hourly Procter & Gamble (PG) candles.
+
+\`\`\`ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
+import {${imports.join(', ')}} from 'trading-signals';
+
+const ${variableName} = new ${className}(${args});
+for (const candle of candles) {
+  ${variableName}.add(${input.code});
+}
+
+console.log(${variableName}.getResult());
+\`\`\`
+
+In this sample, \`getResult()\` first returns a value on candle ${firstReading}. Here's the result after all ${sidewaysPgCandles.length} candles, rounded to six significant digits.
+
+\`\`\`json
+${result}
+\`\`\``;
 }
 
 // Only category directories are wiped; hand-written pages under `indicators/` survive.
@@ -105,16 +166,15 @@ for (const {id: category, title: categoryTitle} of categoryMeta) {
   fs.mkdirSync(pagesDir, {recursive: true});
 
   for (const config of categories[category]) {
-    const title = config.name === config.description ? config.name : `${config.description} (${config.name})`;
+    const title = config.description.includes(config.name)
+      ? config.description
+      : `${config.description} (${config.name})`;
     const intro = readIntro(category, config.id);
     if (intro) {
       introCount += 1;
     }
-    const lead = intro ?? config.details ?? config.description;
-    const indicator = config.createIndicator();
-    const requiredInputs = indicator.getRequiredInputs();
-    const interval = indicator.interval ?? requiredInputs;
-    const usage = buildUsageSnippet(config, requiredInputs);
+    const lead = intro ?? config.details;
+    const usage = buildUsageSnippet(config);
     if (usage) {
       usageCount += 1;
     }
@@ -127,24 +187,14 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # ${title}
 
-${lead}
+${[lead, usage].filter(Boolean).join('\n\n')}
 
 ## Live Demo
 
-Pick a market regime to see how ${config.name}(${interval}) reacts:
+Select **Sideways (PG)**${usage ? ' to follow the example' : ''}, then switch to **Downtrend (MSFT)** to compare ${config.name} across the two datasets.
 
 <IndicatorPageDemo category=${JSON.stringify(category)} id=${JSON.stringify(config.id)} />
-${
-  usage
-    ? `
-## Usage
-
-\`\`\`ts twoslash
-${usage}
-\`\`\`
-`
-    : ''
-}`;
+`;
     fs.writeFileSync(path.join(pagesDir, `${config.id}.mdx`), page);
     pageCount += 1;
   }
@@ -166,7 +216,9 @@ import {LegacyHashRedirect} from '../../../components/LegacyHashRedirect';
 
 # ${categoryTitle}
 
-${items.map(({link, text}) => `- [${text}](${link})${descriptions.get(text) === text ? '' : `: ${descriptions.get(text)}`}`).join('\n')}
+${categoryIntros[category]}
+
+${items.map(({link, text}) => `- [${text}](${link})${descriptions.get(text) === text ? '' : ` — ${descriptions.get(text)}`}`).join('\n')}
 `;
   fs.writeFileSync(path.join(pagesDir, 'index.mdx'), overview);
 }

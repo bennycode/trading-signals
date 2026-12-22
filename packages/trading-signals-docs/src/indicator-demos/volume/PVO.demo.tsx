@@ -9,7 +9,7 @@ export const PVO: IndicatorConfig = {
   createIndicator: () => new PVOClass(),
   description: 'Percentage Volume Oscillator',
   details:
-    'The PPO applied to volume: divides the spread between the fast and slow volume EMA by the slow EMA. Readings above zero mean volume is expanding and lends conviction to the current move; crossings of the zero line mark a volume regime change.',
+    'The Percentage Volume Oscillator compares short and long exponential moving averages of volume. If the short average is 1,200 shares and the long average is 1,000, the result is 20. That means the short average is 20% higher.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['volume']}),
   id: 'pvo',
   name: 'PVO',

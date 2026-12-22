@@ -9,7 +9,7 @@ export const TRIMA: IndicatorConfig = {
   createIndicator: () => new TRIMAClass(10),
   description: 'Triangular Moving Average',
   details:
-    'Weights the middle of the interval most heavily, tapering off towards the oldest and newest prices — equivalent to smoothing an SMA with a second SMA. Filters out most short-lived noise at the cost of extra lag.',
+    'A triangular moving average gives the most weight to the middle of the window. In this example, `TRIMA(10)` uses the weights `1, 2, 3, 4, 5, 5, 4, 3, 2, 1` and divides the weighted sum by 30.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'trima',
   name: 'TRIMA',

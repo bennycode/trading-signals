@@ -7,19 +7,36 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Williams Accumulation/Distribution (WAD)
 
-Larry Williams' cumulative line: an up-close adds the run from the true low to the close, a down-close subtracts the drop from the true high. Built from price alone — unlike Chaikin's AD, which weights by volume. Read against price for divergence: a price high the line refuses to confirm warns of distribution.
-
-## Live Demo
-
-Pick a market regime to see how WAD(2) reacts:
-
-<IndicatorPageDemo category="volume" id="wad" />
+Williams Accumulation/Distribution uses price alone. On a rising close, it measures the gain from the lower of the current low and the previous close. If the previous close was 100 and the next candle trades from 102 to 105 and closes at 104, the line rises by 4. On a falling close, it measures the drop from the higher of the current high and the previous close.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {WAD} from 'trading-signals';
 
-// WAD yields results once 2 inputs have been added
 const wad = new WAD();
+for (const candle of candles) {
+  wad.add({
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+  });
+}
+
+console.log(wad.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 2. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+-2.83
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare WAD across the two datasets.
+
+<IndicatorPageDemo category="volume" id="wad" />

@@ -7,19 +7,32 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Chande Momentum Oscillator (CMO)
 
-Relates the sum of gains to the sum of losses over the interval — faster and more symmetric than the RSI, oscillating between -100 and +100. Values above +50 indicate overbought, below -50 indicate oversold.
-
-## Live Demo
-
-Pick a market regime to see how CMO(14) reacts:
-
-<IndicatorPageDemo category="momentum" id="cmo" />
+CMO compares the total gains and losses over the last 14 price changes. If gains and losses balance, you get 0. If gains are three times the losses, you get 50 on a scale from −100 to 100.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {CMO} from 'trading-signals';
 
-// CMO yields results once 15 inputs have been added
 const cmo = new CMO(14);
+for (const candle of candles) {
+  cmo.add(Number(candle.close));
+}
+
+console.log(cmo.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 15. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+-25.2149
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare CMO across the two datasets.
+
+<IndicatorPageDemo category="momentum" id="cmo" />

@@ -9,7 +9,7 @@ export const VIDYA: IndicatorConfig = {
   createIndicator: () => new VIDYAClass(10),
   description: 'Variable Index Dynamic Average',
   details:
-    'EMA variant that scales its smoothing weight by the absolute Chande Momentum Oscillator: strong one-directional momentum makes it track price closely, while choppy sideways action flattens it into a noise filter.',
+    'VIDYA adjusts an exponential moving average using the Chande Momentum Oscillator (CMO). When the CMO is zero, the average stays unchanged. At either +100 or −100, the latest price gets the same weight as in an EMA of the same length.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'vidya',
   name: 'VIDYA',

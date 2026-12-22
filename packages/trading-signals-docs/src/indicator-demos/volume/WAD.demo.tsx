@@ -9,7 +9,7 @@ export const WAD: IndicatorConfig = {
   createIndicator: () => new WADClass(),
   description: 'Williams Accumulation/Distribution',
   details:
-    "Larry Williams' cumulative line: an up-close adds the run from the true low to the close, a down-close subtracts the drop from the true high. Built from price alone — unlike Chaikin's AD, which weights by volume. Read against price for divergence: a price high the line refuses to confirm warns of distribution.",
+    'Williams Accumulation/Distribution uses price alone. On a rising close, it measures the gain from the lower of the current low and the previous close. If the previous close was 100 and the next candle trades from 102 to 105 and closes at 104, the line rises by 4. On a falling close, it measures the drop from the higher of the current high and the previous close.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'wad',
   name: 'WAD',

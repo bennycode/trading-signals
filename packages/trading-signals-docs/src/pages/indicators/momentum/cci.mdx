@@ -7,19 +7,36 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Commodity Channel Index (CCI)
 
-Measures deviation from the average price. Readings above +100 suggest overbought, below -100 suggest oversold.
-
-## Live Demo
-
-Pick a market regime to see how CCI(20) reacts:
-
-<IndicatorPageDemo category="momentum" id="cci" />
+CCI starts with the average of each candle's high, low and close. It measures how far this typical price sits from its 20-period average, accounting for how widely prices usually vary. The default thresholds are 100 and −100.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {CCI} from 'trading-signals';
 
-// CCI yields results once 20 inputs have been added
 const cci = new CCI(20);
+for (const candle of candles) {
+  cci.add({
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+  });
+}
+
+console.log(cci.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 20. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+-65.6165
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare CCI across the two datasets.
+
+<IndicatorPageDemo category="momentum" id="cci" />

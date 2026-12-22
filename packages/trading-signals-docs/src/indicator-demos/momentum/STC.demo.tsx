@@ -9,7 +9,7 @@ export const STC: IndicatorConfig = {
   createIndicator: () => new STCClass(),
   description: 'Schaff Trend Cycle',
   details:
-    'STC runs the MACD line through two rounds of stochastic scaling and halfway smoothing, so it completes its 0-100 swings well before the MACD turns. Values of 75 or above indicate overbought, 25 or below indicate oversold.',
+    'STC measures where the gap between two exponential moving averages sits within its recent range. It repeats that calculation on the smoothed result to produce a value from 0 to 100. The default thresholds are 75 and 25.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'stc',
   name: 'STC',

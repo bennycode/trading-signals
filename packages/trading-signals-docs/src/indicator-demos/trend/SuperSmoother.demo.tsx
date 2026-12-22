@@ -9,7 +9,7 @@ export const SuperSmoother: IndicatorConfig = {
   createIndicator: () => new SuperSmootherClass(10),
   description: 'SuperSmoother Filter',
   details:
-    "John Ehlers' 2-pole Butterworth low-pass filter fed with a two-bar price average. It rejects wave components shorter than the interval as aliasing noise while following price with considerably less lag than an SMA or EMA of comparable smoothness.",
+    'The SuperSmoother reduces short-term price fluctuations. After the first two closes, each update combines the average of the two latest closes with the two previous filter values. The interval controls how much the line smooths the price changes.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'supersmoother',
   name: 'SuperSmoother',

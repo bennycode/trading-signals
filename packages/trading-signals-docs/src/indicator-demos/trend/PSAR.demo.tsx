@@ -9,7 +9,7 @@ export const PSAR: IndicatorConfig = {
   createIndicator: () => new PSARClass({accelerationMax: 0.2, accelerationStep: 0.02}),
   description: 'Parabolic SAR',
   details:
-    'Identifies potential reversal points by placing dots above or below price. Dots below = uptrend, dots above = downtrend.',
+    'Parabolic SAR calculates a stop level below the price in an uptrend and above it in a downtrend. Each new high in an uptrend or new low in a downtrend increases the acceleration factor until it reaches the configured maximum.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['high', 'low', 'close']}),
   id: 'psar',
   name: 'PSAR',

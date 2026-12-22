@@ -9,7 +9,7 @@ export const CFO: IndicatorConfig = {
   createIndicator: () => new CFOClass(14),
   description: 'Chande Forecast Oscillator',
   details:
-    'Measures the percentage gap between the close and the close projected by a linear regression over the preceding closes. Positive readings show price running ahead of its own trend (bullish pressure), negative readings show it falling short (bearish pressure).',
+    'CFO fits a straight line to the previous 14 closes and projects it one candle ahead. If the projection is 98 and the actual close is 100, CFO returns 2. It measures the gap as a percentage of the actual close.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'cfo',
   name: 'CFO',

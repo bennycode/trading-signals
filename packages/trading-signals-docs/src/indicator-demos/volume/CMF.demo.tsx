@@ -9,7 +9,7 @@ export const CMF: IndicatorConfig = {
   createIndicator: () => new CMFClass(20),
   description: 'Chaikin Money Flow',
   details:
-    'Measures buying and selling pressure over a period. Oscillates between -1 and +1. Values above 0 indicate accumulation (buying pressure), below 0 indicate distribution (selling pressure).',
+    'Chaikin Money Flow measures where candles close within their ranges and gives more weight to candles with higher volume. The result ranges from -1 to 1. If every candle closes halfway between its high and low, the result is 0.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close', 'volume']}),
   id: 'cmf',
   name: 'CMF',

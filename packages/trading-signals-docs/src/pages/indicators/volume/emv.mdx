@@ -7,19 +7,37 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Ease of Movement (EMV)
 
-Relates price change to volume to assess trend strength. Positive EMV means prices are advancing with ease, negative EMV means prices are declining easily. Uses SMA smoothing.
-
-## Live Demo
-
-Pick a market regime to see how EMV(14) reacts:
-
-<IndicatorPageDemo category="volume" id="emv" />
+Ease of Movement tracks how far the midpoint between each candle's high and low moves. A wider range or lower volume gives the same move more weight. In this example, a 14-period simple moving average smooths the readings.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {EMV} from 'trading-signals';
 
-// EMV yields results once 15 inputs have been added
 const emv = new EMV(14);
+for (const candle of candles) {
+  emv.add({
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+    volume: Number(candle.volume),
+  });
+}
+
+console.log(emv.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 15. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+-320.016
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare EMV across the two datasets.
+
+<IndicatorPageDemo category="volume" id="emv" />

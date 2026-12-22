@@ -7,19 +7,37 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Negative Volume Index (NVI)
 
-Cumulative index that starts at 1000 and follows price changes only on falling-volume days, on the premise that "smart money" positions itself quietly while crowded high-volume days are noise. Traditionally read against its own one-year moving average rather than a fixed threshold.
-
-## Live Demo
-
-Pick a market regime to see how NVI(1) reacts:
-
-<IndicatorPageDemo category="volume" id="nvi" />
+The Negative Volume Index starts at 1,000. It follows the percentage change in closing price only when volume falls from one candle to the next. If the close rises 2% on lower volume, an index of 1,000 becomes 1,020. If volume stays level or rises, the index stays unchanged.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {NVI} from 'trading-signals';
 
-// NVI yields results once 1 input has been added
 const nvi = new NVI();
+for (const candle of candles) {
+  nvi.add({
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+    volume: Number(candle.volume),
+  });
+}
+
+console.log(nvi.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 1. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+994.556
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare NVI across the two datasets.
+
+<IndicatorPageDemo category="volume" id="nvi" />

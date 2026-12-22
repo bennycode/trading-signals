@@ -9,7 +9,7 @@ export const PPO: IndicatorConfig = {
   createIndicator: () => new PPOClass(),
   description: 'Percentage Price Oscillator',
   details:
-    "The MACD's percentage sibling: divides the spread between the fast and slow EMA by the slow EMA, making momentum readings comparable across differently priced instruments. Crossings of the zero line signal trend changes.",
+    'PPO measures the gap between two exponential moving averages as a percentage of the slower average. With the default settings, a 12-period EMA of 102 and a 26-period EMA of 100 give a reading of 2, or 2%.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'ppo',
   name: 'PPO',

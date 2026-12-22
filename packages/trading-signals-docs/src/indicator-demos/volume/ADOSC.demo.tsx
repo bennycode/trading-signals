@@ -9,7 +9,7 @@ export const ADOSC: IndicatorConfig = {
   createIndicator: () => new ADOSCClass(),
   description: 'Chaikin Oscillator',
   details:
-    'Applies the MACD principle to the Accumulation/Distribution line: the spread between a fast and slow EMA of A/D measures the momentum of money flow, flagging accumulation or distribution before price shows it.',
+    'The Chaikin Oscillator compares two exponential moving averages of the Accumulation/Distribution line. By default, it subtracts the 10-period average from the 3-period average. A positive reading means the shorter average is higher.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close', 'volume']}),
   id: 'adosc',
   name: 'ADOSC',

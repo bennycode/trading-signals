@@ -1,0 +1,1 @@
+Acceleration Bands adjust each candle's high upward and its low downward before averaging them. A wider range relative to the price produces a larger adjustment. In this example, `20` sets the number of candles to average and `4` controls the size of the adjustment. The middle band is the [simple moving average](/indicators/trend/sma) of the unadjusted closes.

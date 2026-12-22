@@ -9,7 +9,7 @@ export const TEMA: IndicatorConfig = {
   createIndicator: () => new TEMAClass(9),
   description: 'Triple Exponential Moving Average',
   details:
-    'Combines a single, double and triple smoothed EMA (3×EMA − 3×EMA² + EMA³) to cancel out the lag that stacking EMAs would normally add — hugging price more closely than both EMA and DEMA.',
+    'TEMA smooths prices with three successive exponential moving averages (EMAs). To reduce lag, it combines the three results as `3 × first − 3 × second + third`. In this example, each EMA uses a nine-candle interval.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'tema',
   name: 'TEMA',

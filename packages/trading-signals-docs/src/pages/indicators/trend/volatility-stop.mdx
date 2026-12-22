@@ -7,19 +7,39 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Volatility Stop
 
-Trails a stop a multiple of the Average True Range behind the closing price, so the stop only ratchets in the trade's favor: it rises (never falls) below price in an uptrend and falls (never rises) above price in a downtrend. A close beyond the stop flips it to the other side of the price — the stop switches from acting as support to acting as resistance (or back), signaling a trend change rather than mere noise.
-
-## Live Demo
-
-Pick a market regime to see how Volatility Stop(5) reacts:
-
-<IndicatorPageDemo category="trend" id="volatility-stop" />
+The Volatility Stop calculates a trailing level from the close and the average true range (ATR). With the default multiplier of 3.5, a first reading at a close of $100 and an ATR of $2 puts the stop at $93. The stop can rise as long as closes stay above it. A close at or below it moves the stop above the price.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {VolatilityStop} from 'trading-signals';
 
-// VolatilityStop yields results once 5 inputs have been added
 const volatilityStop = new VolatilityStop();
+for (const candle of candles) {
+  volatilityStop.add({
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+  });
+}
+
+console.log(volatilityStop.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 5. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+{
+  "signal": "BEARISH",
+  "stop": 151.51
+}
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare Volatility Stop across the two datasets.
+
+<IndicatorPageDemo category="trend" id="volatility-stop" />

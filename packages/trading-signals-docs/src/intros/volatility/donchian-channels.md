@@ -1,0 +1,1 @@
+Donchian Channels show the highest high and lowest low over a chosen number of candles, including the latest one. If the last 20 candles reached a high of 108 and a low of 96, `DonchianChannels(20)` returns `upper` at 108, `lower` at 96, and `middle` halfway between them at 102.

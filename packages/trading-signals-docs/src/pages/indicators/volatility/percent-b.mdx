@@ -5,21 +5,34 @@ description: 'Bollinger Bands %B'
 
 import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
-# Bollinger Bands %B (%B)
+# Bollinger Bands %B
 
-Locates the close within the Bollinger Bands: 1 means the close sits on the upper band, 0 on the lower band and 0.5 on the middle band. The reading is not clamped, so values above 1 or below 0 flag closes breaking out of the bands (overbought/oversold pressure).
-
-## Live Demo
-
-Pick a market regime to see how %B(20) reacts:
-
-<IndicatorPageDemo category="volatility" id="percent-b" />
+Bollinger Bands %B tells you where the close sits relative to the bands. A reading of 0 puts the close on the lower band, 0.5 on the middle band, and 1 on the upper band. A close outside the bands gives a value below 0 or above 1.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {PercentB} from 'trading-signals';
 
-// PercentB yields results once 20 inputs have been added
 const percentB = new PercentB({deviationMultiplier: 2, interval: 20});
+for (const candle of candles) {
+  percentB.add(Number(candle.close));
+}
+
+console.log(percentB.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 20. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+0.30962
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare %B across the two datasets.
+
+<IndicatorPageDemo category="volatility" id="percent-b" />

@@ -7,19 +7,37 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Accumulative Swing Index (ASI)
 
-Running total of Wilder's Swing Index, which scores each bar-to-bar move by weighing the close-to-close change against gaps and candle bodies. The accumulated line forms a synthetic price chart: trendline breaks on the index confirm breakouts on price, while a breakout the index refuses to follow is suspect.
-
-## Live Demo
-
-Pick a market regime to see how ASI(2) reacts:
-
-<IndicatorPageDemo category="momentum" id="asi" />
+Wilder's Swing Index gives each price move a score based on the change between closes, the high and low, and the two candle bodies. ASI adds those scores over time. Compare its peaks and troughs with the ones on the price chart.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {AccumulativeSwingIndex} from 'trading-signals';
 
-// AccumulativeSwingIndex yields results once 2 inputs have been added
 const accumulativeSwingIndex = new AccumulativeSwingIndex();
+for (const candle of candles) {
+  accumulativeSwingIndex.add({
+    open: Number(candle.open),
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+  });
+}
+
+console.log(accumulativeSwingIndex.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 2. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+-0.684953
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare ASI across the two datasets.
+
+<IndicatorPageDemo category="momentum" id="asi" />

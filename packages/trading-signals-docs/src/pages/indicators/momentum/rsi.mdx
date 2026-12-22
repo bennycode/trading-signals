@@ -7,19 +7,32 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Relative Strength Index (RSI)
 
-RSI measures the magnitude of recent price changes to evaluate overbought or oversold conditions. Values above 70 indicate overbought, below 30 indicate oversold.
-
-## Live Demo
-
-Pick a market regime to see how RSI(14) reacts:
-
-<IndicatorPageDemo category="momentum" id="rsi" />
+RSI compares recent gains with recent losses on a scale from 0 to 100. A reading of 50 means the smoothed average gain equals the smoothed average loss. A reading of 75 means the average gain is three times the average loss.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {RSI} from 'trading-signals';
 
-// RSI yields results once 15 inputs have been added
 const rsi = new RSI(14);
+for (const candle of candles) {
+  rsi.add(Number(candle.close));
+}
+
+console.log(rsi.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 15. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+41.7175
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare RSI across the two datasets.
+
+<IndicatorPageDemo category="momentum" id="rsi" />

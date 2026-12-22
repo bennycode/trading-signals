@@ -7,19 +7,32 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Triangular Moving Average (TRIMA)
 
-Weights the middle of the interval most heavily, tapering off towards the oldest and newest prices — equivalent to smoothing an SMA with a second SMA. Filters out most short-lived noise at the cost of extra lag.
-
-## Live Demo
-
-Pick a market regime to see how TRIMA(10) reacts:
-
-<IndicatorPageDemo category="trend" id="trima" />
+A triangular moving average gives the most weight to the middle of the window. In this example, `TRIMA(10)` uses the weights `1, 2, 3, 4, 5, 5, 4, 3, 2, 1` and divides the weighted sum by 30.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {TRIMA} from 'trading-signals';
 
-// TRIMA yields results once 10 inputs have been added
 const trima = new TRIMA(10);
+for (const candle of candles) {
+  trima.add(Number(candle.close));
+}
+
+console.log(trima.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 10. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+149.817
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare TRIMA across the two datasets.
+
+<IndicatorPageDemo category="trend" id="trima" />

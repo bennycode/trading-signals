@@ -7,19 +7,32 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Tom DeMark Sequential (TDS)
 
-TDS tracks consecutive closes compared to the close 4 bars earlier. Bullish Setup: 9 consecutive closes greater than the close 4 bars earlier (returns 1, signals potential reversal - BEARISH). Bearish Setup: 9 consecutive closes less than the close 4 bars earlier (returns -1, signals potential reversal - BULLISH).
-
-## Live Demo
-
-Pick a market regime to see how TDS(9) reacts:
-
-<IndicatorPageDemo category="momentum" id="tds" />
+TDS compares each close with the close four candles earlier. It counts higher or lower closes until the direction changes, skipping ties. On the ninth higher close, `add()` returns `1`. On the ninth lower close, it returns `-1`. Between completed sequences, `add()` returns `null` and `getResult()` keeps the last result.
 
 ## Usage
 
+Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
+
 ```ts twoslash
+import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {TDS} from 'trading-signals';
 
-// TDS yields results once 9 inputs have been added
 const tds = new TDS();
+for (const candle of candles) {
+  tds.add(Number(candle.close));
+}
+
+console.log(tds.getResult());
 ```
+
+In this sample, `getResult()` first returns a value on candle 28. Here's the result after all 154 candles, rounded to six significant digits.
+
+```json
+-1
+```
+
+## Live Demo
+
+Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare TDS across the two datasets.
+
+<IndicatorPageDemo category="momentum" id="tds" />
