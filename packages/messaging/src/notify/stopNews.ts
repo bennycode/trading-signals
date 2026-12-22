@@ -25,7 +25,8 @@ async function fetchStopNews({accountId, fill, userId}: TradeEvent, newsSourceOf
     if (!source) {
       return 'unavailable';
     }
-    const start = new Date(fill.created_at);
+    // Counted from now, since Alpaca dates a fill by when its stop was placed, which can be weeks ago.
+    const start = new Date();
     start.setUTCDate(start.getUTCDate() - STOP_NEWS_LOOKBACK_DAYS);
     const request = {limit: 5, startTimeInISO: start.toISOString()};
     return (await Promise.race([source.getNews(fill.pair, request), deadline()])) ?? 'notCovered';

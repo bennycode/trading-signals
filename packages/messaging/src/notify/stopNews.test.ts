@@ -1,5 +1,5 @@
 import {setTimeout} from 'node:timers/promises';
-import {describe, expect, it, vi} from 'vitest';
+import {describe, expect, it, onTestFinished, vi} from 'vitest';
 import {OrderPosition, OrderSide, OrderType, TradingPair, type NewsSource} from '@typedtrader/exchange';
 import type {logger} from '../logger.js';
 import type {Notifier, TradeEvent} from './Notifier.js';
@@ -19,7 +19,7 @@ const event: TradeEvent = {
   accountId: 3,
   accountName: 'live',
   fill: {
-    created_at: '2026-10-30T15:00:00.000Z',
+    created_at: '2026-09-01T15:00:00.000Z',
     fee: '0',
     feeAsset: 'USD',
     order_id: '7',
@@ -40,7 +40,9 @@ const setup = (getNews: NewsSource['getNews']) => {
 };
 
 describe('withStopNews', () => {
-  it('tells of the stop with the news of the three days before it', async () => {
+  it('tells of the stop with the news of the last three days, however long ago it was placed', async () => {
+    vi.useFakeTimers({now: new Date('2026-10-30T15:00:00.000Z'), toFake: ['Date']});
+    onTestFinished(() => void vi.useRealTimers());
     const news = [{headline: 'Partner Award', publishedAtInISO: '2026-10-30T14:00:00Z', source: 'benzinga'}];
     const getNews = vi.fn<NewsSource['getNews']>().mockResolvedValue(news);
     const {notifier, notify} = setup(getNews);
