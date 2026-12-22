@@ -15,3 +15,12 @@ const account = Account.findByPk(accountId);
 if (!account) { ... }
 if (account.userId !== userId) { ... }
 ```
+
+## End-to-End Testing
+
+Test the bot end to end in [Telegram Web](https://web.telegram.org/) with [Claude in Chrome](https://claude.com/claude-in-chrome) (the `claude-in-chrome` tools): open the bot's chat, send it commands and read its replies. The user has to be logged in to Telegram in Chrome.
+
+- The running bot may be connected to live broker accounts. Read-only commands such as `/strategyList`, `/accountList` and `/uptime` are safe to send. Ask the user before sending anything that changes accounts, strategies or orders.
+- Leave `/accountAdd` and `/accountEdit` to the user, since both ask for API keys in the chat.
+- Open only the bot's chat, and never write its handle into the repository, commits or pull requests.
+- `/uptime` shows whether the bot restarted since the last deploy, so check it before testing a new change.
