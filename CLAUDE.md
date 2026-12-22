@@ -17,6 +17,12 @@ Configuration is split into secrets and flags, in three files at the repository 
 
 Scripts that need configuration preload `loadEnv.ts` with `tsx --import ../../loadEnv.ts`, and each has an `:op` variant (`op run --env-file=../../.env.op -- npm run <script>`) that resolves the secrets. The shell environment wins over `.env`, which wins over `.env.flags`.
 
+## Dependencies for Scripts
+
+- Scripts that are not published (e.g. under `src/start/`, which each package's `files` excludes) may use a small devDependency instead of hand-rolled parsing. A readable script beats a short dependency list when nothing reaches consumers of the package.
+- Vet the package first: maintainers, age of the latest release, and any new transitive dependencies.
+- Code that ships in a published package keeps the stricter default of no new dependencies.
+
 ## Commit & PR Conventions
 
 - Use the actual package name in the scope brackets of commit/PR titles, e.g. `fix(trading-signals-docs):` not `fix(docs):`
