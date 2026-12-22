@@ -9,7 +9,17 @@ import type {AccountLedger, AccountSnapshot, InstrumentTurn} from './AccountLedg
 import {CashPromises} from './CashPromises.js';
 import {Reconciler, type Reconciled, type Slot} from './Reconciler.js';
 import type {JournalEntry, OrderJournal} from './OrderJournal.js';
-import {canWaitFor, ExecutorCache, mayHaveLanded, namesNoPrice, ownedBase, workingOrder} from './routing.js';
+import {restoreStop, type Placement} from './restoreStop.js';
+import {
+  canWaitFor,
+  dropKnownEnds,
+  ExecutorCache,
+  mayHaveLanded,
+  namesNoPrice,
+  ownedBase,
+  tradedByHand,
+  workingOrder,
+} from './routing.js';
 
 export type RouterBroker = Pick<
   Broker,
@@ -191,23 +201,14 @@ export class OrderRouter {
        * own instrument is never mistaken for one nobody owns.
        */
       await this.#ledger.start();
-      if (this.#ledger.ownerOf(pair) === undefined && desired.length > 0) {
-        const reading = await turn.read();
-        const held = reading.balances.find(balance => balance.currency === pair.base);
-        const outside = (reading.openOrders.get(pair.asString('/')) ?? []).length > 0;
-        if (outside || new Big(held?.available ?? 0).plus(held?.hold ?? 0).gt(0)) {
-          return slotNames.map(slot => waiting(slot, `${pair.asString('/')} is traded by hand.`));
-        }
+      const unowned = this.#ledger.ownerOf(pair) === undefined && desired.length > 0;
+      if (unowned && tradedByHand(await turn.read(), pair)) {
+        return slotNames.map(slot => waiting(slot, `${pair.asString('/')} is traded by hand.`));
       }
       await turn.claim(strategyId);
       const snapshot = await turn.read();
       const state = await this.#reconciler.reconcile(strategyId, pair, snapshot);
-      const seen = decidedOn?.openOrders.get(pair.asString('/'));
-      for (const [slot, orderId] of state.ended) {
-        if (seen !== undefined && orderId !== undefined && !seen.some(order => order.id === orderId)) {
-          state.ended.delete(slot);
-        }
-      }
+      dropKnownEnds(state.ended, decidedOn?.openOrders.get(pair.asString('/')));
       if (state.unresolved.size > 0) {
         const affected = new Set([...state.slots.keys(), ...state.unresolved, ...slotNames]);
         return [...affected].map(slot => waiting(slot, `An order on ${pair.asString('/')} is still unresolved.`));
@@ -278,7 +279,9 @@ export class OrderRouter {
         outcomes.set(order.slot, waiting(order.slot, `An order on ${pair.asString('/')} is still unresolved.`));
         continue;
       }
-      const {outcome, uncertain} = await this.#place(strategyId, pair, executor, order, state.slots.get(order.slot));
+      const place = (wanted: DesiredOrder, slot?: Slot) => this.#place(strategyId, pair, executor, wanted, slot);
+      const current = state.slots.get(order.slot);
+      const {outcome, uncertain} = await restoreStop(current?.order, await place(order, current), place);
       outcomes.set(order.slot, outcome);
       unresolved = uncertain;
     }
@@ -351,7 +354,7 @@ export class OrderRouter {
     executor: AdviceExecutor,
     desired: DesiredOrder,
     current: Slot | undefined
-  ): Promise<{outcome: RouteOutcome; uncertain: boolean}> {
+  ): Promise<Placement> {
     const {advice, slot} = desired;
     // A placement not yet received is resent under the id it was first sent with, accepted only once.
     const resend = current && !current.order ? current.entry : undefined;

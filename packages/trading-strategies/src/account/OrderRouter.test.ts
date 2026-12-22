@@ -1,7 +1,7 @@
 import Big from 'big.js';
 import {describe, expect, it} from 'vitest';
 import {AlpacaBrokerMock, AmbiguousOrderError, OrderSide, OrderType, TradingPair} from '@typedtrader/exchange';
-import type {Candle, LimitOrderOptions, PendingLimitOrder} from '@typedtrader/exchange';
+import type {Candle, LimitOrderOptions, PendingLimitOrder, PendingStopOrder} from '@typedtrader/exchange';
 import {AllAvailableAmount} from '../trader/TradingSessionTypes.js';
 import type {OrderAdvice} from '../trader/TradingSessionTypes.js';
 import {AccountLedger, InstrumentOwnedError} from './AccountLedger.js';
@@ -35,6 +35,8 @@ class TestBroker extends AlpacaBrokerMock {
   clientIds = true;
   /** `landed`: the order is placed and the answer lost. `lost`: the request never arrives. */
   failNextLimit: 'landed' | 'lost' | 'throttled' | undefined;
+  /** Errors the next stop placements end in, one each. */
+  failStops: Error[] = [];
   /** A venue that acknowledges cancels before it carries them out. */
   slowCancels = false;
 
@@ -46,6 +48,14 @@ class TestBroker extends AlpacaBrokerMock {
 
   override get supportsClientOrderIds(): boolean {
     return this.clientIds;
+  }
+
+  override async placeStopOrder(...args: Parameters<AlpacaBrokerMock['placeStopOrder']>): Promise<PendingStopOrder> {
+    const failure = this.failStops.shift();
+    if (failure) {
+      throw failure;
+    }
+    return super.placeStopOrder(...args);
   }
 
   override async placeLimitOrder(
@@ -72,10 +82,10 @@ class TestBroker extends AlpacaBrokerMock {
   }
 }
 
-function createAccount(cash = '10000') {
+function createAccount(cash = '10000', shares = '0') {
   const broker = new TestBroker({
     balances: new Map([
-      ['AAPL', {available: new Big(0), hold: new Big(0)}],
+      ['AAPL', {available: new Big(shares), hold: new Big(0)}],
       ['USD', {available: new Big(cash), hold: new Big(0)}],
     ]),
     feeRates: {[OrderType.LIMIT]: new Big(0), [OrderType.MARKET]: new Big(0)},
@@ -101,6 +111,14 @@ const limitBuy = (price: string, amount = '10'): OrderAdvice => ({
   price,
   side: OrderSide.BUY,
   type: OrderType.LIMIT,
+});
+
+const stopSell = (stopPrice: string): OrderAdvice => ({
+  amount: AllAvailableAmount,
+  amountIn: 'base',
+  side: OrderSide.SELL,
+  stopPrice,
+  type: OrderType.STOP,
 });
 
 describe('OrderRouter', () => {
@@ -130,6 +148,80 @@ describe('OrderRouter', () => {
     expect(outcomes.map(outcome => `${outcome.slot} ${outcome.status}`)).toEqual(['dip cancelled', 'entry placed']);
     const open = await broker.getOpenOrders(aapl);
     expect(open.map(order => ('price' in order ? order.price : undefined))).toEqual(['95']);
+  });
+
+  describe('when the replacement of a stop fails', () => {
+    const rejection = new Error('invalid stop price');
+
+    /** Ten shares with a stop at 80 under them, whose move to 90 ends in the given errors. */
+    async function moveStop(...failures: Error[]) {
+      const account = createAccount('10000', '10');
+      const {broker, ledger, router} = account;
+      await ledger.start();
+      await ledger.withInstrument(aapl, turn => turn.claim('trail'));
+      await router.route('trail', aapl, [{advice: stopSell('80'), slot: 'stop'}]);
+      broker.failStops = failures;
+      const [outcome] = await router.route('trail', aapl, [{advice: stopSell('90'), slot: 'stop'}]);
+      const reason = outcome && 'reason' in outcome ? outcome.reason : undefined;
+      return {...account, open: await broker.getOpenOrders(aapl), reason, status: outcome?.status};
+    }
+
+    it('puts the previous stop back, so the holding stays protected', async () => {
+      const {open, reason, status} = await moveStop(rejection);
+
+      expect(open).toMatchObject([{size: '10', stopPrice: '80', type: OrderType.STOP}]);
+      expect(status, 'the move itself still failed').toBe('refused');
+      expect(reason?.message).toBe('invalid stop price (The previous stop at 80 was put back)');
+      expect(reason?.cause).toBe(rejection);
+    });
+
+    it('moves the stop it put back on the next decision', async () => {
+      const {broker, router} = await moveStop(rejection);
+
+      const outcomes = await router.route('trail', aapl, [{advice: stopSell('90'), slot: 'stop'}]);
+
+      expect(outcomes.map(outcome => outcome.status)).toEqual(['placed']);
+      expect(await broker.getOpenOrders(aapl)).toMatchObject([{stopPrice: '90'}]);
+    });
+
+    it('says so when the previous stop cannot be put back either', async () => {
+      const {open, reason} = await moveStop(rejection, new Error('trading suspended'));
+
+      expect(open).toEqual([]);
+      expect(reason?.message).toBe(
+        'invalid stop price (The previous stop at 80 could not be put back: trading suspended)'
+      );
+    });
+
+    it('puts nothing back while the replacement may still have landed', async () => {
+      const {open, status} = await moveStop(timeout);
+
+      expect(open, 'a second stop could sell the holding twice').toEqual([]);
+      expect(status).toBe('waiting');
+    });
+
+    it('places nothing else on the instrument when the answer to putting it back was lost', async () => {
+      const {broker, router} = await moveStop();
+      broker.failStops = [rejection, timeout];
+
+      const outcomes = await router.route('trail', aapl, [
+        {advice: stopSell('95'), slot: 'stop'},
+        {advice: limitBuy('70'), slot: 'dip'},
+      ]);
+
+      expect(outcomes.map(outcome => `${outcome.slot} ${outcome.status}`)).toEqual(['stop refused', 'dip waiting']);
+      expect(await broker.getOpenOrders(aapl)).toEqual([]);
+    });
+  });
+
+  it('does not put back an entry order whose replacement failed', async () => {
+    const {broker, router} = createAccount();
+    await router.route('scalp', aapl, [{advice: limitBuy('90'), slot: 'entry'}]);
+    broker.failNextLimit = 'throttled';
+
+    await router.route('scalp', aapl, [{advice: limitBuy('95'), slot: 'entry'}]);
+
+    expect(await broker.getOpenOrders(aapl)).toEqual([]);
   });
 
   it('places no replacement until the order it replaces has left the book', async () => {
