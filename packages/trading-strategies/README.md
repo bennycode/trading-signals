@@ -249,6 +249,55 @@ Always backtest your strategies with historical data before deploying them in li
 6. **Manage Risk:** Include stop-loss limits and realistic profit targets
 7. **Handle Losses:** Accept that no strategy wins 100% of the time
 
+### Parameter Search
+
+`optimizeStrategy` ranks configurations on the first part of a candle series and tests the best candidates on the remaining candles. Only training results determine the ranking.
+
+Choose settings from the strategy's Zod schema. Supply a range for numbers, use `'each'` for enums and booleans, or list distinct values with `{values: [...]}`. For object settings, list whole objects. Every candidate is still checked against the full schema.
+
+```ts
+import {AlpacaBrokerMock, type Candle, type TradingPair} from '@typedtrader/exchange';
+import Big from 'big.js';
+import {BuyBelowSellAbove, marketDataFrom, optimizeStrategy} from 'trading-strategies';
+
+declare const candles: Candle[]; // the series to search on
+declare const earlierCandles: Candle[]; // from before the series
+declare const tradingPair: TradingPair;
+
+const result = await optimizeStrategy({
+  base: {buyBelow: '90', stopLossPct: '5'},
+  candles,
+  // Called once per run. A broker mock changes the balance map it is given, so build a new one every time.
+  createBroker: () =>
+    new AlpacaBrokerMock({
+      balances: new Map([
+        ['BTC', {available: new Big(0), hold: new Big(0)}],
+        ['USD', {available: new Big(10_000), hold: new Big(0)}],
+      ]),
+      // Serves warm-up bars. The mock only reads bars that closed before the run, so nothing leaks from the future.
+      marketData: marketDataFrom(tradingPair, [...earlierCandles, ...candles]),
+    }),
+  fitness: 'sharpeRatio', // or 'returnPercentage', 'sortinoRatio', 'maxDrawdownPercentage'
+  method: {kind: 'random', samples: 50, seed: 1}, // defaults to {kind: 'grid'}
+  search: {sellAbove: {max: 130, min: 100, step: 1}, stopLossOrder: 'each'},
+  strategy: BuyBelowSellAbove,
+  tradingPair,
+});
+
+for (const {config, training, validation} of result.validated) {
+  console.log(config, training.fitness, validation.fitness, validation.stoppedBy);
+}
+```
+
+Strategies that warm up on past bars, such as `Scalp`, need `earlierCandles` from before the series. Without them the training runs start cold while the validation runs warm up on the training candles, so the two are not comparable.
+
+Each run needs a fresh broker with the same starting balances. Candidates outside the ranking land in one of two groups:
+
+- `skipped` lists invalid settings and duplicates after the schema applies defaults and transforms.
+- `excluded` holds training runs that did not trade the whole window: a decision threw (see `training.result.failures`, fitness is `null`) or a refused order stopped the run (see `training.stoppedBy`). Validation runs report the same through `validation.stoppedBy` and a `null` fitness.
+
+Check `result.trades` alongside fitness. A run with no fills can rank first on maximum drawdown.
+
 ## Disclaimer
 
 The information and publications of [trading-strategies](https://github.com/bennycode/trading-signals) do not constitute financial advice, investment advice, trading advice or any other form of advice. All results from [trading-strategies](https://github.com/bennycode/trading-signals) are intended for information purposes only.
