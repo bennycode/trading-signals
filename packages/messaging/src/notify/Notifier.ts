@@ -8,7 +8,8 @@ export type TradeEvent = {
   /** A protective stop sold: the fill says at what price, and what it realised where the broker reports it. */
   readonly fill: Fill;
   readonly kind: 'stopFilled';
-  readonly news: StopNews;
+  /** Only there when the notifier was wrapped to look it up. */
+  readonly news?: StopNews;
   /** The account's owner, e.g. `telegram:123`. */
   readonly userId: string;
 };

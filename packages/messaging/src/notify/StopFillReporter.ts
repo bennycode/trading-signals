@@ -3,7 +3,6 @@ import {getAccountBrokerClient} from '../broker/getAccountBrokerClient.js';
 import {Account, type AccountAttributes} from '../database/models/Account.js';
 import {logger} from '../logger.js';
 import type {Notifier} from './Notifier.js';
-import {fetchStopNews} from './stopNews.js';
 
 /** What the reporter needs of a broker: its fills, and the errors of watching them. */
 type FillBroker = Pick<Broker, 'unwatchOrders' | 'watchOrders'> & {
@@ -147,8 +146,7 @@ export class StopFillReporter {
 
   async #report(watched: AccountAttributes, fill: Fill): Promise<void> {
     // Read again: an account removed since the last sync no longer belongs to anyone who should hear of it.
-    const accounts = this.#accounts();
-    const account = accounts.find(({id}) => id === watched.id);
+    const account = this.#accounts().find(({id}) => id === watched.id);
     if (!account) {
       return;
     }
@@ -157,7 +155,6 @@ export class StopFillReporter {
       accountName: account.name,
       fill,
       kind: 'stopFilled',
-      news: await fetchStopNews(account, accounts, fill),
       userId: account.userId,
     } as const;
     // One channel that fails does not keep the others from telling.

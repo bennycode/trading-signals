@@ -1,6 +1,7 @@
-import {AlpacaAPI, AlpacaBroker, type Fill, type NewsArticle, type TradingPair} from '@typedtrader/exchange';
-import type {AccountAttributes} from '../database/models/Account.js';
+import {AlpacaAPI, AlpacaBroker, type NewsArticle, type TradingPair} from '@typedtrader/exchange';
 import {logger} from '../logger.js';
+import {getAccountOrError} from '../validation/getAccountOrError.js';
+import type {Notifier, TradeEvent} from './Notifier.js';
 
 export const STOP_NEWS_LOOKBACK_DAYS = 3;
 
@@ -17,38 +18,35 @@ function usEquitySymbol({base, counter}: TradingPair): string | undefined {
   return counter === 'USD' && !symbol.includes('_') ? symbol : undefined;
 }
 
-/** Never rejects, so that a news outage cannot keep the stop fill from being reported. */
-export async function fetchStopNews(
-  account: AccountAttributes,
-  accounts: readonly AccountAttributes[],
-  fill: Fill
-): Promise<StopNews> {
+async function fetchStopNews({accountId, fill, userId}: TradeEvent): Promise<StopNews> {
   const symbols = usEquitySymbol(fill.pair);
   if (symbols === undefined) {
     return 'unsupportedVenue';
   }
 
-  // Trading212 has no feed of its own and links to an Alpaca account of the same owner.
-  const source = accounts.find(
-    ({exchange, id, userId}) =>
-      id === (account.marketDataAccountId ?? account.id) && userId === account.userId && exchange === AlpacaBroker.NAME
-  );
-  if (!source) {
-    return 'unavailable';
-  }
-
   try {
+    const account = getAccountOrError(userId, accountId);
+    // Trading212 has no feed of its own and links to an Alpaca account of the same owner.
+    const {apiKey, apiSecret, exchange, isPaper} =
+      account.marketDataAccountId === null ? account : getAccountOrError(userId, account.marketDataAccountId);
+    if (exchange !== AlpacaBroker.NAME) {
+      return 'unavailable';
+    }
     const start = new Date(fill.created_at);
     start.setUTCDate(start.getUTCDate() - STOP_NEWS_LOOKBACK_DAYS);
-    const api = new AlpacaAPI({apiKey: source.apiKey, apiSecret: source.apiSecret, usePaperTrading: source.isPaper});
-    const {news} = await api.getNews(
+    const {news} = await new AlpacaAPI({apiKey, apiSecret, usePaperTrading: isPaper}).getNews(
       {exclude_contentless: true, limit: 5, start: start.toISOString(), symbols},
       // The client retries a failing request for minutes, which would hold the alert back.
       AbortSignal.timeout(5_000)
     );
     return news;
   } catch (error) {
-    logger.warn({accountId: account.id, err: error, symbols}, 'Fetching news for stop fill failed');
+    logger.warn({accountId, err: error, symbols}, 'Fetching news for stop fill failed');
     return 'unavailable';
   }
 }
+
+/** Looks up the news before the notifier tells of the event. A failed lookup never keeps it from telling. */
+export const withStopNews = (notifier: Notifier): Notifier => ({
+  notify: async event => notifier.notify({...event, news: await fetchStopNews(event)}),
+});

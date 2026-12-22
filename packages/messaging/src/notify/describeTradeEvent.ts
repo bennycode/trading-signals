@@ -37,5 +37,5 @@ function describeFill({accountName, fill}: TradeEvent): string {
 }
 
 export function describeTradeEvent(event: TradeEvent): string {
-  return `${describeFill(event)}\n\n${describeNews(event.news)}`;
+  return event.news === undefined ? describeFill(event) : `${describeFill(event)}\n\n${describeNews(event.news)}`;
 }

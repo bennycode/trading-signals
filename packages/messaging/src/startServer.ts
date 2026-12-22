@@ -29,6 +29,7 @@ import {ChatNotifier} from './notify/ChatNotifier.js';
 import {EmailNotifier} from './notify/EmailNotifier.js';
 import type {Notifier} from './notify/Notifier.js';
 import {StopFillReporter} from './notify/StopFillReporter.js';
+import {withStopNews} from './notify/stopNews.js';
 import type {MessagingPlatform} from './platform/index.js';
 import {TelegramPlatform} from './platform/TelegramPlatform.js';
 import {AccountLifecycle, PlatformDispatcher} from './service/index.js';
@@ -232,7 +233,7 @@ export async function startServer() {
     });
     notifiers.push(new EmailNotifier(mailer, GMAIL_ADDRESS, GMAIL_OWNER_ID));
   }
-  const stopFills = new StopFillReporter(notifiers);
+  const stopFills = new StopFillReporter(notifiers.map(withStopNews));
   const lifecycle = new AccountLifecycle(dispatcher, stopFills);
 
   for (const [, platform] of platforms) {

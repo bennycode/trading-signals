@@ -1,6 +1,6 @@
 import {EventEmitter} from 'node:events';
 import {describe, expect, it, vi} from 'vitest';
-import {AlpacaAPI, OrderPosition, OrderSide, OrderType, TradingPair, type Fill} from '@typedtrader/exchange';
+import {OrderPosition, OrderSide, OrderType, TradingPair, type Fill} from '@typedtrader/exchange';
 import type {AccountAttributes} from '../database/models/Account.js';
 import type {logger} from '../logger.js';
 import type {Notifier, TradeEvent} from './Notifier.js';
@@ -169,11 +169,7 @@ describe('StopFillReporter', () => {
     expect(removed?.unwatchOrders).toHaveBeenCalledOnce();
     expect(removed?.eventNames()).toEqual([]);
     expect(other?.unwatchOrders).not.toHaveBeenCalled();
-    await vi.waitFor(() =>
-      expect(events, 'the account that stayed still reports its fill, once the news lookup resolves').toMatchObject([
-        {accountId: 4},
-      ])
-    );
+    expect(events).toMatchObject([{accountId: 4}]);
   });
 
   it.each(['removed', 'stopped'])('releases a subscription that starts after the account was %s', async reason => {
@@ -305,15 +301,5 @@ describe('StopFillReporter', () => {
     await reporter.sync();
 
     expect(watched).toEqual([4]);
-  });
-
-  it('attaches the news of the symbol to a stop fill', async () => {
-    vi.spyOn(AlpacaAPI.prototype, 'getNews').mockResolvedValue({news: [], next_page_token: null});
-    const {brokers, events, reporter} = setup([{...account(1), exchange: 'Alpaca'}, account(3)]);
-    await reporter.sync();
-
-    brokers.get(3)?.hear(fill());
-
-    await vi.waitFor(() => expect(events).toMatchObject([{accountId: 3, news: []}]));
   });
 });
