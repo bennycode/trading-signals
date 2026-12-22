@@ -150,12 +150,8 @@ export class AlpacaAPI {
    */
   async getNews(
     params: {
-      end?: string | undefined;
       exclude_contentless?: boolean | undefined;
-      include_content?: boolean | undefined;
       limit?: number | undefined;
-      page_token?: string | undefined;
-      sort?: 'asc' | 'desc' | undefined;
       start?: string | undefined;
       symbols?: string | undefined;
     },

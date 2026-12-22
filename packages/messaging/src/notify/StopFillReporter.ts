@@ -2,16 +2,14 @@ import {IbkrBroker, OrderSide, OrderType, type Broker, type Fill} from '@typedtr
 import {getAccountBrokerClient} from '../broker/getAccountBrokerClient.js';
 import {Account, type AccountAttributes} from '../database/models/Account.js';
 import {logger} from '../logger.js';
-import type {Notifier, StopNews, TradeEvent} from './Notifier.js';
-import {fetchStopNews, unavailableStopNews} from './stopNews.js';
+import type {Notifier} from './Notifier.js';
+import {fetchStopNews} from './stopNews.js';
 
 /** What the reporter needs of a broker: its fills, and the errors of watching them. */
 type FillBroker = Pick<Broker, 'unwatchOrders' | 'watchOrders'> & {
   off(event: string, listener: Parameters<Broker['off']>[1]): unknown;
   on(event: string, listener: Parameters<Broker['on']>[1]): unknown;
 };
-
-type NewsLookup = (account: AccountAttributes, fill: Fill, accounts: readonly AccountAttributes[]) => Promise<StopNews>;
 
 /** How often the accounts are read again, so one added, removed or given new keys is followed. */
 const SYNC_INTERVAL_MS = 5 * 60_000;
@@ -31,7 +29,6 @@ export class StopFillReporter {
   readonly #notifiers: readonly Notifier[];
   readonly #brokerOf: (account: AccountAttributes) => FillBroker;
   readonly #accounts: () => readonly AccountAttributes[];
-  readonly #newsOf: NewsLookup;
   readonly #watching = new Map<number, {credentials: string; stop: () => void}>();
   /** The keys each account is being started with, while it is. */
   readonly #starting = new Map<number, {credentials: string}>();
@@ -43,13 +40,11 @@ export class StopFillReporter {
     options: {
       accounts?: () => readonly AccountAttributes[];
       brokerOf?: (account: AccountAttributes) => FillBroker;
-      newsOf?: NewsLookup;
     } = {}
   ) {
     this.#notifiers = notifiers;
     this.#accounts = options.accounts ?? (() => Account.findAllOrderedById());
     this.#brokerOf = options.brokerOf ?? getAccountBrokerClient;
-    this.#newsOf = options.newsOf ?? ((account, fill, accounts) => fetchStopNews({account, accounts, fill}));
   }
 
   async start(): Promise<void> {
@@ -157,17 +152,14 @@ export class StopFillReporter {
     if (!account) {
       return;
     }
-    const news = await this.#newsOf(account, fill, accounts).catch((error: unknown) =>
-      unavailableStopNews(account.id, fill.pair.base, error)
-    );
-    const event: TradeEvent = {
+    const event = {
       accountId: account.id,
       accountName: account.name,
       fill,
       kind: 'stopFilled',
-      news,
+      news: await fetchStopNews(account, accounts, fill),
       userId: account.userId,
-    };
+    } as const;
     // One channel that fails does not keep the others from telling.
     await Promise.all(
       this.#notifiers.map(notifier =>

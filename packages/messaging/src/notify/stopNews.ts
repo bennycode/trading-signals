@@ -1,139 +1,54 @@
-import {AlpacaAPI, AlpacaBroker, type Fill, type TradingPair} from '@typedtrader/exchange';
+import {AlpacaAPI, AlpacaBroker, type Fill, type NewsArticle, type TradingPair} from '@typedtrader/exchange';
 import type {AccountAttributes} from '../database/models/Account.js';
 import {logger} from '../logger.js';
-import type {StopNews, StopNewsHeadline} from './Notifier.js';
 
-const ONE_DAY_IN_MS = 86_400_000;
-
-/** Preceding window queried on a filled stop so pre-event headlines (earnings, guidance, downgrades) show up. */
 export const STOP_NEWS_LOOKBACK_DAYS = 3;
 
-/** Caps headline count so notifications stay readable in chat and email. */
-export const STOP_NEWS_LIMIT = 5;
-
 /**
- * How long the lookup may run before the stop fill is reported without it. A filled stop is the most
- * time-critical thing the system has to say, and the Alpaca client retries a failing request twenty
- * times with a growing delay, so an outage would otherwise hold the alert back for minutes.
+ * Background for a filled stop, not an explanation of it. No articles means a quiet tape, which is kept
+ * apart from a listing Alpaca does not cover and from a lookup that could not be made.
  */
-export const STOP_NEWS_TIMEOUT_MS = 5_000;
+export type StopNews = readonly NewsArticle[] | 'unsupportedVenue' | 'unavailable';
 
-export type NewsClient = Pick<AlpacaAPI, 'getNews'>;
-
-/**
- * The US equity ticker Alpaca's news endpoint covers, or `undefined` for non-US listings (such as
- * Xetra in EUR, London in GBX, or non-US Trading212 tickers like `CYBRl_EQ`). Asking Alpaca for an
- * uncovered listing returns an empty array that would look like a quiet tape.
- */
-export function usEquityNewsSymbol(pair: TradingPair): string | undefined {
-  if (pair.counter !== 'USD') {
-    return undefined;
-  }
-  if (pair.base.endsWith('_US_EQ')) {
-    return pair.base.replace(/_US_EQ$/, '').replaceAll('_', '.');
-  }
-  if (pair.base.includes('_')) {
-    return undefined;
-  }
-  return pair.base;
+/** Alpaca answers for a listing it does not cover with an empty list, which would pass for a quiet tape. */
+function usEquitySymbol({base, counter}: TradingPair): string | undefined {
+  // Trading212 tickers that could not be shortened keep their venue, e.g. `BRK_B_US_EQ` or `CYBRl_EQ`.
+  const symbol = base.endsWith('_US_EQ') ? base.slice(0, -'_US_EQ'.length).replaceAll('_', '.') : base;
+  return counter === 'USD' && !symbol.includes('_') ? symbol : undefined;
 }
 
-/**
- * Finds the Alpaca account whose credentials can query market-data news for `account`: either the
- * account itself, or the same owner's linked `marketDataAccountId` (used by Trading212 accounts).
- */
-export function resolveAlpacaAccount(
+/** Never rejects, so that a news outage cannot keep the stop fill from being reported. */
+export async function fetchStopNews(
   account: AccountAttributes,
-  accounts: readonly AccountAttributes[]
-): AccountAttributes | undefined {
-  if (account.exchange === AlpacaBroker.NAME) {
-    return account;
+  accounts: readonly AccountAttributes[],
+  fill: Fill
+): Promise<StopNews> {
+  const symbols = usEquitySymbol(fill.pair);
+  if (symbols === undefined) {
+    return 'unsupportedVenue';
   }
-  if (account.marketDataAccountId === null || account.marketDataAccountId === undefined) {
-    return undefined;
-  }
-  return accounts.find(
-    candidate =>
-      candidate.id === account.marketDataAccountId &&
-      candidate.userId === account.userId &&
-      candidate.exchange === AlpacaBroker.NAME
+
+  // Trading212 has no feed of its own and links to an Alpaca account of the same owner.
+  const source = accounts.find(
+    ({exchange, id, userId}) =>
+      id === (account.marketDataAccountId ?? account.id) && userId === account.userId && exchange === AlpacaBroker.NAME
   );
-}
-
-const defaultClientOf = (account: AccountAttributes): NewsClient =>
-  new AlpacaAPI({
-    apiKey: account.apiKey,
-    apiSecret: account.apiSecret,
-    usePaperTrading: account.isPaper,
-  });
-
-function lookbackStartIso(fill: Fill, lookbackDays: number, now: () => number): string {
-  const parsed = Date.parse(fill.created_at);
-  const anchorMs = Number.isNaN(parsed) ? now() : parsed;
-  return new Date(anchorMs - lookbackDays * ONE_DAY_IN_MS).toISOString();
-}
-
-export function unavailableStopNews(accountId: number, symbol: string, error: unknown): StopNews {
-  logger.warn({accountId, err: error, symbol}, 'Fetching news for stop fill failed');
-  return {kind: 'unavailable'};
-}
-
-export async function fetchStopNews(options: {
-  account: AccountAttributes;
-  accounts: readonly AccountAttributes[];
-  clientOf?: (alpacaAccount: AccountAttributes) => NewsClient;
-  fill: Fill;
-  limit?: number;
-  lookbackDays?: number;
-  now?: () => number;
-  timeoutMs?: number;
-}): Promise<StopNews> {
-  const {
-    account,
-    accounts,
-    clientOf = defaultClientOf,
-    fill,
-    limit = STOP_NEWS_LIMIT,
-    lookbackDays = STOP_NEWS_LOOKBACK_DAYS,
-    now = Date.now,
-    timeoutMs = STOP_NEWS_TIMEOUT_MS,
-  } = options;
-
-  const symbol = usEquityNewsSymbol(fill.pair);
-  if (symbol === undefined) {
-    return {kind: 'unsupportedVenue'};
-  }
-
-  const alpacaAccount = resolveAlpacaAccount(account, accounts);
-  if (!alpacaAccount) {
-    return {kind: 'unavailable'};
+  if (!source) {
+    return 'unavailable';
   }
 
   try {
-    const response = await clientOf(alpacaAccount).getNews(
-      {
-        exclude_contentless: true,
-        limit,
-        start: lookbackStartIso(fill, lookbackDays, now),
-        symbols: symbol,
-      },
-      AbortSignal.timeout(timeoutMs)
+    const start = new Date(fill.created_at);
+    start.setUTCDate(start.getUTCDate() - STOP_NEWS_LOOKBACK_DAYS);
+    const api = new AlpacaAPI({apiKey: source.apiKey, apiSecret: source.apiSecret, usePaperTrading: source.isPaper});
+    const {news} = await api.getNews(
+      {exclude_contentless: true, limit: 5, start: start.toISOString(), symbols},
+      // The client retries a failing request for minutes, which would hold the alert back.
+      AbortSignal.timeout(5_000)
     );
-
-    const [first, ...rest] = response.news.map((article): StopNewsHeadline => ({
-      createdAt: article.created_at,
-      headline: article.headline,
-      source: article.source,
-      // A linkless article renders as a headline without a link, which is what an empty one means here.
-      url: article.url ?? '',
-    }));
-
-    if (!first) {
-      return {kind: 'empty', lookbackDays};
-    }
-
-    return {articles: [first, ...rest], kind: 'found', lookbackDays};
+    return news;
   } catch (error) {
-    return unavailableStopNews(account.id, symbol, error);
+    logger.warn({accountId: account.id, err: error, symbols}, 'Fetching news for stop fill failed');
+    return 'unavailable';
   }
 }
