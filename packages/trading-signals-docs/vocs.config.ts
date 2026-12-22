@@ -6,12 +6,21 @@ import {indicatorSidebar} from './src/sidebar.generated';
 const require = createRequire(import.meta.url);
 
 export default defineConfig({
-  description: 'Technical indicators and overlays to run technical analysis with JavaScript & TypeScript',
+  description:
+    'Calculate technical indicators, test trading strategies, and connect automated trading bots to brokers with TypeScript.',
   renderStrategy: 'full-static',
   sidebar: [
     {
       link: '/',
       text: 'Getting Started',
+    },
+    {
+      link: '/guides/strategies',
+      text: 'Build and Test a Strategy',
+    },
+    {
+      link: '/guides/brokers',
+      text: 'Connect a Broker',
     },
     {
       collapsed: true,
