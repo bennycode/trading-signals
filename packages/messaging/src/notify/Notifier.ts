@@ -1,5 +1,4 @@
 import type {Fill} from '@typedtrader/exchange';
-import type {StopNews} from './stopNews.js';
 
 /** Something that happened on an account that its owner should hear about. */
 export type TradeEvent = {
@@ -8,8 +7,6 @@ export type TradeEvent = {
   /** A protective stop sold: the fill says at what price, and what it realised where the broker reports it. */
   readonly fill: Fill;
   readonly kind: 'stopFilled';
-  /** Only there when the notifier was wrapped to look it up. */
-  readonly news?: StopNews;
   /** The account's owner, e.g. `telegram:123`. */
   readonly userId: string;
 };

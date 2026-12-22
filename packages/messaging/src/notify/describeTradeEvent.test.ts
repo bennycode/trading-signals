@@ -42,24 +42,4 @@ describe('describeTradeEvent', () => {
     );
     expect(describeTradeEvent(event(undefined))).toBe('🛑 Stop filled on live: NET, 37.2908 sh at 338.10 USD.');
   });
-
-  it('lists the headlines, with a link where the article has one', () => {
-    const article = {
-      headline: 'Cloudflare Announces Quarterly Results',
-      publishedAtInISO: '2026-12-07T14:00:00Z',
-      source: 'benzinga',
-      url: 'https://example.com/1',
-    };
-    expect(describeTradeEvent({...event(undefined), news: [article, {...article, url: undefined}]})).toMatch(
-      /\n\nRecent news \(last 3 days\):\n- Cloudflare Announces Quarterly Results \(benzinga\) https:\/\/example\.com\/1\n- Cloudflare Announces Quarterly Results \(benzinga\)$/
-    );
-  });
-
-  it('does not pass off a missing lookup as a quiet tape', () => {
-    expect(describeTradeEvent({...event(undefined), news: []})).toMatch(/\n\nNo news found in the last 3 days\.$/);
-    expect(describeTradeEvent({...event(undefined), news: 'notCovered'})).toMatch(
-      /\nThe news source does not cover this listing\.$/
-    );
-    expect(describeTradeEvent({...event(undefined), news: 'unavailable'})).toMatch(/\nNews lookup unavailable\.$/);
-  });
 });

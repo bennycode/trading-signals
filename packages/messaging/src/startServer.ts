@@ -30,7 +30,7 @@ import {ChatNotifier} from './notify/ChatNotifier.js';
 import {EmailNotifier} from './notify/EmailNotifier.js';
 import type {Notifier} from './notify/Notifier.js';
 import {StopFillReporter} from './notify/StopFillReporter.js';
-import {withStopNews} from './notify/stopNews.js';
+import {StopNewsNotifier} from './notify/StopNewsNotifier.js';
 import type {MessagingPlatform} from './platform/index.js';
 import {TelegramPlatform} from './platform/TelegramPlatform.js';
 import {AccountLifecycle, PlatformDispatcher} from './service/index.js';
@@ -225,7 +225,7 @@ export async function startServer() {
   }
 
   const dispatcher = new PlatformDispatcher(platforms);
-  const notifiers: Notifier[] = [new ChatNotifier(dispatcher)];
+  const notifiers: Notifier[] = [new ChatNotifier(dispatcher), new StopNewsNotifier(dispatcher, getAccountNewsSource)];
   const {GMAIL_ADDRESS, GMAIL_APP_PASSWORD, GMAIL_OWNER_ID} = process.env;
   if (GMAIL_ADDRESS && GMAIL_APP_PASSWORD && GMAIL_OWNER_ID) {
     const mailer = nodemailer.createTransport({
@@ -234,7 +234,7 @@ export async function startServer() {
     });
     notifiers.push(new EmailNotifier(mailer, GMAIL_ADDRESS, GMAIL_OWNER_ID));
   }
-  const stopFills = new StopFillReporter(notifiers.map(notifier => withStopNews(notifier, getAccountNewsSource)));
+  const stopFills = new StopFillReporter(notifiers);
   const lifecycle = new AccountLifecycle(dispatcher, stopFills);
 
   for (const [, platform] of platforms) {
