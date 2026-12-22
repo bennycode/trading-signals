@@ -84,6 +84,16 @@ export function dropKnownEnds(ended: Map<string, string | undefined>, seen: read
   }
 }
 
+/**
+ * The stop someone rested by hand under a holding, when it is all that works on the instrument. A sell
+ * stop with nothing held opens a short instead, and beside another order it is not alone to replace.
+ */
+export function handPlacedStop(snapshot: AccountSnapshot, pair: TradingPair): PendingOrder | undefined {
+  const [order, ...others] = snapshot.openOrders.get(pair.asString('/')) ?? [];
+  const guards = order?.type === OrderType.STOP && order.side === OrderSide.SELL && ownedBase(snapshot, pair).gt(0);
+  return guards && others.length === 0 ? order : undefined;
+}
+
 export function workingOrder(entry: JournalEntry, open: readonly PendingOrder[]): PendingOrder | undefined {
   return open.find(
     order =>

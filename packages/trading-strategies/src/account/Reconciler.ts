@@ -162,6 +162,23 @@ export class Reconciler {
     return state !== undefined && new Big(state.filledSize).gt(0);
   }
 
+  /**
+   * Makes an order placed by hand the strategy's own, so that replacing it is confirmed, survives a
+   * restart and is undone when refused, like any order the strategy placed itself.
+   */
+  adopt(strategyId: string, pair: TradingPair, slot: string, order: PendingOrder): Promise<void> {
+    return this.write({
+      // The order's own id where it has one, since a fill just before its cancel is found by it.
+      clientOrderId: order.clientOrderId ?? `${strategyId}.${slot}.${order.id}`,
+      instrument: pair.asString('/'),
+      orderId: order.id,
+      slot,
+      status: 'placed',
+      strategyId,
+      writtenAt: this.#now(),
+    });
+  }
+
   /** Places one slot's order. `uncertain` is set when it may or may not have reached the broker. */
   write(entry: JournalEntry): Promise<void> {
     return this.#journal.write({...entry, writtenAt: this.#now()});

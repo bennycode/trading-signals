@@ -53,14 +53,15 @@ export type AtrTrailState = z.output<typeof AtrTrailStateSchema>;
  * look after the close, and a holding goes unguarded into a session the service is down for.
  *
  * It buys nothing and sells only through its stops. Each holding it is given becomes its own, bought
- * by hand or not, unless another strategy owns it or an order placed by hand still works on it: a stop
- * placed by hand holds the shares the trail's stop would need, so it waits until that one is cancelled.
+ * by hand or not, unless another strategy owns it or an order placed by hand still works on it. A lone
+ * stop placed by hand is taken over instead: it is the floor to start from, replaced once a higher one is due.
  */
 export class AtrTrail implements AccountStrategy {
   static readonly NAME = '@typedtrader/strategy-atr-trail';
 
   readonly id: string;
   readonly everyMs: number;
+  readonly stopSlot = 'stop';
   readonly takes: readonly TradingPair[];
   readonly #config: z.output<typeof AtrTrailSchema>;
   #state: AtrTrailState;
@@ -156,7 +157,7 @@ export class AtrTrail implements AccountStrategy {
         stopPrice: stop.toFixed(),
         type: OrderType.STOP,
       };
-      return [{orders: [{advice, slot: 'stop'}], pair}];
+      return [{orders: [{advice, slot: this.stopSlot}], pair}];
     });
     this.#state = {...this.#state, stops};
     this.onSave?.();
