@@ -31,12 +31,12 @@ let inTurnOf: Turns | undefined;
 /**
  * The run whose turn the code is in, so a stop asked for from inside that turn does not wait on it.
  * Loaded on first use, not imported: the docs site bundles this package for the browser, which has no
- * `node:async_hooks`. Its backtests stop a run only from outside its turns, so there no turn needs to be
- * known.
+ * `node:async_hooks`. A browser shim can expose `process` without `getBuiltinModule`. Browser
+ * backtests stop a run only from outside its turns, so they do not need to track the active turn.
  */
 function turns(): Turns {
   inTurnOf ??=
-    typeof process === 'undefined'
+    typeof process === 'undefined' || typeof process.getBuiltinModule !== 'function'
       ? {getStore: () => undefined, run: (_run, step) => step()}
       : new (process.getBuiltinModule('node:async_hooks').AsyncLocalStorage)<CandleRun>();
   return inTurnOf;
