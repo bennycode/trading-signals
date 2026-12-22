@@ -92,3 +92,29 @@ describe('CONTINUOUS_PRICE_ADJUSTMENT', () => {
     ).not.toContain('dividend');
   });
 });
+
+describe('getNews', {concurrent: false}, () => {
+  it('asks the market-data host for the news and accepts an article without a link', async () => {
+    const article = {
+      author: 'Benzinga Newsdesk',
+      created_at: '2026-10-30T14:02:11Z',
+      headline: 'Cloudflare Announces Partner Award',
+      id: 41234567,
+      source: 'benzinga',
+      summary: '',
+      symbols: ['NET'],
+      updated_at: '2026-10-30T14:05:00Z',
+      url: null,
+    };
+    const request = vi
+      .spyOn(axios.Axios.prototype, 'request')
+      .mockResolvedValue({data: {news: [article], next_page_token: null}});
+    const params = {exclude_contentless: true, limit: 5, start: '2026-10-27T14:02:11.000Z', symbols: 'NET'};
+
+    const {news} = await new AlpacaAPI({apiKey: 'test', apiSecret: 'test', usePaperTrading: true}).getNews(params);
+
+    expect(news).toEqual([article]);
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({params, url: '/v1beta1/news'}));
+    expect(request.mock.contexts[0]).toMatchObject({defaults: {baseURL: 'https://data.alpaca.markets'}});
+  });
+});
