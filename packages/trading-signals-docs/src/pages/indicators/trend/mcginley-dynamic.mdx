@@ -7,32 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # McGinley Dynamic (MD)
 
-The McGinley Dynamic adjusts its speed by comparing the latest price with the previous average. For example, if the average is 100, a drop to 95 changes the line more than a rise to 105.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {McGinleyDynamic} from 'trading-signals';
-
-const mcGinleyDynamic = new McGinleyDynamic(14);
-for (const candle of candles) {
-  mcGinleyDynamic.add(Number(candle.close));
-}
-
-console.log(mcGinleyDynamic.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 14. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-150.1
-```
+A self-adjusting moving average that speeds up in falling markets and slows down in rising ones, hugging price more closely than an EMA without the whipsaws of a fixed-period average.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare MD across the two datasets.
+Pick a market regime to see how MD(14) reacts:
 
 <IndicatorPageDemo category="trend" id="mcginley-dynamic" />
+
+## Usage
+
+```ts twoslash
+import {McGinleyDynamic} from 'trading-signals';
+
+// McGinleyDynamic yields results once 14 inputs have been added
+const mcGinleyDynamic = new McGinleyDynamic(14);
+```

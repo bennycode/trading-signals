@@ -1,1 +1,0 @@
-Elder Ray compares a candle's high and low with an [EMA](/indicators/trend/ema) of closing prices. Subtract the EMA from the high to get `bullPower` and from the low to get `bearPower`. When both values are negative, the entire candle sits below the EMA.

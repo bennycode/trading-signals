@@ -9,7 +9,7 @@ export const BreakoutBarLow: IndicatorConfig = {
   createIndicator: () => new BreakoutBarLowClass({lookback: 20}),
   description: 'Breakout-Bar Low',
   details:
-    "A breakout occurs when a candle's high exceeds every high in the lookback window. In this example, the indicator checks the previous 20 candles and returns the breakout candle's low. An equal high does not count.",
+    'Emits the low of any candle whose high strictly exceeds the highest high of the prior N candles — a breakout bar. The breakout-bar low is commonly used as a momentum-based stop: if price trades back below it, the breakout has failed.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['high', 'low']}),
   id: 'breakout-bar-low',
   name: 'BreakoutBarLow',

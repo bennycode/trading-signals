@@ -135,7 +135,7 @@ export const QQE: IndicatorConfig = {
   customRender: renderQQE,
   description: 'Quantitative Qualitative Estimation',
   details:
-    'QQE gives you a smoothed [RSI](/indicators/momentum/rsi) and a trailing line that adjusts to changes in RSI. When `rsiMa` is above `trailingStop`, the indicator reports a bullish signal. When it falls below, the signal turns bearish.',
+    'Smooths the RSI into a calmer line and trails a volatility-based stop behind it — the SuperTrend construction applied to the RSI instead of price. The side the smoothed RSI takes of its trailing stop names the momentum direction; a flip of the stop line marks a momentum reversal.',
   id: 'qqe',
   name: 'QQE',
   type: 'custom',

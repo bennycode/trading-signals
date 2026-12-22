@@ -7,40 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Ichimoku Cloud
 
-The conversion and base lines mark the midpoint between the highest high and lowest low over 9 and 26 candles respectively. The cloud lies between `spanA`, the average of those two lines, and `spanB`, the 52-candle midpoint. The indicator returns all four values for the current candle, so any forward shift happens in the chart.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {IchimokuCloud} from 'trading-signals';
-
-const ichimokuCloud = new IchimokuCloud();
-for (const candle of candles) {
-  ichimokuCloud.add({
-    high: Number(candle.high),
-    low: Number(candle.low),
-  });
-}
-
-console.log(ichimokuCloud.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 52. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-{
-  "base": 150.793,
-  "conversion": 149.583,
-  "spanA": 150.188,
-  "spanB": 152.653
-}
-```
+Maps trend and equilibrium at a glance: each line is the midpoint between the highest high and the lowest low of its window, and the two spans enclose the cloud that traders read as support and resistance. All values are computed at the current bar — the traditional 26-bar forward displacement of the cloud is left to the chart.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare Ichimoku Cloud across the two datasets.
+Pick a market regime to see how Ichimoku Cloud(52) reacts:
 
 <IndicatorPageDemo category="trend" id="ichimoku" />
+
+## Usage
+
+```ts twoslash
+import {IchimokuCloud} from 'trading-signals';
+
+// IchimokuCloud yields results once 52 inputs have been added
+const ichimokuCloud = new IchimokuCloud();
+```

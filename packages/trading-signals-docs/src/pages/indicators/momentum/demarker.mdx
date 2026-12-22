@@ -5,37 +5,21 @@ description: 'DeMarker Indicator'
 
 import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
-# DeMarker Indicator
+# DeMarker Indicator (DeMarker)
 
-DeMarker compares increases in candle highs with decreases in candle lows over 14 periods. A reading near 1 means higher highs account for most of the movement. If highs never rise and lows never fall, the indicator returns 0.5.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {DeMarker} from 'trading-signals';
-
-const deMarker = new DeMarker();
-for (const candle of candles) {
-  deMarker.add({
-    high: Number(candle.high),
-    low: Number(candle.low),
-  });
-}
-
-console.log(deMarker.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 15. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-0.337262
-```
+Weighs how far each candle pushes above the previous high against how far it dips below the previous low, averaged over the interval. Thomas DeMark designed it to read intra-bar extremes instead of closes, producing an oscillator between 0 and 1: readings of 0.7 or above flag an overbought market, 0.3 or below an oversold one, and a dead market reads neutral (0.5).
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare DeMarker across the two datasets.
+Pick a market regime to see how DeMarker(14) reacts:
 
 <IndicatorPageDemo category="momentum" id="demarker" />
+
+## Usage
+
+```ts twoslash
+import {DeMarker} from 'trading-signals';
+
+// DeMarker yields results once 15 inputs have been added
+const deMarker = new DeMarker();
+```

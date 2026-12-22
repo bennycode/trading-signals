@@ -7,32 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Z-Score (ZSCORE)
 
-A Z-score tells you how many standard deviations the latest value sits above or below the average, including that value in the calculation. If the average is 100 and the standard deviation is 2, a close of 96 gives a score of -2.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {ZScore} from 'trading-signals';
-
-const zScore = new ZScore(20);
-for (const candle of candles) {
-  zScore.add(Number(candle.close));
-}
-
-console.log(zScore.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 20. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
--0.76152
-```
+Number of standard deviations the current value sits from the average of the window it closes. Readings above 2 or below -2 mark unusually high or low values.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare ZSCORE across the two datasets.
+Pick a market regime to see how ZSCORE(20) reacts:
 
 <IndicatorPageDemo category="volatility" id="zscore" />
+
+## Usage
+
+```ts twoslash
+import {ZScore} from 'trading-signals';
+
+// ZScore yields results once 20 inputs have been added
+const zScore = new ZScore(20);
+```

@@ -7,37 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Price Volume Trend (PVT)
 
-Price Volume Trend keeps a running total of volume weighted by the change in closing price. A 2% rise on 1,000 shares adds 20 to the total. A 2% drop on the same volume subtracts 20.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {PVT} from 'trading-signals';
-
-const pvt = new PVT();
-for (const candle of candles) {
-  pvt.add({
-    high: Number(candle.high),
-    low: Number(candle.low),
-    close: Number(candle.close),
-    volume: Number(candle.volume),
-  });
-}
-
-console.log(pvt.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 2. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-269.337
-```
+Cumulative indicator that adds a proportional amount of volume based on percentage price change. More sensitive than OBV because it weights volume by price change rather than adding full volume.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare PVT across the two datasets.
+Pick a market regime to see how PVT(2) reacts:
 
 <IndicatorPageDemo category="volume" id="pvt" />
+
+## Usage
+
+```ts twoslash
+import {PVT} from 'trading-signals';
+
+// PVT yields results once 2 inputs have been added
+const pvt = new PVT();
+```

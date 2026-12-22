@@ -9,7 +9,7 @@ export const UltimateOscillator: IndicatorConfig = {
   createIndicator: () => new UltimateOscillatorClass(),
   description: 'Ultimate Oscillator',
   details:
-    'The Ultimate Oscillator compares buying pressure with the true range over 7, 14 and 28 candles. It gives the shortest period four times the weight of the longest and the middle period twice the weight. The result ranges from 0 to 100.',
+    'Blends buying pressure across three timeframes (7/14/28, weighted 4:2:1) to avoid the false divergences single-period oscillators produce. Values above 70 indicate overbought, below 30 indicate oversold.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'ultosc',
   name: 'ULTOSC',

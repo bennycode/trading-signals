@@ -1,1 +1,0 @@
-WaveTrend starts with the average of each candle's high, low and close. The fast line, `wt1`, tracks how far that price moves from its recent average, adjusted for typical fluctuations. The slower line, `wt2`, averages `wt1`. Compare the two to spot changes in momentum.

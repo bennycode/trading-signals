@@ -7,32 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Triple Exponential Moving Average (TEMA)
 
-TEMA smooths prices with three successive exponential moving averages (EMAs). To reduce lag, it combines the three results as `3 × first − 3 × second + third`. In this example, each EMA uses a nine-candle interval.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {TEMA} from 'trading-signals';
-
-const tema = new TEMA(9);
-for (const candle of candles) {
-  tema.add(Number(candle.close));
-}
-
-console.log(tema.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 25. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-149.55
-```
+Combines a single, double and triple smoothed EMA (3×EMA − 3×EMA² + EMA³) to cancel out the lag that stacking EMAs would normally add — hugging price more closely than both EMA and DEMA.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare TEMA across the two datasets.
+Pick a market regime to see how TEMA(9) reacts:
 
 <IndicatorPageDemo category="trend" id="tema" />
+
+## Usage
+
+```ts twoslash
+import {TEMA} from 'trading-signals';
+
+// TEMA yields results once 25 inputs have been added
+const tema = new TEMA(9);
+```

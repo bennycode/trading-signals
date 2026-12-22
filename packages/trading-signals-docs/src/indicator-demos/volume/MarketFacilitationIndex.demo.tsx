@@ -9,7 +9,7 @@ export const MarketFacilitationIndex: IndicatorConfig = {
   createIndicator: () => new MarketFacilitationIndexClass(),
   description: 'Market Facilitation Index',
   details:
-    "The Market Facilitation Index divides the difference between a candle's high and low by its volume. A range of 2 on 1,000 shares gives a reading of 0.002. If volume doubles and the range stays the same, the reading halves.",
+    "Bill Williams' Market Facilitation Index (BW MFI, unrelated to the Money Flow Index) divides each candle's trading range by its volume, showing how much price movement one unit of volume produced. Williams reads it only next to the volume change of the same candle — rising index on rising volume confirms participation, rising index on falling volume warns of a move without backing — so the value carries no standalone signal.",
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['high', 'low', 'volume']}),
   id: 'marketfi',
   name: 'MARKETFI',

@@ -7,35 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Breakout-Bar Low (BreakoutBarLow)
 
-A breakout occurs when a candle's high exceeds every high in the lookback window. In this example, the indicator checks the previous 20 candles and returns the breakout candle's low. An equal high does not count.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {BreakoutBarLow} from 'trading-signals';
-
-const breakoutBarLow = new BreakoutBarLow({lookback: 20});
-for (const candle of candles) {
-  breakoutBarLow.add({
-    high: Number(candle.high),
-    low: Number(candle.low),
-  });
-}
-
-console.log(breakoutBarLow.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 78. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-152.3
-```
+Emits the low of any candle whose high strictly exceeds the highest high of the prior N candles — a breakout bar. The breakout-bar low is commonly used as a momentum-based stop: if price trades back below it, the breakout has failed.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare BreakoutBarLow across the two datasets.
+Pick a market regime to see how BreakoutBarLow(21) reacts:
 
 <IndicatorPageDemo category="trend" id="breakout-bar-low" />
+
+## Usage
+
+```ts twoslash
+import {BreakoutBarLow} from 'trading-signals';
+
+// BreakoutBarLow yields results once 21 inputs have been added
+const breakoutBarLow = new BreakoutBarLow({lookback: 20});
+```

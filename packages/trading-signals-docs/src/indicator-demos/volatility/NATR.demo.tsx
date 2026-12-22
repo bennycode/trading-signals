@@ -9,7 +9,7 @@ export const NATR: IndicatorConfig = {
   createIndicator: () => new NATRClass(14),
   description: 'Normalized Average True Range',
   details:
-    'Normalized Average True Range expresses ATR as a percentage of the closing price. An ATR of 5 gives a reading of 10 for a stock priced at 50 and a reading of 1 for a stock priced at 500. This lets you compare price swings across stocks.',
+    'Expresses the ATR as a percentage of the closing price, making volatility comparable across differently priced instruments — a raw $5 ATR is huge for a $50 stock and noise for a $5,000 one.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'natr',
   name: 'NATR',

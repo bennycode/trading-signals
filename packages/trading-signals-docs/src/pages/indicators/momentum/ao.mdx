@@ -7,35 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Awesome Oscillator (AO)
 
-AO uses the midpoint between each candle's high and low. In this example, it subtracts the 34-period simple moving average of those midpoints from the 5-period average. A positive value means the shorter average is higher.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {AO} from 'trading-signals';
-
-const ao = new AO(5, 34);
-for (const candle of candles) {
-  ao.add({
-    high: Number(candle.high),
-    low: Number(candle.low),
-  });
-}
-
-console.log(ao.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 34. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
--1.31988
-```
+Measures market momentum using the difference between a 5-period and 34-period simple moving average of the bar's midpoints.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare AO across the two datasets.
+Pick a market regime to see how AO(34) reacts:
 
 <IndicatorPageDemo category="momentum" id="ao" />
+
+## Usage
+
+```ts twoslash
+import {AO} from 'trading-signals';
+
+// AO yields results once 34 inputs have been added
+const ao = new AO(5, 34);
+```

@@ -130,7 +130,7 @@ export const ChandeKrollStop: IndicatorConfig = {
   customRender: renderChandeKrollStop,
   description: 'Chande Kroll Stop',
   details:
-    'The Chande Kroll Stop starts with the lowest low and highest high of the last 10 candles. It adds one average true range (ATR) to the low to estimate a long stop and subtracts one ATR from the high to estimate a short stop. By default, it returns the lowest long stop and highest short stop from the last nine estimates.',
+    'Two volatility-adjusted trailing stops derived in two passes: a preliminary short stop hangs one ATR below the highest high, a preliminary long stop sits one ATR above the lowest low, and the final lines take the most conservative preliminary stop of the last nine bars. Price crossing below the long stop exits longs; price crossing above the short stop exits shorts.',
   id: 'chande-kroll-stop',
   name: 'Chande Kroll Stop',
   type: 'custom',

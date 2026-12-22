@@ -9,7 +9,7 @@ export const ProjectionOscillator: IndicatorConfig = {
   createIndicator: () => new ProjectionOscillatorClass({interval: 14}),
   description: 'Projection Oscillator',
   details:
-    'The Projection Oscillator uses the slope of a line fitted to recent closes to project earlier highs and lows to the latest candle. It then locates the close between the projected extremes. A reading of 80 puts the close 80% of the way from the lower band to the upper band.',
+    'Locates the close within projection bands that ride the linear regression trend of the window: 100 means the close sits on the upper band, 0 on the lower band. Because the bands follow the trend, readings of 80/20 flag overbought/oversold conditions relative to the trend channel instead of a horizontal range.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'projection-oscillator',
   name: 'PO',

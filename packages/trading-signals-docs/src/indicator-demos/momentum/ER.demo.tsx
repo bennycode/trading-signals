@@ -9,7 +9,7 @@ export const ER: IndicatorConfig = {
   createIndicator: () => new ERClass(14),
   description: 'Range Efficiency',
   details:
-    'ER measures how much of a price range separates the first and last closes. If those closes differ by 3 and the full high-to-low range is 6, ER returns 0.5. You get the same value whether the price rose or fell.',
+    'Measures how much of the price range was directional movement versus noise. Returns a value between 0 and 1 — near 0 means choppy/range-bound, near 1 means strongly trending. Formula: |close_now − close_N_ago| / (highest_high − lowest_low).',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'er',
   name: 'ER',

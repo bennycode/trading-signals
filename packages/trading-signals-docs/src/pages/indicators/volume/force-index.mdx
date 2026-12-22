@@ -7,37 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Force Index (ForceIndex)
 
-The Force Index multiplies the change in closing price by the latest volume. A rise from 100 to 102 on 500 shares contributes 1,000 before smoothing. By default, the indicator smooths these values with a 13-period exponential moving average.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {ForceIndex} from 'trading-signals';
-
-const forceIndex = new ForceIndex();
-for (const candle of candles) {
-  forceIndex.add({
-    high: Number(candle.high),
-    low: Number(candle.low),
-    close: Number(candle.close),
-    volume: Number(candle.volume),
-  });
-}
-
-console.log(forceIndex.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 14. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
--1129.15
-```
+Dr. Alexander Elder's Force Index combines the direction of a price change, its extent, and the volume behind it into a single measure of the power of buyers or sellers, smoothed with a 13-period EMA. Readings above zero indicate buying pressure, below zero selling pressure.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare ForceIndex across the two datasets.
+Pick a market regime to see how ForceIndex(13) reacts:
 
 <IndicatorPageDemo category="volume" id="force-index" />
+
+## Usage
+
+```ts twoslash
+import {ForceIndex} from 'trading-signals';
+
+// ForceIndex yields results once 14 inputs have been added
+const forceIndex = new ForceIndex();
+```

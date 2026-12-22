@@ -1,1 +1,0 @@
-MACD tracks the gap between two moving averages. In this example, `macd` is the 12-period [EMA](/indicators/trend/ema) minus the 26-period EMA. The `signal` line is a 9-period EMA of that difference. When `macd` falls below `signal`, the `histogram` turns negative.

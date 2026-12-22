@@ -7,32 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Variable Index Dynamic Average (VIDYA)
 
-VIDYA adjusts an exponential moving average using the Chande Momentum Oscillator (CMO). When the CMO is zero, the average stays unchanged. At either +100 or −100, the latest price gets the same weight as in an EMA of the same length.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {VIDYA} from 'trading-signals';
-
-const vidya = new VIDYA(10);
-for (const candle of candles) {
-  vidya.add(Number(candle.close));
-}
-
-console.log(vidya.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 11. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-150.623
-```
+EMA variant that scales its smoothing weight by the absolute Chande Momentum Oscillator: strong one-directional momentum makes it track price closely, while choppy sideways action flattens it into a noise filter.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare VIDYA across the two datasets.
+Pick a market regime to see how VIDYA(10) reacts:
 
 <IndicatorPageDemo category="trend" id="vidya" />
+
+## Usage
+
+```ts twoslash
+import {VIDYA} from 'trading-signals';
+
+// VIDYA yields results once 11 inputs have been added
+const vidya = new VIDYA(10);
+```

@@ -7,36 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Internal Bar Strength (IBS)
 
-IBS tells you where the price closed within a single candle. A close at the low gives 0, a close at the high gives 1 and a close halfway between them gives 0.5. If the high and low are equal, IBS also returns 0.5.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {IBS} from 'trading-signals';
-
-const ibs = new IBS();
-for (const candle of candles) {
-  ibs.add({
-    high: Number(candle.high),
-    low: Number(candle.low),
-    close: Number(candle.close),
-  });
-}
-
-console.log(ibs.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 1. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-0.47
-```
+Locates each close within its candle range on a scale from 0 (close at the low) to 1 (close at the high). A mean-reversion primitive: values of 0.8 or above indicate overbought, 0.2 or below indicate oversold.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare IBS across the two datasets.
+Pick a market regime to see how IBS(1) reacts:
 
 <IndicatorPageDemo category="momentum" id="ibs" />
+
+## Usage
+
+```ts twoslash
+import {IBS} from 'trading-signals';
+
+// IBS yields results once 1 input has been added
+const ibs = new IBS();
+```

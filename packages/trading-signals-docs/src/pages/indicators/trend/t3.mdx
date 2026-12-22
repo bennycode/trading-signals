@@ -5,34 +5,21 @@ description: 'Tillson T3 Moving Average'
 
 import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
-# Tillson T3 Moving Average
+# Tillson T3 Moving Average (T3)
 
-T3 passes prices through six exponential moving averages in sequence and combines the last four results. The `volumeFactor` controls the weights in that combination. It defaults to 0.7, and the indicator needs only prices as input.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {T3} from 'trading-signals';
-
-const t3 = new T3(5);
-for (const candle of candles) {
-  t3.add(Number(candle.close));
-}
-
-console.log(t3.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 25. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-149.667
-```
+Applies Tim Tillson’s "generalized DEMA" three times — a weighted blend of six cascaded EMAs — producing a curve that is smoother than an EMA yet turns with less lag. The volume factor (default 0.7) steers it between a plain EMA (0) and a full DEMA (1).
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare T3 across the two datasets.
+Pick a market regime to see how T3(5) reacts:
 
 <IndicatorPageDemo category="trend" id="t3" />
+
+## Usage
+
+```ts twoslash
+import {T3} from 'trading-signals';
+
+// T3 yields results once 25 inputs have been added
+const t3 = new T3(5);
+```

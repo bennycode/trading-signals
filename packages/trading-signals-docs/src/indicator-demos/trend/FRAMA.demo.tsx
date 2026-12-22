@@ -9,7 +9,7 @@ export const FRAMA: IndicatorConfig = {
   createIndicator: () => new FRAMAClass(16),
   description: 'Fractal Adaptive Moving Average',
   details:
-    'FRAMA changes the weight of the latest close based on how much the price ranges overlap. In this example, it compares two eight-candle ranges with the range of all 16 closes. When prices rise or fall steadily, the average follows them closely. When both halves cover the same range, the average changes more slowly.',
+    'Measures the fractal dimension of the price curve over the interval and adapts its smoothing accordingly: it hugs prices almost one-to-one when they travel in a straight line and turns as sluggish as a 200-period average in dense congestion, flattening out whipsaws.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'frama',
   name: 'FRAMA',

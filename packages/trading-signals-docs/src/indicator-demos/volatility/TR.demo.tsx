@@ -9,7 +9,7 @@ export const TR: IndicatorConfig = {
   createIndicator: () => new TRClass(),
   description: 'True Range',
   details:
-    "True Range extends the distance between a candle's high and low to include the previous close. If the previous close was 100 and the next candle trades between 104 and 105, its range is 1 but its true range is 5.",
+    'Measures the greatest of: current high minus current low, absolute value of current high minus previous close, or absolute value of current low minus previous close. Low values indicate a sideways trend with little volatility.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'tr',
   name: 'TR',

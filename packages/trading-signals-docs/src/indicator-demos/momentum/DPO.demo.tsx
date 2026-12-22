@@ -9,7 +9,7 @@ export const DPO: IndicatorConfig = {
   createIndicator: () => new DPOClass(20),
   description: 'Detrended Price Oscillator',
   details:
-    'DPO compares an earlier close with the current simple moving average. In this example, it subtracts the average of the last 20 closes from the close 11 candles ago. Use that earlier candle when comparing the reading with the price chart.',
+    'Strips the prevailing trend by comparing a displaced close against its surrounding average, exposing the short-term price cycle. Above zero the cycle trades above the average (bullish pressure), below zero beneath it (bearish pressure). Each reading describes the bar half an interval plus one bar back, not the latest candle.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'dpo',
   name: 'DPO',

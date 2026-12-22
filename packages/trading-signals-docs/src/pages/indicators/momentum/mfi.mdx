@@ -7,37 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Money Flow Index (MFI)
 
-MFI multiplies each candle's typical price (the average of its high, low and close) by its volume. It groups that money flow by whether the typical price rose or fell. A reading of 80 means 80% of the measured flow came from candles where the typical price rose.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {MFI} from 'trading-signals';
-
-const mfi = new MFI(14);
-for (const candle of candles) {
-  mfi.add({
-    high: Number(candle.high),
-    low: Number(candle.low),
-    close: Number(candle.close),
-    volume: Number(candle.volume),
-  });
-}
-
-console.log(mfi.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 15. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-32.579
-```
+A volume-weighted RSI: each candle's typical price is weighted by trading volume, so moves backed by heavy volume shift the index more than moves on thin volume. Values above 80 indicate overbought, below 20 indicate oversold.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare MFI across the two datasets.
+Pick a market regime to see how MFI(14) reacts:
 
 <IndicatorPageDemo category="momentum" id="mfi" />
+
+## Usage
+
+```ts twoslash
+import {MFI} from 'trading-signals';
+
+// MFI yields results once 15 inputs have been added
+const mfi = new MFI(14);
+```

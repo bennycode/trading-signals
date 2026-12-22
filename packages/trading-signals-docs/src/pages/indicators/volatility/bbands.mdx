@@ -7,36 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Bollinger Bands
 
-Bollinger Bands show how far prices spread around a moving average. In this example, `middle` is the average of the last 20 closing prices. The `upper` and `lower` bands sit two standard deviations above and below it. As the closes cluster together, the bands narrow.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {BollingerBands} from 'trading-signals';
-
-const bollingerBands = new BollingerBands(20, 2);
-for (const candle of candles) {
-  bollingerBands.add(Number(candle.close));
-}
-
-console.log(bollingerBands.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 20. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-{
-  "lower": 147.956,
-  "middle": 150.579,
-  "upper": 153.202
-}
-```
+Bollinger Bands
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare Bollinger Bands across the two datasets.
+Pick a market regime to see how Bollinger Bands(20) reacts:
 
 <IndicatorPageDemo category="volatility" id="bbands" />
+
+## Usage
+
+```ts twoslash
+import {BollingerBands} from 'trading-signals';
+
+// BollingerBands yields results once 20 inputs have been added
+const bollingerBands = new BollingerBands(20, 2);
+```

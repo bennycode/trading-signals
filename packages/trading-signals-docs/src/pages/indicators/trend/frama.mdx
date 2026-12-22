@@ -7,32 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Fractal Adaptive Moving Average (FRAMA)
 
-FRAMA changes the weight of the latest close based on how much the price ranges overlap. In this example, it compares two eight-candle ranges with the range of all 16 closes. When prices rise or fall steadily, the average follows them closely. When both halves cover the same range, the average changes more slowly.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {FRAMA} from 'trading-signals';
-
-const frama = new FRAMA(16);
-for (const candle of candles) {
-  frama.add(Number(candle.close));
-}
-
-console.log(frama.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 16. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-149.785
-```
+Measures the fractal dimension of the price curve over the interval and adapts its smoothing accordingly: it hugs prices almost one-to-one when they travel in a straight line and turns as sluggish as a 200-period average in dense congestion, flattening out whipsaws.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare FRAMA across the two datasets.
+Pick a market regime to see how FRAMA(16) reacts:
 
 <IndicatorPageDemo category="trend" id="frama" />
+
+## Usage
+
+```ts twoslash
+import {FRAMA} from 'trading-signals';
+
+// FRAMA yields results once 16 inputs have been added
+const frama = new FRAMA(16);
+```

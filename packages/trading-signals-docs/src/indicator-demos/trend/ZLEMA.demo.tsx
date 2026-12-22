@@ -9,7 +9,7 @@ export const ZLEMA: IndicatorConfig = {
   createIndicator: () => new ZLEMAClass(5),
   description: 'Zero-Lag Exponential Moving Average',
   details:
-    'ZLEMA adjusts each price before applying exponential smoothing. In this example, `ZLEMA(5)` adds the change over two candles to the latest close. If the close rose from 100 to 103, the average uses 106 for that update.',
+    'Cancels most of the EMA lag by amplifying the newest price with its gain over the price from half an interval ago before smoothing. Hugs turning points that a plain EMA reaches several bars later.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'zlema',
   name: 'ZLEMA',

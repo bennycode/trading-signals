@@ -7,32 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Percentage Volume Oscillator (PVO)
 
-The Percentage Volume Oscillator compares short and long exponential moving averages of volume. If the short average is 1,200 shares and the long average is 1,000, the result is 20. That means the short average is 20% higher.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {PVO} from 'trading-signals';
-
-const pvo = new PVO();
-for (const candle of candles) {
-  pvo.add(Number(candle.volume));
-}
-
-console.log(pvo.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 26. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-7.52625
-```
+The PPO applied to volume: divides the spread between the fast and slow volume EMA by the slow EMA. Readings above zero mean volume is expanding and lends conviction to the current move; crossings of the zero line mark a volume regime change.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare PVO across the two datasets.
+Pick a market regime to see how PVO(26) reacts:
 
 <IndicatorPageDemo category="volume" id="pvo" />
+
+## Usage
+
+```ts twoslash
+import {PVO} from 'trading-signals';
+
+// PVO yields results once 26 inputs have been added
+const pvo = new PVO();
+```

@@ -7,45 +7,24 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Waddah Attar Explosion (WAE)
 
-WAE combines momentum and volatility. The `trend` value tracks changes in [MACD](/indicators/momentum/macd). Compare `explosion`, the width of the [Bollinger Bands](/indicators/volatility/bbands), with `deadZone`, a threshold based on [ATR](/indicators/volatility/atr). The indicator uses the sign of `trend` to determine direction only when `explosion` exceeds `deadZone`.
+Waddah Attar Explosion
+
+## Live Demo
+
+Pick a market regime to see how WAE(21) reacts:
+
+<IndicatorPageDemo category="momentum" id="waddah-attar" />
 
 ## Usage
 
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
 ```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
 import {WaddahAttarExplosion} from 'trading-signals';
 
+// WaddahAttarExplosion yields results once 21 inputs have been added
 const waddahAttarExplosion = new WaddahAttarExplosion({
   atrInterval: 20,
   bandsInterval: 10,
   longInterval: 20,
   shortInterval: 10,
 });
-for (const candle of candles) {
-  waddahAttarExplosion.add({
-    high: Number(candle.high),
-    low: Number(candle.low),
-    close: Number(candle.close),
-  });
-}
-
-console.log(waddahAttarExplosion.getResult());
 ```
-
-In this sample, `getResult()` first returns a value on candle 21. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-{
-  "deadZone": 3.01058,
-  "explosion": 2.32359,
-  "trend": 2.11849
-}
-```
-
-## Live Demo
-
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare WAE across the two datasets.
-
-<IndicatorPageDemo category="momentum" id="waddah-attar" />

@@ -7,35 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Higher-Low Trailing Stop (HigherLowTrail)
 
-With a lookback of one candle, a low of 98 followed by a low of 100 confirms 98 as a possible stop. By default, `HigherLowTrail` only reports a new level if it exceeds the last one.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {HigherLowTrail} from 'trading-signals';
-
-const higherLowTrail = new HigherLowTrail({lookback: 1});
-for (const candle of candles) {
-  higherLowTrail.add({
-    high: Number(candle.high),
-    low: Number(candle.low),
-  });
-}
-
-console.log(higherLowTrail.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 5. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-152.77
-```
+Tracks a progressively rising stop-loss level by detecting one-sided pullback lows. Unlike a symmetric swing low, only right-side confirmation is required, so the trail responds faster. In monotonic mode (the default), the emitted level only ever rises.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare HigherLowTrail across the two datasets.
+Pick a market regime to see how HigherLowTrail(2) reacts:
 
 <IndicatorPageDemo category="trend" id="higher-low-trail" />
+
+## Usage
+
+```ts twoslash
+import {HigherLowTrail} from 'trading-signals';
+
+// HigherLowTrail yields results once 2 inputs have been added
+const higherLowTrail = new HigherLowTrail({lookback: 1});
+```

@@ -7,36 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Average True Range (ATR)
 
-ATR measures the size of price movements in the same units as the price. Each candle's [true range](/indicators/volatility/tr) takes the previous close into account, so a gap between candles can increase ATR even when the new candle's high and low are close together.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {ATR} from 'trading-signals';
-
-const atr = new ATR(14);
-for (const candle of candles) {
-  atr.add({
-    high: Number(candle.high),
-    low: Number(candle.low),
-    close: Number(candle.close),
-  });
-}
-
-console.log(atr.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 14. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-0.79021
-```
+Measures market volatility by analyzing the range of price movements. Higher values indicate higher volatility; useful for setting stop-loss levels.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare ATR across the two datasets.
+Pick a market regime to see how ATR(14) reacts:
 
 <IndicatorPageDemo category="volatility" id="atr" />
+
+## Usage
+
+```ts twoslash
+import {ATR} from 'trading-signals';
+
+// ATR yields results once 14 inputs have been added
+const atr = new ATR(14);
+```

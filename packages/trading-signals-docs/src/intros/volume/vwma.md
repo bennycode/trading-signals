@@ -1,1 +1,0 @@
-VWMA gives more weight to closing prices on candles with higher volume. If two candles close at 100 and 104 and the second has three times the volume of the first, the volume-weighted average is 103. An [SMA](/indicators/trend/sma) gives both closes equal weight and returns 102.

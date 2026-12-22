@@ -7,36 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Ultimate Oscillator (ULTOSC)
 
-The Ultimate Oscillator compares buying pressure with the true range over 7, 14 and 28 candles. It gives the shortest period four times the weight of the longest and the middle period twice the weight. The result ranges from 0 to 100.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {UltimateOscillator} from 'trading-signals';
-
-const ultimateOscillator = new UltimateOscillator();
-for (const candle of candles) {
-  ultimateOscillator.add({
-    high: Number(candle.high),
-    low: Number(candle.low),
-    close: Number(candle.close),
-  });
-}
-
-console.log(ultimateOscillator.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 29. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-51.2174
-```
+Blends buying pressure across three timeframes (7/14/28, weighted 4:2:1) to avoid the false divergences single-period oscillators produce. Values above 70 indicate overbought, below 30 indicate oversold.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare ULTOSC across the two datasets.
+Pick a market regime to see how ULTOSC(29) reacts:
 
 <IndicatorPageDemo category="momentum" id="ultosc" />
+
+## Usage
+
+```ts twoslash
+import {UltimateOscillator} from 'trading-signals';
+
+// UltimateOscillator yields results once 29 inputs have been added
+const ultimateOscillator = new UltimateOscillator();
+```

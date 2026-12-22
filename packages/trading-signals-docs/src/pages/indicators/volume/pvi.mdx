@@ -7,37 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Positive Volume Index (PVI)
 
-The Positive Volume Index starts at 1,000. It follows the percentage change in closing price only when volume rises from one candle to the next. A 2% price drop on higher volume takes the index from 1,000 to 980. If volume stays level or falls, the index stays unchanged.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {PVI} from 'trading-signals';
-
-const pvi = new PVI();
-for (const candle of candles) {
-  pvi.add({
-    high: Number(candle.high),
-    low: Number(candle.low),
-    close: Number(candle.close),
-    volume: Number(candle.volume),
-  });
-}
-
-console.log(pvi.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 1. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-987.063
-```
+Cumulative index starting at 1000 that compounds the percentage price change only on bars with rising volume — tracking what the crowd does on busy days. Read against its own long moving average: above suggests bull-market odds, below warns of a bear market.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare PVI across the two datasets.
+Pick a market regime to see how PVI(1) reacts:
 
 <IndicatorPageDemo category="volume" id="pvi" />
+
+## Usage
+
+```ts twoslash
+import {PVI} from 'trading-signals';
+
+// PVI yields results once 1 input has been added
+const pvi = new PVI();
+```

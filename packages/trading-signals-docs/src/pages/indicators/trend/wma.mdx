@@ -7,32 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Weighted Moving Average (WMA)
 
-A weighted moving average gives newer prices more weight. In this example, `WMA(5)` assigns the weights `1, 2, 3, 4, 5` from oldest to newest and divides the weighted sum by 15.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {WMA} from 'trading-signals';
-
-const wma = new WMA(5);
-for (const candle of candles) {
-  wma.add(Number(candle.close));
-}
-
-console.log(wma.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 5. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-149.62
-```
+Assigns linearly increasing weights to recent data points. The most recent price has the highest weight.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare WMA across the two datasets.
+Pick a market regime to see how WMA(5) reacts:
 
 <IndicatorPageDemo category="trend" id="wma" />
+
+## Usage
+
+```ts twoslash
+import {WMA} from 'trading-signals';
+
+// WMA yields results once 5 inputs have been added
+const wma = new WMA(5);
+```

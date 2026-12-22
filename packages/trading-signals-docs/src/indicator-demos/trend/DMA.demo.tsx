@@ -133,7 +133,7 @@ export const DMA: IndicatorConfig = {
   customRender: renderDMA,
   description: 'Dual Moving Average',
   details:
-    'DMA returns a short and a long moving average for the same prices. This example compares the last five closes with the last nine. When `short` rises above `long`, the more recent prices have the higher average.',
+    'Compares two moving averages. When the short MA crosses above the long MA, it signals a potential buy opportunity.',
   id: 'dma',
   name: 'DMA',
   type: 'custom',

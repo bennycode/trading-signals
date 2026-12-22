@@ -127,7 +127,7 @@ export const ChandelierExit: IndicatorConfig = {
   customRender: renderChandelierExit,
   description: 'Chandelier Exit',
   details:
-    'The Chandelier Exit uses the average true range (ATR) to calculate exit levels for long and short positions. By default, it subtracts three times the ATR from the highest high of the last 22 candles and adds the same distance to the lowest low.',
+    'A volatility-adjusted trailing stop: the long exit hangs three ATRs below the highest high of the lookback, the short exit mirrors it above the lowest low. Volatile markets get more room to breathe, quiet markets get a tighter stop.',
   id: 'chandelier-exit',
   name: 'Chandelier Exit',
   type: 'custom',

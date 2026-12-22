@@ -7,36 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Range Efficiency (ER)
 
-ER measures how much of a price range separates the first and last closes. If those closes differ by 3 and the full high-to-low range is 6, ER returns 0.5. You get the same value whether the price rose or fell.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {ER} from 'trading-signals';
-
-const er = new ER(14);
-for (const candle of candles) {
-  er.add({
-    high: Number(candle.high),
-    low: Number(candle.low),
-    close: Number(candle.close),
-  });
-}
-
-console.log(er.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 14. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-0.290672
-```
+Measures how much of the price range was directional movement versus noise. Returns a value between 0 and 1 — near 0 means choppy/range-bound, near 1 means strongly trending. Formula: |close_now − close_N_ago| / (highest_high − lowest_low).
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare ER across the two datasets.
+Pick a market regime to see how ER(14) reacts:
 
 <IndicatorPageDemo category="momentum" id="er" />
+
+## Usage
+
+```ts twoslash
+import {ER} from 'trading-signals';
+
+// ER yields results once 14 inputs have been added
+const er = new ER(14);
+```

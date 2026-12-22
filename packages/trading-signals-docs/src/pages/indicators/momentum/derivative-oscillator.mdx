@@ -7,32 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Derivative Oscillator (DOSC)
 
-The Derivative Oscillator smooths [RSI](/indicators/momentum/rsi) with two exponential moving averages, then subtracts a simple moving average of the smoothed RSI. A positive bar means the smoothed RSI is above its recent average.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {DerivativeOscillator} from 'trading-signals';
-
-const derivativeOscillator = new DerivativeOscillator();
-for (const candle of candles) {
-  derivativeOscillator.add(Number(candle.close));
-}
-
-console.log(derivativeOscillator.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 29. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-1.59747
-```
+Constance Brown’s histogram of a double smoothed RSI: the RSI is filtered through two EMAs and the plotted value is its distance from a simple moving average signal line — the MACD construction applied to the RSI. Readings above zero signal bullish momentum, below zero bearish momentum, and divergences from price warn of exhaustion.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare DOSC across the two datasets.
+Pick a market regime to see how DOSC(29) reacts:
 
 <IndicatorPageDemo category="momentum" id="derivative-oscillator" />
+
+## Usage
+
+```ts twoslash
+import {DerivativeOscillator} from 'trading-signals';
+
+// DerivativeOscillator yields results once 29 inputs have been added
+const derivativeOscillator = new DerivativeOscillator();
+```

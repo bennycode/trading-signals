@@ -8,8 +8,7 @@ export const WMA: IndicatorConfig = {
   color: '#10b981',
   createIndicator: () => new WMAClass(5),
   description: 'Weighted Moving Average',
-  details:
-    'A weighted moving average gives newer prices more weight. In this example, `WMA(5)` assigns the weights `1, 2, 3, 4, 5` from oldest to newest and divides the weighted sum by 15.',
+  details: 'Assigns linearly increasing weights to recent data points. The most recent price has the highest weight.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'wma',
   name: 'WMA',

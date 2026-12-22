@@ -9,7 +9,7 @@ export const ConnorsRSI: IndicatorConfig = {
   createIndicator: () => new ConnorsRSIClass(),
   description: 'Connors RSI',
   details:
-    'ConnorsRSI averages a 3-period RSI of closing prices, a 2-period RSI of the current streak of rising or falling closes, and the rank of the latest return. For example, the rank is 80 if the latest return beats 80 of the previous 100 returns.',
+    'ConnorsRSI averages three momentum readings: a 3-period RSI on closes, a 2-period RSI on the streak of consecutive up/down closes, and the percent rank of the one-bar return over the last 100 returns. Values above 90 indicate overbought, below 10 indicate oversold.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'connors-rsi',
   name: 'ConnorsRSI',

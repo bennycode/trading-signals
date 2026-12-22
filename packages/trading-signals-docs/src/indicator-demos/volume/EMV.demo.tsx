@@ -9,7 +9,7 @@ export const EMV: IndicatorConfig = {
   createIndicator: () => new EMVClass(14),
   description: 'Ease of Movement',
   details:
-    "Ease of Movement tracks how far the midpoint between each candle's high and low moves. A wider range or lower volume gives the same move more weight. In this example, a 14-period simple moving average smooths the readings.",
+    'Relates price change to volume to assess trend strength. Positive EMV means prices are advancing with ease, negative EMV means prices are declining easily. Uses SMA smoothing.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close', 'volume']}),
   id: 'emv',
   name: 'EMV',

@@ -9,7 +9,7 @@ export const NVI: IndicatorConfig = {
   createIndicator: () => new NVIClass(),
   description: 'Negative Volume Index',
   details:
-    'The Negative Volume Index starts at 1,000. It follows the percentage change in closing price only when volume falls from one candle to the next. If the close rises 2% on lower volume, an index of 1,000 becomes 1,020. If volume stays level or rises, the index stays unchanged.',
+    'Cumulative index that starts at 1000 and follows price changes only on falling-volume days, on the premise that "smart money" positions itself quietly while crowded high-volume days are noise. Traditionally read against its own one-year moving average rather than a fixed threshold.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close', 'volume']}),
   id: 'nvi',
   name: 'NVI',

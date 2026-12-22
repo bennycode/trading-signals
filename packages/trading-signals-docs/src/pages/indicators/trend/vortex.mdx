@@ -7,39 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Vortex Indicator
 
-VI+ measures the distance from the previous low to the current high. VI− measures the distance from the previous high to the current low. This example sums each set of distances over 14 candles and divides each sum by the total true range over the same period.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {VortexIndicator} from 'trading-signals';
-
-const vortexIndicator = new VortexIndicator(14);
-for (const candle of candles) {
-  vortexIndicator.add({
-    high: Number(candle.high),
-    low: Number(candle.low),
-    close: Number(candle.close),
-  });
-}
-
-console.log(vortexIndicator.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 15. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-{
-  "minus": 1.16047,
-  "plus": 0.779471
-}
-```
+Tracks upward and downward trend movement as two lines normalized by the true range. The upper line names the side in control; a crossover of VI+ and VI− suggests a trend change.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare Vortex Indicator across the two datasets.
+Pick a market regime to see how Vortex Indicator(14) reacts:
 
 <IndicatorPageDemo category="trend" id="vortex" />
+
+## Usage
+
+```ts twoslash
+import {VortexIndicator} from 'trading-signals';
+
+// VortexIndicator yields results once 15 inputs have been added
+const vortexIndicator = new VortexIndicator(14);
+```

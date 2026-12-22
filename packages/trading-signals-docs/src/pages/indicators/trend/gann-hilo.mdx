@@ -7,39 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Gann HiLo Activator
 
-Gann HiLo uses two simple moving averages. A close above the previous average of 13 highs selects the current average of 21 lows. A close below the previous average of 21 lows selects the current average of 13 highs. Otherwise, the line stays at its last value.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {GannHiLo} from 'trading-signals';
-
-const gannHiLo = new GannHiLo();
-for (const candle of candles) {
-  gannHiLo.add({
-    high: Number(candle.high),
-    low: Number(candle.low),
-    close: Number(candle.close),
-  });
-}
-
-console.log(gannHiLo.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 22. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-{
-  "line": 150.209,
-  "trend": "BEARISH"
-}
-```
+Robert Krausz built his Gann swing trading plans around this activator: it tracks a simple moving average of the highs and one of the lows, and the close picks which of the two is plotted. Closing above the previous average of the highs activates the average of the lows as rising support, closing below the previous average of the lows activates the average of the highs as falling resistance, and between the two averages the line freezes, so a pullback never loosens the stop.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare Gann HiLo Activator across the two datasets.
+Pick a market regime to see how Gann HiLo Activator(21) reacts:
 
 <IndicatorPageDemo category="trend" id="gann-hilo" />
+
+## Usage
+
+```ts twoslash
+import {GannHiLo} from 'trading-signals';
+
+// GannHiLo yields results once 21 inputs have been added
+const gannHiLo = new GannHiLo();
+```

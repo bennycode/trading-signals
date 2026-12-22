@@ -9,7 +9,7 @@ export const CMO: IndicatorConfig = {
   createIndicator: () => new CMOClass(14),
   description: 'Chande Momentum Oscillator',
   details:
-    'CMO compares the total gains and losses over the last 14 price changes. If gains and losses balance, you get 0. If gains are three times the losses, you get 50 on a scale from −100 to 100.',
+    'Relates the sum of gains to the sum of losses over the interval — faster and more symmetric than the RSI, oscillating between -100 and +100. Values above +50 indicate overbought, below -50 indicate oversold.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'cmo',
   name: 'CMO',

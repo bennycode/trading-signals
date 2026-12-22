@@ -132,7 +132,7 @@ export const VortexIndicator: IndicatorConfig = {
   customRender: renderVortexIndicator,
   description: 'Vortex Indicator',
   details:
-    'VI+ measures the distance from the previous low to the current high. VI− measures the distance from the previous high to the current low. This example sums each set of distances over 14 candles and divides each sum by the total true range over the same period.',
+    'Tracks upward and downward trend movement as two lines normalized by the true range. The upper line names the side in control; a crossover of VI+ and VI− suggests a trend change.',
   id: 'vortex',
   name: 'Vortex Indicator',
   type: 'custom',

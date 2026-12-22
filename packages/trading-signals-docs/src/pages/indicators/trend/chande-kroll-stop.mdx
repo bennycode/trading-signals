@@ -7,39 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Chande Kroll Stop
 
-The Chande Kroll Stop starts with the lowest low and highest high of the last 10 candles. It adds one average true range (ATR) to the low to estimate a long stop and subtracts one ATR from the high to estimate a short stop. By default, it returns the lowest long stop and highest short stop from the last nine estimates.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {ChandeKrollStop} from 'trading-signals';
-
-const chandeKrollStop = new ChandeKrollStop();
-for (const candle of candles) {
-  chandeKrollStop.add({
-    high: Number(candle.high),
-    low: Number(candle.low),
-    close: Number(candle.close),
-  });
-}
-
-console.log(chandeKrollStop.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 18. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-{
-  "longStop": 149.242,
-  "shortStop": 152.267
-}
-```
+Two volatility-adjusted trailing stops derived in two passes: a preliminary short stop hangs one ATR below the highest high, a preliminary long stop sits one ATR above the lowest low, and the final lines take the most conservative preliminary stop of the last nine bars. Price crossing below the long stop exits longs; price crossing above the short stop exits shorts.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare Chande Kroll Stop across the two datasets.
+Pick a market regime to see how Chande Kroll Stop(10) reacts:
 
 <IndicatorPageDemo category="trend" id="chande-kroll-stop" />
+
+## Usage
+
+```ts twoslash
+import {ChandeKrollStop} from 'trading-signals';
+
+// ChandeKrollStop yields results once 18 inputs have been added
+const chandeKrollStop = new ChandeKrollStop();
+```

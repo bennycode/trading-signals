@@ -1,38 +1,25 @@
 ---
 title: 'RMA'
-description: 'Relative Moving Average'
+description: "Relative Moving Average (Wilder's MA)"
 ---
 
 import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
-# Relative Moving Average (RMA)
+# Relative Moving Average (Wilder's MA) (RMA)
 
-Wilder's moving average starts with the first price and gives each new price a weight of `1 / interval`. In this example, `RMA(5)` gives the latest close 20% of the weight and the previous average 80%.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {RMA} from 'trading-signals';
-
-const rma = new RMA(5);
-for (const candle of candles) {
-  rma.add(Number(candle.close));
-}
-
-console.log(rma.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 5. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-149.816
-```
+Developed by J. Welles Wilder Jr., this smoothed moving average gives more weight to historical data, resulting in a smoother line.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare RMA across the two datasets.
+Pick a market regime to see how RMA(5) reacts:
 
 <IndicatorPageDemo category="trend" id="rma" />
+
+## Usage
+
+```ts twoslash
+import {RMA} from 'trading-signals';
+
+// RMA yields results once 5 inputs have been added
+const rma = new RMA(5);
+```

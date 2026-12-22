@@ -9,7 +9,7 @@ export const HTTrendline: IndicatorConfig = {
   createIndicator: () => new HTTrendlineClass(),
   description: 'Hilbert Transform Instantaneous Trendline',
   details:
-    'The HT Trendline uses a Hilbert transform to estimate how many candles make up a price cycle. It averages the closes over that many candles, then smooths the last four averages. The window changes as the estimated cycle length changes.',
+    'Measures the dominant market cycle with a Hilbert transform and averages price over exactly that many bars, cancelling the cycle component out of the series. What remains is the trend, tracked with less lag than a fixed-length moving average of comparable smoothness.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'ht-trendline',
   name: 'HT Trendline',

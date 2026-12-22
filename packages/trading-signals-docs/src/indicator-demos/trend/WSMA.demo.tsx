@@ -9,7 +9,7 @@ export const WSMA: IndicatorConfig = {
   createIndicator: () => new WSMAClass(5),
   description: "Wilder's Smoothed Moving Average",
   details:
-    "Wilder's smoothed moving average starts with a simple moving average. In this example, `WSMA(5)` averages the first five closes, then gives each new close 20% of the weight and the previous average 80%.",
+    'Similar to RMA, this is a smoothed moving average that reduces noise and provides a clearer view of the trend.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'wsma',
   name: 'WSMA',

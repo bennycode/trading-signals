@@ -7,39 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Donchian Channels
 
-Donchian Channels show the highest high and lowest low over a chosen number of candles, including the latest one. If the last 20 candles reached a high of 108 and a low of 96, `DonchianChannels(20)` returns `upper` at 108, `lower` at 96, and `middle` halfway between them at 102.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {DonchianChannels} from 'trading-signals';
-
-const donchianChannels = new DonchianChannels(20);
-for (const candle of candles) {
-  donchianChannels.add({
-    high: Number(candle.high),
-    low: Number(candle.low),
-  });
-}
-
-console.log(donchianChannels.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 20. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-{
-  "lower": 148.485,
-  "middle": 150.793,
-  "upper": 153.1
-}
-```
+Donchian Channels
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare Donchian Channels across the two datasets.
+Pick a market regime to see how Donchian Channels(20) reacts:
 
 <IndicatorPageDemo category="volatility" id="donchian-channels" />
+
+## Usage
+
+```ts twoslash
+import {DonchianChannels} from 'trading-signals';
+
+// DonchianChannels yields results once 20 inputs have been added
+const donchianChannels = new DonchianChannels(20);
+```

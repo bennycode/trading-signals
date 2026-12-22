@@ -7,40 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Keltner Channels
 
-Keltner Channels place two bands around an [exponential moving average](/indicators/trend/ema) of closing prices. By default, each band sits twice the [average true range](/indicators/volatility/atr) away from that average. If the 20-period EMA is 100 and the 10-period ATR is 3, the upper band is 106 and the lower band is 94.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {KeltnerChannels} from 'trading-signals';
-
-const keltnerChannels = new KeltnerChannels();
-for (const candle of candles) {
-  keltnerChannels.add({
-    high: Number(candle.high),
-    low: Number(candle.low),
-    close: Number(candle.close),
-  });
-}
-
-console.log(keltnerChannels.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 20. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-{
-  "lower": 148.793,
-  "middle": 150.306,
-  "upper": 151.82
-}
-```
+Keltner Channels
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare Keltner Channels across the two datasets.
+Pick a market regime to see how Keltner Channels(20) reacts:
 
 <IndicatorPageDemo category="volatility" id="keltner-channels" />
+
+## Usage
+
+```ts twoslash
+import {KeltnerChannels} from 'trading-signals';
+
+// KeltnerChannels yields results once 20 inputs have been added
+const keltnerChannels = new KeltnerChannels();
+```

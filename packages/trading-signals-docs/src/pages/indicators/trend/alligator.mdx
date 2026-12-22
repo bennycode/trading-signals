@@ -7,39 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Williams Alligator
 
-The Alligator compares three smoothed averages of the midpoint between each candle's high and low. By default, the jaw uses 13 candles, the teeth use 8, and the lips use 5. The indicator already shifts the lines forward by 8, 5, and 3 candles respectively.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {Alligator} from 'trading-signals';
-
-const alligator = new Alligator();
-for (const candle of candles) {
-  alligator.add({
-    high: Number(candle.high),
-    low: Number(candle.low),
-  });
-}
-
-console.log(alligator.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 21. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-{
-  "jaw": 151.219,
-  "lips": 150.134,
-  "teeth": 150.54
-}
-```
+Bill Williams reads the market as an alligator that sleeps, awakens and eats: three smoothed moving averages of the median price form its jaw (13 bars), teeth (8 bars) and lips (5 bars). Because each line is displaced forward by a different amount (8, 5 and 3 bars) and their alignment is the indicator, the displacement is applied internally — every value shown is the one its line produced that many bars earlier.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare Williams Alligator across the two datasets.
+Pick a market regime to see how Williams Alligator(21) reacts:
 
 <IndicatorPageDemo category="trend" id="alligator" />
+
+## Usage
+
+```ts twoslash
+import {Alligator} from 'trading-signals';
+
+// Alligator yields results once 21 inputs have been added
+const alligator = new Alligator();
+```

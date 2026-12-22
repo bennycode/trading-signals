@@ -9,7 +9,7 @@ export const TSI: IndicatorConfig = {
   createIndicator: () => new TSIClass(),
   description: 'True Strength Index',
   details:
-    'TSI smooths the price changes between consecutive closes and divides them by the equally smoothed size of those changes. A steady rise pushes the reading toward 100 and a steady fall toward −100. Alternating gains and losses of similar size tend to cancel out.',
+    'Double-smooths bar-to-bar price change with a long and a short EMA and divides it by the equally smoothed absolute change, bounding readings between -100 and +100. Above zero, buyers dominate; below zero, sellers dominate — zero-line crossings mark momentum changing sides.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'tsi',
   name: 'TSI',

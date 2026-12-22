@@ -9,7 +9,7 @@ export const AC: IndicatorConfig = {
   createIndicator: () => new ACClass(5, 34, 5),
   description: 'Accelerator Oscillator',
   details:
-    'AC compares the [Awesome Oscillator](/indicators/momentum/ao) with its own moving average. In this example, a positive reading means the latest AO value is above its five-period average, even if AO itself is still negative.',
+    'Shows acceleration or deceleration of the current driving force. Earlier signal of potential trend change than AO.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['high', 'low']}),
   id: 'ac',
   name: 'AC',

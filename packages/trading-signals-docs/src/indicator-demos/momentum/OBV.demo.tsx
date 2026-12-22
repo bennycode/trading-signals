@@ -8,8 +8,7 @@ export const OBV: IndicatorConfig = {
   color: '#14b8a6',
   createIndicator: () => new OBVClass(5),
   description: 'On-Balance Volume',
-  details:
-    "OBV keeps a running total of volume. Starting with the fifth candle in this example, it adds the candle's volume when the close rises, subtracts it when the close falls and leaves the total unchanged when the close stays the same.",
+  details: 'Cumulative volume-based indicator. Rising OBV with rising prices confirms uptrend.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close', 'volume']}),
   id: 'obv',
   name: 'OBV',

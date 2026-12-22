@@ -7,32 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Interquartile Range (IQR)
 
-The interquartile range measures the spread of the middle 50% of values. If the lower quartile is 98 and the upper quartile is 104, the result is 6. An unusually high or low price has less influence on this measure than on standard deviation.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {IQR} from 'trading-signals';
-
-const iqr = new IQR(13);
-for (const candle of candles) {
-  iqr.add(Number(candle.close));
-}
-
-console.log(iqr.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 13. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-0.8375
-```
+Statistical measure of variability showing the middle 50% of data. Robust measure of spread that is less sensitive to outliers than standard deviation.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare IQR across the two datasets.
+Pick a market regime to see how IQR(13) reacts:
 
 <IndicatorPageDemo category="volatility" id="iqr" />
+
+## Usage
+
+```ts twoslash
+import {IQR} from 'trading-signals';
+
+// IQR yields results once 13 inputs have been added
+const iqr = new IQR(13);
+```

@@ -7,36 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Range Expansion Index (REI)
 
-REI compares each candle's high and low with those from two candles earlier. It uses earlier highs, lows and closes to filter those changes. Positive values mean upward moves outweigh downward ones after filtering.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {REI} from 'trading-signals';
-
-const rei = new REI(5);
-for (const candle of candles) {
-  rei.add({
-    high: Number(candle.high),
-    low: Number(candle.low),
-    close: Number(candle.close),
-  });
-}
-
-console.log(rei.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 13. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-5.23707
-```
+Measures range expansion to identify potential breakouts.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare REI across the two datasets.
+Pick a market regime to see how REI(5) reacts:
 
 <IndicatorPageDemo category="momentum" id="rei" />
+
+## Usage
+
+```ts twoslash
+import {REI} from 'trading-signals';
+
+// REI yields results once 13 inputs have been added
+const rei = new REI(5);
+```

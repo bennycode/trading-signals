@@ -9,7 +9,7 @@ export const DeMarker: IndicatorConfig = {
   createIndicator: () => new DeMarkerClass(),
   description: 'DeMarker Indicator',
   details:
-    'DeMarker compares increases in candle highs with decreases in candle lows over 14 periods. A reading near 1 means higher highs account for most of the movement. If highs never rise and lows never fall, the indicator returns 0.5.',
+    'Weighs how far each candle pushes above the previous high against how far it dips below the previous low, averaged over the interval. Thomas DeMark designed it to read intra-bar extremes instead of closes, producing an oscillator between 0 and 1: readings of 0.7 or above flag an overbought market, 0.3 or below an oversold one, and a dead market reads neutral (0.5).',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['high', 'low']}),
   id: 'demarker',
   name: 'DeMarker',

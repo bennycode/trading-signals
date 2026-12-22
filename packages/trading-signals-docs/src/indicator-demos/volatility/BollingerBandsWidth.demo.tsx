@@ -9,7 +9,7 @@ export const BollingerBandsWidth: IndicatorConfig = {
   createIndicator: () => new BollingerBandsWidthClass(new BollingerBands(20, 2)),
   description: 'Bollinger Bands Width',
   details:
-    'Bollinger Bands Width measures the gap between the outer bands relative to the middle band. If the bands sit at 105, 100, and 95, the gap is 10. Dividing by the middle value of 100 gives a reading of 0.1, or 10%.',
+    'Measures the width between the upper and lower Bollinger Bands relative to the middle band. Useful for identifying squeezes and potential breakouts.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'bbw',
   name: 'BBW',

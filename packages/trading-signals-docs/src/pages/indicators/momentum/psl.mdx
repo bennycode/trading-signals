@@ -7,32 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Psychological Line (PSL)
 
-PSL counts how often a candle closes higher than the previous one. If 9 of the last 12 closes rose, PSL returns 75. A one-cent rise counts just as much as a one-dollar rise.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {PSL} from 'trading-signals';
-
-const psl = new PSL();
-for (const candle of candles) {
-  psl.add(Number(candle.close));
-}
-
-console.log(psl.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 13. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-41.6667
-```
+Measures crowd sentiment as the percentage of the last 12 bars that closed above their previous close. Readings of 75 or above indicate overbought, 25 or below indicate oversold — the conventional bands on the Asian trading platforms where the indicator (also known as PSY) is a standard.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare PSL across the two datasets.
+Pick a market regime to see how PSL(12) reacts:
 
 <IndicatorPageDemo category="momentum" id="psl" />
+
+## Usage
+
+```ts twoslash
+import {PSL} from 'trading-signals';
+
+// PSL yields results once 13 inputs have been added
+const psl = new PSL();
+```

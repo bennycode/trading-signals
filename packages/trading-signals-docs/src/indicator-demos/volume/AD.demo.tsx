@@ -9,7 +9,7 @@ export const AD: IndicatorConfig = {
   createIndicator: () => new ADClass(),
   description: 'Accumulation/Distribution',
   details:
-    'AD keeps a running total of volume weighted by where each candle closes within its range. If a candle trades from 100 to 104 on 1,000 shares, a close at 104 adds 1,000 to AD. A close at 102 leaves it unchanged, and a close at 100 subtracts 1,000.',
+    'Uses the relationship between close price and high-low range, weighted by volume, to measure money flow. Rising AD confirms an uptrend, falling AD confirms a downtrend.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close', 'volume']}),
   id: 'ad',
   name: 'AD',

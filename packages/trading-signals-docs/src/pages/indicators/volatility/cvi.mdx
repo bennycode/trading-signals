@@ -7,35 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Chaikin Volatility
 
-Chaikin Volatility measures how much the smoothed range between each candle's high and low has changed. In this example, a reading of 25 means the range's exponential moving average is 25% larger than it was 10 candles ago.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {CVI} from 'trading-signals';
-
-const cvi = new CVI(10);
-for (const candle of candles) {
-  cvi.add({
-    high: Number(candle.high),
-    low: Number(candle.low),
-  });
-}
-
-console.log(cvi.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 20. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
--15.1761
-```
+Smooths the candle range (high minus low) and reports how much that smoothed range has grown or shrunk over the lookback, in percent. Positive readings mean volatility is expanding, negative readings a calming market, so a zero-cross flags a volatility regime change. Marc Chaikin reads it together with price direction: a volatility spike while prices fall often marks panic selling near a bottom, while fading volatility during rising prices points to a maturing uptrend.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare Chaikin Volatility across the two datasets.
+Pick a market regime to see how Chaikin Volatility(10) reacts:
 
 <IndicatorPageDemo category="volatility" id="cvi" />
+
+## Usage
+
+```ts twoslash
+import {CVI} from 'trading-signals';
+
+// CVI yields results once 20 inputs have been added
+const cvi = new CVI(10);
+```

@@ -8,8 +8,7 @@ export const DX: IndicatorConfig = {
   color: '#84cc16',
   createIndicator: () => new DXClass(14),
   description: 'Directional Movement Index',
-  details:
-    'DX measures the imbalance between upward and downward movement on a scale from 0 to 100. Equal movement in both directions gives 0. Movement entirely in one direction gives 100. ADX smooths these readings over time.',
+  details: 'Measures the strength of directional movement. The ADX is derived from smoothing the DX values over time.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['high', 'low', 'close']}),
   id: 'dx',
   name: 'DX',

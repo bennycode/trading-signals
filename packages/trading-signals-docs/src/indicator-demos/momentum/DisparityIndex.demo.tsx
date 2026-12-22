@@ -9,7 +9,7 @@ export const DisparityIndex: IndicatorConfig = {
   createIndicator: () => new DisparityIndexClass(14),
   description: 'Disparity Index',
   details:
-    'The Disparity Index measures the gap between the latest close and its moving average as a percentage of that average. If the 14-period average is 100 and the close is 103, the index reads 3.',
+    'Measures how far the close has stretched above or below its own moving average, expressed as a percentage of that average. Above zero the close trades above its average (bullish pressure), below zero beneath it (bearish pressure). Extreme readings flag an over-extended move that is prone to snap back toward the average.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'disparity-index',
   name: 'DI',

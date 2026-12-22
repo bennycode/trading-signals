@@ -7,40 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Acceleration Bands (ABANDS)
 
-Acceleration Bands adjust each candle's high upward and its low downward before averaging them. A wider range relative to the price produces a larger adjustment. In this example, `20` sets the number of candles to average and `4` controls the size of the adjustment. The middle band is the [simple moving average](/indicators/trend/sma) of the unadjusted closes.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {AccelerationBands} from 'trading-signals';
-
-const accelerationBands = new AccelerationBands(20, 4);
-for (const candle of candles) {
-  accelerationBands.add({
-    high: Number(candle.high),
-    low: Number(candle.low),
-    close: Number(candle.close),
-  });
-}
-
-console.log(accelerationBands.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 20. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-{
-  "lower": 148.861,
-  "middle": 150.579,
-  "upper": 152.444
-}
-```
+Acceleration Bands
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare ABANDS across the two datasets.
+Pick a market regime to see how ABANDS(20) reacts:
 
 <IndicatorPageDemo category="volatility" id="abands" />
+
+## Usage
+
+```ts twoslash
+import {AccelerationBands} from 'trading-signals';
+
+// AccelerationBands yields results once 20 inputs have been added
+const accelerationBands = new AccelerationBands(20, 4);
+```

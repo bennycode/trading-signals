@@ -7,35 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Accelerator Oscillator (AC)
 
-AC compares the [Awesome Oscillator](/indicators/momentum/ao) with its own moving average. In this example, a positive reading means the latest AO value is above its five-period average, even if AO itself is still negative.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {AC} from 'trading-signals';
-
-const ac = new AC(5, 34, 5);
-for (const candle of candles) {
-  ac.add({
-    high: Number(candle.high),
-    low: Number(candle.low),
-  });
-}
-
-console.log(ac.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 38. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-0.114985
-```
+Shows acceleration or deceleration of the current driving force. Earlier signal of potential trend change than AO.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare AC across the two datasets.
+Pick a market regime to see how AC(38) reacts:
 
 <IndicatorPageDemo category="momentum" id="ac" />
+
+## Usage
+
+```ts twoslash
+import {AC} from 'trading-signals';
+
+// AC yields results once 38 inputs have been added
+const ac = new AC(5, 34, 5);
+```

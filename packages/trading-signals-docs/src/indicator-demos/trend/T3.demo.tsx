@@ -9,7 +9,7 @@ export const T3: IndicatorConfig = {
   createIndicator: () => new T3Class(5),
   description: 'Tillson T3 Moving Average',
   details:
-    'T3 passes prices through six exponential moving averages in sequence and combines the last four results. The `volumeFactor` controls the weights in that combination. It defaults to 0.7, and the indicator needs only prices as input.',
+    'Applies Tim Tillson’s "generalized DEMA" three times — a weighted blend of six cascaded EMAs — producing a curve that is smoother than an EMA yet turns with less lag. The volume factor (default 0.7) steers it between a plain EMA (0) and a full DEMA (1).',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 't3',
   name: 'T3',

@@ -7,32 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Know Sure Thing (KST)
 
-KST combines smoothed price changes over 10, 15, 20 and 30 periods. The 30-period change gets four times the weight of the 10-period change, so the combined reading can be positive even when the shortest one is negative.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {KST} from 'trading-signals';
-
-const kst = new KST();
-for (const candle of candles) {
-  kst.add(Number(candle.close));
-}
-
-console.log(kst.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 45. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
--13.9841
-```
+Martin Pring's Know Sure Thing blends the smoothed percentage rate of change of four timeframes, weighting the longer ones more heavily. Readings above zero mean bullish momentum confirmed across timeframes, readings below zero mean bearish momentum; zero-line crossings signal momentum shifts.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare KST across the two datasets.
+Pick a market regime to see how KST(45) reacts:
 
 <IndicatorPageDemo category="momentum" id="kst" />
+
+## Usage
+
+```ts twoslash
+import {KST} from 'trading-signals';
+
+// KST yields results once 45 inputs have been added
+const kst = new KST();
+```

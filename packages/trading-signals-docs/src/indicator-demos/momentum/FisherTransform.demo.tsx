@@ -9,7 +9,7 @@ export const FisherTransform: IndicatorConfig = {
   createIndicator: () => new FisherTransformClass(10),
   description: 'Fisher Transform',
   details:
-    "The Fisher Transform tracks the midpoint between each candle's high and low. It compares the latest midpoint with the range of the last ten midpoints and amplifies changes near the extremes. Use the previous reading as a signal line.",
+    "Reshapes prices into a nearly Gaussian distribution by locating each bar's midpoint within the recent high-low range, turning reversals into sharp peaks and troughs around the zero line. The prior bar's value doubles as the classic signal line.",
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['high', 'low']}),
   id: 'fisher',
   name: 'Fisher Transform',

@@ -9,7 +9,7 @@ export const IMI: IndicatorConfig = {
   createIndicator: () => new IMIClass(),
   description: 'Intraday Momentum Index',
   details:
-    "IMI measures each candle's change from open to close. It adds the gains and losses separately over 14 candles and reports the gains as a percentage of the total movement. A reading of 75 means gains account for three quarters of that movement.",
+    'Applies the RSI recipe to candle bodies: sums the open-to-close gains of up candles and losses of down candles over an interval, expressing buying pressure as a share of total pressure. Values above 70 indicate overbought, below 30 indicate oversold.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['open', 'high', 'low', 'close']}),
   id: 'imi',
   name: 'IMI',

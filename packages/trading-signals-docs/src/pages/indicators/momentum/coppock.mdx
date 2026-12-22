@@ -7,32 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Coppock Curve
 
-The Coppock Curve adds the percentage changes over 14 and 11 periods, then smooths the sum with a 10-period weighted moving average. The original calculation uses monthly candles. Here each period represents one hour.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {CoppockCurve} from 'trading-signals';
-
-const coppockCurve = new CoppockCurve();
-for (const candle of candles) {
-  coppockCurve.add(Number(candle.close));
-}
-
-console.log(coppockCurve.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 24. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
--2.53191
-```
+A long-term momentum oscillator designed for monthly bars: it adds a 14-period and an 11-period rate of change and smooths the sum with a 10-period weighted moving average. Readings above zero signal bullish momentum; the classic buy signal is an upturn from below zero after a major bottom.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare Coppock Curve across the two datasets.
+Pick a market regime to see how Coppock Curve(24) reacts:
 
 <IndicatorPageDemo category="momentum" id="coppock" />
+
+## Usage
+
+```ts twoslash
+import {CoppockCurve} from 'trading-signals';
+
+// CoppockCurve yields results once 24 inputs have been added
+const coppockCurve = new CoppockCurve();
+```

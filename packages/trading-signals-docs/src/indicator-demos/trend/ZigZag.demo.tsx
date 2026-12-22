@@ -9,7 +9,7 @@ export const ZigZag: IndicatorConfig = {
   createIndicator: () => new ZigZagClass({deviation: 5}),
   description: 'ZigZag Indicator',
   details:
-    'ZigZag tracks highs and lows and reports a turning point when the price reverses far enough. For example, after a rise from 100 to 110, a 5% deviation puts the reversal threshold at 109.50. If the next candle makes no new high and falls below 109.50, the indicator returns the earlier peak of 110.',
+    'Filters out minor price movements by connecting significant pivot highs and lows. A new pivot is only confirmed once price reverses by at least the configured percentage (deviation).',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['high', 'low']}),
   id: 'zigzag',
   name: 'ZigZag',

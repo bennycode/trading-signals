@@ -9,7 +9,7 @@ export const CCI: IndicatorConfig = {
   createIndicator: () => new CCIClass(20),
   description: 'Commodity Channel Index',
   details:
-    "CCI starts with the average of each candle's high, low and close. It measures how far this typical price sits from its 20-period average, accounting for how widely prices usually vary. The default thresholds are 100 and −100.",
+    'Measures deviation from the average price. Readings above +100 suggest overbought, below -100 suggest oversold.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'cci',
   name: 'CCI',

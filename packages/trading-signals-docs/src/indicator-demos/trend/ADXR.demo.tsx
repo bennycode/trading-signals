@@ -9,7 +9,7 @@ export const ADXR: IndicatorConfig = {
   createIndicator: () => new ADXRClass(14),
   description: 'Average Directional Movement Index Rating',
   details:
-    'ADXR smooths trend strength by averaging two ADX readings. In this example, `ADXR(14)` uses the oldest and newest readings in a window of 14. If those readings are 20 and 30, the result is 25.',
+    'Averages the current ADX with its reading from one interval earlier, smoothing out ADX spikes. Wilder used it to rate how trendy a market is: high ratings mark instruments in sustained trends, low ratings mark directionless ones. Like the ADX, it measures only trend strength, never direction.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['high', 'low', 'close']}),
   id: 'adxr',
   name: 'ADXR',

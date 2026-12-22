@@ -7,9 +7,9 @@ export const RMA: IndicatorConfig = {
   chartTitle: 'RMA (5)',
   color: '#f59e0b',
   createIndicator: () => new RMAClass(5),
-  description: 'Relative Moving Average',
+  description: "Relative Moving Average (Wilder's MA)",
   details:
-    "Wilder's moving average starts with the first price and gives each new price a weight of `1 / interval`. In this example, `RMA(5)` gives the latest close 20% of the weight and the previous average 80%.",
+    'Developed by J. Welles Wilder Jr., this smoothed moving average gives more weight to historical data, resulting in a smoother line.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'rma',
   name: 'RMA',

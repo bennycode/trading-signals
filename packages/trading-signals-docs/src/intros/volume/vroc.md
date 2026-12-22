@@ -1,1 +1,0 @@
-VROC measures the percentage change in trading volume. With `VROC(14)`, a reading of `25` means the latest candle had 25% more volume than the candle 14 periods earlier. You only need the volume of each candle for this calculation.

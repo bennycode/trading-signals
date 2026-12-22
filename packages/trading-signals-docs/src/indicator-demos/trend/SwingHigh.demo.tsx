@@ -9,7 +9,7 @@ export const SwingHigh: IndicatorConfig = {
   createIndicator: () => new SwingHighClass({lookback: SwingLookback.BILL_WILLIAMS}),
   description: 'Swing High Detector',
   details:
-    'A swing high is a candle with a higher high than its neighbors on both sides. With a lookback of two, the highs `100, 102, 105, 103, 101` confirm 105 as a swing high only when the fifth candle arrives.',
+    'Detects symmetric pivot highs (fractal pivots). A candle is confirmed as a swing high once the configured number of candles on each side print strictly lower highs. Commonly used to mark resistance and breakout targets.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['high', 'close']}),
   id: 'swing-high',
   name: 'SwingHigh',

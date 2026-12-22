@@ -9,7 +9,7 @@ export const ZScore: IndicatorConfig = {
   createIndicator: () => new ZScoreClass(20),
   description: 'Z-Score',
   details:
-    'A Z-score tells you how many standard deviations the latest value sits above or below the average, including that value in the calculation. If the average is 100 and the standard deviation is 2, a close of 96 gives a score of -2.',
+    'Number of standard deviations the current value sits from the average of the window it closes. Readings above 2 or below -2 mark unusually high or low values.',
   getTableColumns: indicator => buildTableColumns({indicator, inputs: ['close']}),
   id: 'zscore',
   name: 'ZSCORE',

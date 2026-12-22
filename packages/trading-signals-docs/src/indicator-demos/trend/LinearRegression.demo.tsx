@@ -9,7 +9,7 @@ export const LinearRegression: SingleIndicatorConfig<LinearRegressionClass> = {
   createIndicator: () => new LinearRegressionClass(14),
   description: 'Linear Regression',
   details:
-    'Linear regression fits a straight line to the last 14 closes in this example. The `slope` is the change in the fitted price per candle. The `intercept` is the fitted price at the first candle, and `prediction` extends the line one candle beyond the window.',
+    'Fits a straight line to recent prices using least-squares. The prediction is the point on the line at the latest bar; the slope indicates trend direction and strength.',
   getTableColumns: indicator =>
     buildTableColumns({
       extra: [

@@ -7,32 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Hull Moving Average (HMA)
 
-The Hull moving average combines weighted moving averages (WMAs) to reduce lag. In this example, `HMA(14)` doubles the seven-period WMA and subtracts the 14-period WMA. It then smooths the difference with a three-period WMA.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {HMA} from 'trading-signals';
-
-const hma = new HMA(14);
-for (const candle of candles) {
-  hma.add(Number(candle.close));
-}
-
-console.log(hma.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 16. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-149.794
-```
+Solves the classic moving average dilemma: smoothing adds lag, and lag-reduction adds noise. The HMA amplifies recent price action and smooths the result over the square root of the interval — tracking price nearly in real time while staying smooth.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare HMA across the two datasets.
+Pick a market regime to see how HMA(14) reacts:
 
 <IndicatorPageDemo category="trend" id="hma" />
+
+## Usage
+
+```ts twoslash
+import {HMA} from 'trading-signals';
+
+// HMA yields results once 16 inputs have been added
+const hma = new HMA(14);
+```

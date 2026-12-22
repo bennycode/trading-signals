@@ -7,39 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # SuperTrend
 
-SuperTrend returns a trend direction and a price level based on the average true range (ATR). In an uptrend, the level trails below the price. A close below that level switches the trend to bearish and moves the line above the price. A close above the upper line reverses the switch.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {SuperTrend} from 'trading-signals';
-
-const superTrend = new SuperTrend();
-for (const candle of candles) {
-  superTrend.add({
-    high: Number(candle.high),
-    low: Number(candle.low),
-    close: Number(candle.close),
-  });
-}
-
-console.log(superTrend.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 10. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-{
-  "supertrend": 151.281,
-  "trend": "BEARISH"
-}
-```
+Answers the one question a trend follower keeps asking: which side of the market to be on right now. It plots a single ATR-based band that trails below price in an uptrend and above it in a downtrend, and because the band only ratchets in the direction of the trend, it doubles as a volatility-adjusted trailing stop. The line flips sides only when the close breaks through the active band, so a flip marks a potential trend reversal.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare SuperTrend across the two datasets.
+Pick a market regime to see how SuperTrend(10) reacts:
 
 <IndicatorPageDemo category="trend" id="supertrend" />
+
+## Usage
+
+```ts twoslash
+import {SuperTrend} from 'trading-signals';
+
+// SuperTrend yields results once 10 inputs have been added
+const superTrend = new SuperTrend();
+```

@@ -2,18 +2,18 @@ import type {UtilityInfoConfig} from './types';
 
 export const otherUtilities: UtilityInfoConfig[] = [
   {
-    description: 'Find the first quartile, median, or third quartile of a series.',
+    description: 'Returns a single quartile (Q1, median, or Q3) from a dataset',
     details:
-      'Pass 0.25 for the first quartile, 0.5 for the median, or 0.75 for the third quartile. For closing prices of 100, 102, and 104, the median is 102.',
+      'Pass `0.25` for the first quartile (Q1, 25th percentile), `0.5` for the median (Q2), or `0.75` for the third quartile (Q3, 75th percentile). Useful for measuring spread and detecting outliers (e.g. computing the interquartile range as `Q3 − Q1`).',
     id: 'quartile',
     kind: 'info',
     name: 'getQuartile',
     signature: 'getQuartile(values: number[], q: 0.25 | 0.5 | 0.75): number',
   },
   {
-    description: 'Divide a price range into evenly spaced levels.',
+    description: 'Generates price grid levels for grid trading strategies',
     details:
-      'Three arithmetic levels from 100 to 110 give you 100, 105, and 110. Geometric spacing uses equal percentage changes. Set tickSize to round each price to a trading increment.',
+      'Splits a price range into `levels` evenly spaced points between `lower` and `upper`. Choose `arithmetic` for equal price steps or `geometric` for equal percentage steps. An optional `tickSize` rounds each level to a tradable increment. Used by grid trading strategies that place buy/sell orders at fixed intervals.',
     id: 'grid',
     kind: 'info',
     name: 'getGrid',
@@ -21,9 +21,9 @@ export const otherUtilities: UtilityInfoConfig[] = [
       "getGrid({ lower, upper, levels, spacing, tickSize? }): number[]\n// spacing: 'arithmetic' | 'geometric'",
   },
   {
-    description: 'Calculate a position size from a risk budget and a stop price.',
+    description: 'Sizes a position so that being stopped out costs a fixed share of the account',
     details:
-      'With a $10,000 account, a 1% budget allows for a $100 loss. An entry at $50 and a stop at $47.50 put $2.50 per share at risk, giving 40 shares before fees or slippage. Check available cash and the broker’s quantity limits separately.',
+      "The distance between `entryPrice` and `stopPrice` is the risk per unit, so a tighter stop yields a larger position for the same risk budget. Works for longs and shorts, since only the distance between the two prices matters. The result is fractional (a position can be `0.0431 BTC`), so round it to the exchange's step size before ordering. See [Risk Management](/basics/risk-management) for the reasoning.",
     id: 'position-size',
     kind: 'info',
     name: 'getPositionSize',
@@ -31,9 +31,9 @@ export const otherUtilities: UtilityInfoConfig[] = [
       'getPositionSize(accountValue: number, riskPercent: number, entryPrice: number, stopPrice: number): number',
   },
   {
-    description: 'Count consecutive price increases or decreases.',
+    description: 'Returns the lengths and percentage moves of continuous up- or down-streaks in a price series',
     details:
-      "For prices of 100, 102, 104, and 103, the upward streak lasts two moves and gains 4%. Pass 'up' to find rising streaks or 'down' to find falling ones.",
+      'Walks the price series and groups consecutive moves in the same direction. Pass `up` to keep uptrends, `down` for downtrends. Each returned `Streak` reports the number of consecutive moves and the total percentage change across the streak. Useful for momentum analysis and indicators that need streak length as input (e.g. Connors RSI).',
     id: 'streaks',
     kind: 'info',
     name: 'getStreaks',
@@ -41,21 +41,21 @@ export const otherUtilities: UtilityInfoConfig[] = [
       "getStreaks(prices: number[], keepSide: 'up' | 'down'): Streak[]\n// type Streak = { length: number; percentage: number }",
   },
   {
-    description: 'Check the day of the week in a specific time zone.',
+    description: 'Boolean helpers that test whether a date falls on a given weekday in a specific timezone',
     details:
-      "At 01:00 UTC on a Monday in January, it is still Sunday in New York. Pass 'America/New_York' to isSunday to check that date in the exchange’s time zone. Omit the date to check the current time.",
+      'Each helper takes an IANA timezone identifier (e.g. `"America/New_York"`, `"Europe/London"`) and an optional `Date` (defaults to now). Useful for filtering strategies by trading session or analysing day-of-week effects without pulling in a heavy date library.',
     id: 'weekday-helpers',
     kind: 'info',
     name: 'isMonday / isTuesday / …',
     signature: 'isMonday(timezone: string, date?: Date): boolean\n// also: isTuesday, isWednesday, …, isSunday',
   },
   {
-    description: 'Keep a fixed number of the latest values in an array.',
+    description: 'Appends or replaces the last value in a bounded ring buffer',
     details:
-      'Start with [98, 100, 102] and set maxLength to 3. Appending 104 removes and returns 98. Set replace to true to update the last value in place. If no value leaves the array, the function returns null.',
+      'Helper used when implementing custom indicators. Pass `replace: false` to append a new value, `replace: true` to overwrite the most recent one (for streaming/live candles). When the array would exceed `maxLength`, the oldest element is shifted out and returned; otherwise the function returns `null`.',
     id: 'push-update',
     kind: 'info',
     name: 'pushUpdate',
-    signature: 'pushUpdate<T>({ array, item, maxLength, replace }: PushUpdateOptions<T>): T | null | undefined',
+    signature: 'pushUpdate<T>(array: T[], replace: boolean, item: T, maxLength: number): T | null | undefined',
   },
 ];

@@ -7,35 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Quantitative Qualitative Estimation (QQE)
 
-QQE gives you a smoothed [RSI](/indicators/momentum/rsi) and a trailing line that adjusts to changes in RSI. When `rsiMa` is above `trailingStop`, the indicator reports a bullish signal. When it falls below, the signal turns bearish.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {QQE} from 'trading-signals';
-
-const qqe = new QQE({fastFactor: 2.618, rsiInterval: 6, smoothInterval: 3});
-for (const candle of candles) {
-  qqe.add(Number(candle.close));
-}
-
-console.log(qqe.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 30. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-{
-  "rsiMa": 40.9047,
-  "trailingStop": 31.0849
-}
-```
+Smooths the RSI into a calmer line and trails a volatility-based stop behind it — the SuperTrend construction applied to the RSI instead of price. The side the smoothed RSI takes of its trailing stop names the momentum direction; a flip of the stop line marks a momentum reversal.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare QQE across the two datasets.
+Pick a market regime to see how QQE(30) reacts:
 
 <IndicatorPageDemo category="momentum" id="qqe" />
+
+## Usage
+
+```ts twoslash
+import {QQE} from 'trading-signals';
+
+// QQE yields results once 30 inputs have been added
+const qqe = new QQE({fastFactor: 2.618, rsiInterval: 6, smoothInterval: 3});
+```

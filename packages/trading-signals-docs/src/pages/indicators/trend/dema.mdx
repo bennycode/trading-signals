@@ -7,32 +7,19 @@ import {IndicatorPageDemo} from '../../../components/IndicatorPageDemo';
 
 # Double Exponential Moving Average (DEMA)
 
-DEMA combines two exponential moving averages. It calculates an EMA of the closing prices, smooths that EMA a second time, then subtracts the second average from twice the first to reduce lag.
-
-## Usage
-
-Run `npm install trading-signals @typedtrader/candles` to try this example with hourly Procter & Gamble (PG) candles.
-
-```ts twoslash
-import {sidewaysPgCandles as candles} from '@typedtrader/candles';
-import {DEMA} from 'trading-signals';
-
-const dema = new DEMA(5);
-for (const candle of candles) {
-  dema.add(Number(candle.close));
-}
-
-console.log(dema.getResult());
-```
-
-In this sample, `getResult()` first returns a value on candle 5. Here's the result after all 154 candles, rounded to six significant digits.
-
-```json
-149.538
-```
+Reduces lag by applying EMA twice, providing faster signals than standard EMA while maintaining smoothness.
 
 ## Live Demo
 
-Select **Sideways (PG)** to follow the example, then switch to **Downtrend (MSFT)** to compare DEMA across the two datasets.
+Pick a market regime to see how DEMA(5) reacts:
 
 <IndicatorPageDemo category="trend" id="dema" />
+
+## Usage
+
+```ts twoslash
+import {DEMA} from 'trading-signals';
+
+// DEMA yields results once 5 inputs have been added
+const dema = new DEMA(5);
+```
