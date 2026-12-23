@@ -95,6 +95,37 @@ For example, to protect an existing AAPL position with a 5% stop-loss and 10% ta
 /strategyAdd @typedtrader/strategy-protected 1 AAPL,USD {"stopLossPct":"5","takeProfitPct":"10"}
 ```
 
+### Controlling the bot from a terminal
+
+A running bot also takes actions as JSON, from the machine or container it runs in. This lists the strategies and buys one share:
+
+```bash
+npm run -s control -- '{"action":"strategy.list"}'
+npm run -s control -- '{"action":"order.place","account":1,"pair":"NET/USD","side":"BUY","size":"1","limit":"180"}'
+```
+
+The result is printed as JSON. A failure goes to stderr with exit code 1. The action can also come from stdin.
+
+| Action            | Fields besides `action`                                                |
+| ----------------- | ---------------------------------------------------------------------- |
+| `account.list`    |                                                                        |
+| `balances`        | `account`                                                              |
+| `holdings`        | `account`                                                              |
+| `quote`           | `account`, `pair`                                                      |
+| `candles`         | `account`, `pair`, optional `interval` (`"1h"`) and `count`            |
+| `orders`          | `account`, optional `pair`                                             |
+| `order.place`     | `account`, `pair`, `side`, `size`, optional `limit` and `dryRun`       |
+| `order.cancel`    | `account`, `pair`, `orderId`                                           |
+| `strategy.list`   |                                                                        |
+| `strategy.add`    | `account`, `strategy`, optional `config`, `pair` if it trades one pair |
+| `strategy.start`  | `id`                                                                   |
+| `strategy.remove` | `id`                                                                   |
+
+- There is no dialog to confirm an order in, so everything that trades on a live account needs `"live": true` as well. An order with `"dryRun": true` is only previewed.
+- Unknown fields are refused, so a misspelled `dryRun` does not place an order.
+- The bot listens on a Unix socket that only its own user can open, not on a network port. `TYPEDTRADER_CONTROL_SOCKET` moves the socket, which is needed to run two bots on one machine.
+- Actions run for the first user in `TELEGRAM_OWNER_IDS`.
+
 ## Motivation
 
 The "@typedtrader/messaging" library provides a way to interact with your trading bots through messaging platforms. It's designed for traders who want to monitor and control their automated trading systems remotely without exposing public APIs.

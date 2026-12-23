@@ -26,6 +26,8 @@ import {
   watchList,
   watchRemove,
 } from './command/index.js';
+import {listenForControl} from './control/controlSocket.js';
+import {runControlAction} from './control/runControlAction.js';
 import {initializeDatabase} from './database/initializeDatabase.js';
 import {logger} from './logger.js';
 import nodemailer from 'nodemailer';
@@ -290,9 +292,16 @@ export async function startServer() {
     logger.error({err: error}, 'Error starting report scheduler');
   });
 
+  // ponytail: acts for the first owner only, add a user to the action once several owners keep accounts.
+  const ownerId = process.env.TELEGRAM_OWNER_IDS?.split(',')[0]?.trim();
+  const control = ownerId
+    ? listenForControl(json => runControlAction(json, `telegram:${ownerId}`, lifecycle.strategyMonitor))
+    : undefined;
+
   // Graceful shutdown
   const shutdown = async () => {
     try {
+      control?.close();
       lifecycle.watchMonitor.stop();
       await lifecycle.strategyMonitor.stop();
       lifecycle.reportScheduler.stop();

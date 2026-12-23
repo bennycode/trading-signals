@@ -1,7 +1,7 @@
 import {TradingPair} from '@typedtrader/exchange';
 import {createStrategy, getAccountStrategyNames, getStrategyNames, isAccountStrategy} from 'trading-strategies';
 import {ACCOUNT_WIDE, pairLabel} from '../../command/strategy/pairLabel.js';
-import {assertAccountStrategyFits} from '../../command/strategy/strategyAdd.js';
+import {assertAccountStrategyFits} from '../../service/addStrategy.js';
 import {Account} from '../../database/models/Account.js';
 import {Strategy} from '../../database/models/Strategy.js';
 import {logger} from '../../logger.js';
