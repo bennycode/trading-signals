@@ -1,5 +1,5 @@
 import {ms} from 'ms';
-import {AlpacaAPI} from '@typedtrader/exchange';
+import {getAlpacaApi} from '../../broker/getAlpacaApi.js';
 import {createReport, getAvailableReportNames, reportRequiresAccount, resolveReportConfig} from 'trading-strategies';
 import {Account} from '../../database/models/Account.js';
 import {Report} from '../../database/models/Report.js';
@@ -64,9 +64,7 @@ export const reportAdd = async (
   const configJson = JSON.stringify(config);
 
   try {
-    const api = account
-      ? new AlpacaAPI({apiKey: account.apiKey, apiSecret: account.apiSecret, usePaperTrading: account.isPaper})
-      : undefined;
+    const api = account ? getAlpacaApi(userId, account.id) : undefined;
     const report = createReport(reportName, config, api);
 
     if (!intervalMs) {

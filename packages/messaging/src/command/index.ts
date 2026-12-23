@@ -15,6 +15,7 @@ export {strategyConfig} from './strategy/strategyConfig.js';
 export {strategyCopy} from './strategy/strategyCopy.js';
 export {strategyList} from './strategy/strategyList.js';
 export {strategyRemove} from './strategy/strategyRemove.js';
+export {strategyStart} from './strategy/strategyStart.js';
 export {strategyState} from './strategy/strategyState.js';
 export {watchAdd} from './watch/watchAdd.js';
 export {watchList} from './watch/watchList.js';

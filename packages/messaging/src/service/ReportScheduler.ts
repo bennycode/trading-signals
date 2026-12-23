@@ -1,8 +1,8 @@
-import {AlpacaAPI} from '@typedtrader/exchange';
+import type {AlpacaAPI} from '@typedtrader/exchange';
 import {createReport, reportRequiresAccount} from 'trading-strategies';
+import {getAlpacaApi} from '../broker/getAlpacaApi.js';
 import {Report, type ReportAttributes} from '../database/models/Report.js';
 import {logger} from '../logger.js';
-import {getAccountOrError} from '../validation/getAccountOrError.js';
 import type {PlatformDispatcher} from './PlatformDispatcher.js';
 
 interface ScheduledReport {
@@ -108,8 +108,7 @@ export class ReportScheduler {
     let api: AlpacaAPI | undefined;
     if (reportRequiresAccount(row.reportName)) {
       try {
-        const account = getAccountOrError(row.userId, row.accountId);
-        api = new AlpacaAPI({apiKey: account.apiKey, apiSecret: account.apiSecret, usePaperTrading: account.isPaper});
+        api = getAlpacaApi(row.userId, row.accountId);
       } catch (error) {
         logger.warn(
           {accountId: row.accountId, err: error, reportId: row.id, userId: row.userId},

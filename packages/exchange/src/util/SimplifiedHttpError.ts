@@ -13,7 +13,9 @@ export class SimplifiedHttpError extends Error {
     const statusText = params.statusText ?? 'Unknown Error';
     const url = withoutQuery(params.url) ?? 'Unknown URL';
     const bodyText = typeof params.data === 'string' ? params.data : JSON.stringify(params.data);
-    super(`${status} ${statusText} at ${url}: ${bodyText}`);
+    // A proxy's HTML error page says nothing the status does not, and users read this message.
+    const isHtml = /^\s*</.test(bodyText ?? '');
+    super(`${status} ${statusText} at ${url}${isHtml ? '' : `: ${bodyText}`}`);
     this.name = 'SimplifiedHttpError';
     this.status = status;
     this.data = params.data;

@@ -15,7 +15,7 @@ export const strategyState = async (request: string, userId: string) => {
     const header = `State for strategy "${strategyId}" (${row.strategyName} on ${pairLabel(row)}):`;
 
     if (!row.state) {
-      return `${header}\n\n_No state persisted yet._`;
+      return `${header}\n\nNo state persisted yet.`;
     }
 
     const pretty = JSON.stringify(JSON.parse(row.state), null, 2);

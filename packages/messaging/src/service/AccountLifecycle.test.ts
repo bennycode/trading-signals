@@ -1,6 +1,6 @@
 import {AlpacaBrokerMock, getAuthenticatedBrokerClient, TradingPair, type Candle} from '@typedtrader/exchange';
 import Big from 'big.js';
-import {BuyOnce, SP500HeatmapReport} from 'trading-strategies';
+import {AtrTrail, BuyOnce, SP500HeatmapReport} from 'trading-strategies';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {getAccountBrokerClient, getVerifiedBrokerAccountId} from '../broker/getAccountBrokerClient.js';
 import {accountAdd} from '../command/account/accountAdd.js';
@@ -134,6 +134,21 @@ describe('AccountLifecycle', {concurrent: false}, () => {
 
     expect(await adding).toContain('not found');
     expect(Account.findByUserId(userId)).toEqual([]);
+  });
+
+  it('says that stops stay at the broker when it removes a strategy that leaves them there', async () => {
+    const {account, lifecycle, remove} = setup();
+    createStrategy(account.id);
+    expect(await remove()).not.toContain('stay at the broker');
+
+    const other = createAccount('trailed');
+    Strategy.create({
+      accountId: other.id,
+      config: '{"atrMultiple":3,"symbols":["NET"]}',
+      pair: '*',
+      strategyName: AtrTrail.NAME,
+    });
+    expect(await accountRemove(String(other.id), userId, lifecycle)).toContain('stay at the broker');
   });
 
   it('detaches the strategy, watch and stop-fill listeners before the database cascades', async () => {
