@@ -150,7 +150,7 @@ These are not in any of the reference implementations and should stay out:
    - `packages/exchange/README.md` — the broker table and the list of per-broker READMEs.
    - `packages/exchange/src/broker/<broker>/README.md` — its credentials, paper mode, market data, trade-offs and limitations.
    - `README.md` (repository root) — the broker-agnostic execution bullet, the `@typedtrader/exchange` row, and the mermaid diagram.
-   - `packages/trading-signals-docs/src/pages/index.mdx` — the prose list of brokers and the mermaid diagram.
+   - `packages/trading-signals-docs/src/pages/index.mdx` and `src/pages/guides/brokers.mdx` — the list of supported brokers and the connection guide.
    - `packages/trading-signals-docs/src/pages/basics/glossary.mdx` — the broker examples.
    - `packages/exchange-cli` — `BROKERS` in `cliBroker.ts`, `brokerName` in `parseCliArgs.ts`, the `--broker` help text, and the README.
    - `packages/messaging` — `EXCHANGES` in `accountAddWizard.ts` (with credential labels when they are not an API key pair) and the README's Brokers section.

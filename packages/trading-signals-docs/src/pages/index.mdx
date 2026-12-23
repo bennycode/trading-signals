@@ -1,45 +1,12 @@
-import {PackageGrid} from '../components/PackageGrid';
+import {SmaWindow} from '../components/SmaWindow';
 
 # Typed Trader
 
-Typed Trader is a monorepo that gives you all the puzzle pieces for building a successful trading bot. You choose which pieces you need: just the strategies, just candle data for testing, or just the indicators to run technical analysis.
+**A complete TypeScript toolkit for building, testing, and operating automated trading bots.** You can use individual libraries or combine them into a full trading system.
 
-Every piece connects to the others, and every piece works in isolation. Use the famous [trading-signals](https://www.npmjs.com/package/trading-signals) library inside your own trading framework. Take only the [exchange package](https://www.npmjs.com/package/@typedtrader/exchange) to connect your own bot to brokers like Alpaca, Trading 212 or Interactive Brokers. Or grab the [candle datasets](https://github.com/bennycode/trading-signals/tree/main/packages/candles) to experiment with backtesting.
+## 1. Technical analysis
 
-You can even build your very own strategy, based on indicators, news, or API calls to other sources, and run it with the [trading-strategies](https://www.npmjs.com/package/trading-strategies) package. It is compatible with the exchange layer, so the same strategy can also trade live. On top of it all, the [messaging package](https://github.com/bennycode/trading-signals/tree/main/packages/messaging) gives you a remote control: start your trading logic straight from Telegram.
-
-And this documentation site is not just documentation. It offers full [backtesting capabilities](/backtest), too.
-
-## The Building Blocks
-
-```mermaid
-graph TD
-    messaging["@typedtrader/messaging (Chatbot)"]
-
-    messaging --> session["AccountRuntime (online: runs strategies on a broker account)"]
-    website["Visual Backtester (this site)"] --> backtest["BacktestExecutor (offline: replays historical candles on an AccountRuntime)"]
-
-    session --> strategies["trading-strategies"]
-    session --> exchange["@typedtrader/exchange"]
-    backtest --> strategies
-    backtest --> exchange
-
-    strategies --> signals["trading-signals"]
-
-    signals --> SMA
-    signals --> EMA
-    signals --> BBANDS["Bollinger Bands"]
-    signals --> more["..."]
-
-    exchange --> Alpaca
-    exchange --> T212["Trading 212"]
-    exchange --> IBKR["Interactive Brokers"]
-    exchange --> more-exchanges["..."]
-```
-
-## Take It Into Code
-
-The site is a window into a set of open-source, fully-typed TypeScript packages. What you see in the demos is exactly what you get in code:
+[trading-signals](https://www.npmjs.com/package/trading-signals) provides **over 120 technical indicators** with zero runtime dependencies. Start with a [simple moving average (SMA)](/indicators/trend/sma) that tracks the last three closing prices.
 
 ```bash
 npm install trading-signals
@@ -48,38 +15,60 @@ npm install trading-signals
 ```ts twoslash
 import {SMA} from 'trading-signals';
 
-const sma = new SMA(5);
-
-sma.add(81);
-sma.add(24);
-sma.add(75);
-sma.add(21);
-sma.add(34);
-
-console.log(sma.getResult()); // 47
-```
-
-### Indicators on Larger Timeframes
-
-A strategy receives 1-minute candles. To run an indicator on hourly or daily bars, wrap it in a `BatchedIndicator` from the [trading-strategies](https://www.npmjs.com/package/trading-strategies) package. It batches the candles and only feeds completed bars to the indicator:
-
-```ts
-import {ms} from 'ms';
-import {SMA} from 'trading-signals';
-import {BatchedIndicator} from 'trading-strategies';
-
 const sma = new SMA(3);
-const hourly = new BatchedIndicator('1h', sma, bar => bar.close.toNumber());
 
-// Seed the SMA with the last 3 finished hourly bars
-hourly.warmUp(await market.getRecentCandles(pair, sma.getRequiredInputs(), ms('1h')));
-hourly.getResult();
-// Feed new candles until the `add` method returns a result
-const hourlyResult = hourly.add(candle);
+sma.updates([99, 101, 98, 100, 102]);
+console.log(sma.getResult()); // 100
+
+sma.add(104);
+console.log(sma.getResult()); // 102
 ```
 
-<PackageGrid />
+The **period** is the number of closing prices in the average. Calling `sma.add(104)` moves the three-price window one step to the right. Try a different period to see which price drops out.
+
+<SmaWindow />
+
+You can also [compare indicator types](/basics/indicator-types) or try the interactive demos for [RSI](/indicators/momentum/rsi), [Average True Range](/indicators/volatility/atr), and [Chaikin Money Flow](/indicators/volume/cmf).
+
+## 2. Trading strategies
+
+A strategy turns indicator readings into decisions. In this example, buy one share when the price closes below the SMA. Once you hold the share, sell it when the price closes above the SMA.
+
+| Candle | Close | Three-period SMA | Decision                         |
+| ------ | ----- | ---------------- | -------------------------------- |
+| 1      | 99    | —                | Wait for two more prices         |
+| 2      | 101   | —                | Wait for one more price          |
+| 3      | 98    | 99.33            | Request a buy                    |
+| 4      | 100   | 99.67            | Request a sell if the buy filled |
+
+[Write the strategy in TypeScript](/guides/strategies) and see how it gets each candle and tells the trading engine when to place an order.
+
+## 3. Backtesting and optimization
+
+Replay historical candles to see which orders would have filled and how the account balance changed. Then compare several SMA periods and test the best ones on candles you kept out of the search.
+
+[Run the AMD backtest](/guides/strategies#2-backtest-the-strategy) with the sample data in the repository. You can run the whole example without a broker account.
+
+## 4. Broker connectivity
+
+The `Broker` interface lets you use the same strategy with **Alpaca, Trading 212, or Interactive Brokers**. You can choose a separate market data provider. For example, [use Alpaca's free IEX feed with a Trading 212 paper account](/guides/brokers).
+
+## 5. Telegram-controlled trading bot
+
+Use Telegram as a [remote control for your bot](/guides/brokers#4-control-the-bot-from-telegram) without exposing a public website. The bot fetches messages from Telegram and accepts commands only in private chats from the users you authorize. Send `/help` to see what's available.
+
+## 6. Developer tools
+
+With [`trading-signals-cli`](https://github.com/bennycode/trading-signals/tree/main/packages/trading-signals-cli) installed, you can calculate the same SMA from your terminal.
+
+```bash
+echo '[99, 101, 98, 100, 102, 104]' | trading-signals-cli sma 3
+```
+
+The JSON output includes `"result":102`, the average of the last three prices.
+
+Use [`@typedtrader/exchange-cli`](https://github.com/bennycode/trading-signals/tree/main/packages/exchange-cli) to inspect a broker account or stream candles. For calculations such as percentage changes, try the [utility functions](/indicators/utilities).
 
 ---
 
-_Typed Trader is for research and education — nothing here is financial advice._
+_Typed Trader is for research and education. Nothing here is financial advice._
