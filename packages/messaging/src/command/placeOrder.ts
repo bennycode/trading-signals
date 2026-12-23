@@ -1,5 +1,4 @@
-import type {TradingPair} from '@typedtrader/exchange';
-import {OrderSide} from '@typedtrader/exchange';
+import {submitOrder, type OrderSide, type TradingPair} from '@typedtrader/exchange';
 import {getAccountBrokerClient} from '../broker/getAccountBrokerClient.js';
 import {getAccountOrError} from '../validation/getAccountOrError.js';
 
@@ -24,28 +23,12 @@ export const placeOrder = async (params: PlaceOrderParams) => {
   try {
     const account = getAccountOrError(params.userId, params.accountId);
 
-    const client = getAccountBrokerClient(account);
+    const {limitPrice, pair, quantity, side} = params;
+    const order = await submitOrder(getAccountBrokerClient(account), pair, {limit: limitPrice, side, size: quantity});
+    const price = limitPrice === undefined ? '' : ` @ ${limitPrice} ${pair.counter}`;
 
-    const sideLabel = params.side === OrderSide.BUY ? 'BUY' : 'SELL';
-
-    if (params.limitPrice === undefined) {
-      const order = await client.placeMarketOrder(params.pair, {
-        side: params.side,
-        size: params.quantity,
-        sizeInCounter: false,
-      });
-
-      // The venue's own size, which a broker that caps the decimals of a quantity may have reduced.
-      return `Placed MARKET ${sideLabel} (${order.id}) for ${order.size} ${params.pair.base} on "${account.name}"`;
-    }
-
-    const order = await client.placeLimitOrder(params.pair, {
-      price: params.limitPrice,
-      side: params.side,
-      size: params.quantity,
-    });
-
-    return `Placed LIMIT ${sideLabel} (${order.id}) for ${order.size} ${params.pair.base} @ ${params.limitPrice} ${params.pair.counter} on "${account.name}"`;
+    // The venue's own size, which a broker that caps the decimals of a quantity may have reduced.
+    return `Placed ${order.type} ${side} (${order.id}) for ${order.size} ${pair.base}${price} on "${account.name}"`;
   } catch (error) {
     if (error instanceof Error) {
       return `Error placing order: ${error.message}`;

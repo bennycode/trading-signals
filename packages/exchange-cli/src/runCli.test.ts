@@ -489,7 +489,10 @@ describe('runCli', {concurrent: false}, () => {
 
     const result = await run(['buy', 'AAPL', '2', '--dry-run', ...flags]);
     expect(result).toMatchObject({json: {dryRun: true, estimatedNotional: new Big(notional)}});
-    expect(broker.estimateFee).toHaveBeenCalledWith(PAIR, type, new Big(notional));
+    expect(broker.estimateFee).toHaveBeenCalledWith(PAIR, type, new Big(notional), {
+      price: new Big(notional).div(2),
+      size: new Big(2),
+    });
     expect(broker.placeMarketOrder).not.toHaveBeenCalled();
     expect(broker.placeLimitOrder).not.toHaveBeenCalled();
   });
@@ -524,14 +527,20 @@ describe('runCli', {concurrent: false}, () => {
   it('accepts a limit preview exactly at the minimum order value', async () => {
     const {broker, run} = setup();
     expect(await run(['buy', 'AAPL', '0.1', '--dry-run', '--limit', '10'])).toMatchObject({json: {dryRun: true}});
-    expect(broker.estimateFee).toHaveBeenCalledWith(PAIR, OrderType.LIMIT, new Big(1));
+    expect(broker.estimateFee).toHaveBeenCalledWith(PAIR, OrderType.LIMIT, new Big(1), {
+      price: new Big(10),
+      size: new Big('0.1'),
+    });
   });
 
   it('does not apply the limit-price increment to a market-price estimate', async () => {
     const {broker, run} = setup();
     broker.getLatestCandle.mockResolvedValue({...CANDLE, close: '100.001'});
     expect(await run(['buy', 'AAPL', '1', '--dry-run'])).toMatchObject({json: {dryRun: true}});
-    expect(broker.estimateFee).toHaveBeenCalledWith(PAIR, OrderType.MARKET, new Big('100.001'));
+    expect(broker.estimateFee).toHaveBeenCalledWith(PAIR, OrderType.MARKET, new Big('100.001'), {
+      price: new Big('100.001'),
+      size: new Big(1),
+    });
   });
 
   it('allows a limit price when no positive price increment is configured', async () => {
