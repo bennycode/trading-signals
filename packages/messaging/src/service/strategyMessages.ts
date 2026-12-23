@@ -36,6 +36,6 @@ export function unconfirmedStop(row: StrategyAttributes, error: unknown, stopErr
     row,
     error,
     `stopped due to an error, but its orders could not be confirmed cancelled (${String(stopError)})`,
-    `Check the open orders at the broker, then remove it with /strategyRemove ${row.id}`
+    `Check the open orders with /orderList ${row.accountId}, then remove it with /strategyRemove ${row.id}`
   );
 }

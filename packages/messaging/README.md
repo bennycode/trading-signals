@@ -46,6 +46,8 @@ Command names are case-insensitive — `/reportAdd`, `/reportadd`, and `/REPORTA
 | `/health`         | Show the CPU and memory use of the machine and the bot   |
 | `/holdings`       | Show what each account holds, with value and profit      |
 | `/myAddress`      | Show your address/ID on the current platform             |
+| `/orderCancel`    | Cancel an open order, which a strategy may place again   |
+| `/orderList`      | List open orders, except those for an amount of money    |
 | `/price`          | Get the latest closing price for a trading pair          |
 | `/sellLimit`      | Sell at a limit price, after a confirmation              |
 | `/sellMarket`     | Sell at the market price, after a confirmation           |

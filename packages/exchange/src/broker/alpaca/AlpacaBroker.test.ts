@@ -117,6 +117,35 @@ describe('AlpacaBroker', {concurrent: false}, () => {
     });
   });
 
+  describe('listOpenOrders', () => {
+    it('lists the orders of every instrument under its own pair', async () => {
+      const resting = {
+        client_order_id: 'client',
+        limit_price: '10',
+        notional: null,
+        qty: '1',
+        side: AlpacaOrderSide.BUY,
+        stop_price: null,
+        type: 'limit',
+      };
+      mockMethods.getOrders.mockResolvedValue([
+        {...resting, asset_class: AlpacaAssetClass.US_EQUITY, id: 'a', symbol: 'NET'},
+        {...resting, asset_class: AlpacaAssetClass.CRYPTO, id: 'b', symbol: 'BTC/USD'},
+      ]);
+
+      const orders = await exchange.listOpenOrders();
+
+      expect(orders.map(order => [order.id, order.pair.asString('/')])).toEqual([
+        ['a', 'NET/USD'],
+        ['b', 'BTC/USD'],
+      ]);
+      expect(mockMethods.getOrders, 'Alpaca returns only 50 orders unless asked for more').toHaveBeenCalledWith({
+        limit: 500,
+        status: 'open',
+      });
+    });
+  });
+
   describe('listHoldings', () => {
     it('values positions, naming a coin without its dollar suffix', async () => {
       mockMethods.getPositions.mockResolvedValue([

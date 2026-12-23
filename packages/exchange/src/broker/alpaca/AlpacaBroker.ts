@@ -394,6 +394,18 @@ export class AlpacaBroker extends Broker implements CandleFeed {
   }
 
   /**
+   * ponytail: one page of up to 500 orders, follow Alpaca's cursor if an account ever holds more.
+   *
+   * @see https://docs.alpaca.markets/reference/getallorders
+   */
+  override async listOpenOrders(): Promise<PendingOrder[]> {
+    const orders = await this.#alpacaAPI.getOrders({limit: 500, status: 'open'});
+    return orders.map(order =>
+      AlpacaBrokerMapper.toOpenOrder(order, AlpacaBrokerMapper.symbolToPair(order.symbol, order.asset_class))
+    );
+  }
+
+  /**
    * @see https://docs.alpaca.markets/reference/getallorders
    */
   async getFills(pair: TradingPair): Promise<Fill[]> {
