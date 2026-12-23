@@ -1,4 +1,4 @@
-import {TradingPair} from '@typedtrader/exchange';
+import {getQuote, TradingPair} from '@typedtrader/exchange';
 import {getAccountBrokerClient} from '../broker/getAccountBrokerClient.js';
 import {assertId} from '../validation/assertId.js';
 import {getAccountOrError} from '../validation/getAccountOrError.js';
@@ -21,12 +21,9 @@ export const price = async (request: string, userId: string) => {
     const account = getAccountOrError(userId, accountId);
 
     const pair = TradingPair.fromString(pairPart, ',');
-    const client = getAccountBrokerClient(account);
+    const quote = await getQuote(getAccountBrokerClient(account), pair);
 
-    const smallestInterval = client.getSmallestInterval();
-    const candle = await client.getLatestCandle(pair, smallestInterval);
-
-    return `Closing price of "${pair.base}": ${candle.close} ${pair.counter} (${candle.openTimeInISO})`;
+    return `Closing price of "${pair.base}": ${quote.price} ${pair.counter} (${quote.time})`;
   } catch (error) {
     if (error instanceof Error) {
       return `Error fetching price: ${error.message}`;

@@ -1,7 +1,8 @@
 import type {Context} from 'grammy';
 import {z} from 'zod';
-import {OrderSide, TradingPair} from '@typedtrader/exchange';
+import {getQuote, OrderSide, TradingPair} from '@typedtrader/exchange';
 import {getAccountBrokerClient} from '../../broker/getAccountBrokerClient.js';
+import {describeCost} from '../../command/describeCost.js';
 import {placeOrder} from '../../command/placeOrder.js';
 import {Account} from '../../database/models/Account.js';
 import {inlineKeyboard, type InlineButton, type WizardContext, type WizardConversation} from './shared.js';
@@ -206,20 +207,24 @@ async function buildTradeConfirmation(
 
   const actionLabel = buildTradeActionLabel(args.cmd, pair, args.quantity, args.limitPrice);
 
+  const client = getAccountBrokerClient(account);
   /*
    * Fetch current price as confirmation context. Failure is non-fatal —
    * the user still sees the action and can confirm without the price hint.
    */
   let priceContext = '';
   try {
-    const client = getAccountBrokerClient(account);
-    const candle = await client.getLatestCandle(pair, client.getSmallestInterval());
-    priceContext = `\nCurrent ~${candle.close} ${pair.counter}`;
+    priceContext = `\nCurrent ~${(await getQuote(client, pair)).price} ${pair.counter}`;
   } catch {
     // Ignore — price context is best-effort.
   }
 
-  const text = `${actionLabel}\nAccount: ${account.name}${priceContext}\n\nProceed?`;
+  const cost = await describeCost(client, pair, {
+    limit: args.limitPrice,
+    side: tradeCommandShape(args.cmd).side,
+    size: args.quantity,
+  });
+  const text = `${actionLabel}\nAccount: ${account.name}${priceContext}\n${cost}\n\nProceed?`;
   const keyboard = inlineKeyboard([
     [
       {callback_data: 'trade:cnf:y', text: '✓ Yes, place order'},

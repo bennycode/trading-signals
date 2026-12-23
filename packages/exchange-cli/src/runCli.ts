@@ -5,6 +5,9 @@ import {
   TradingPair,
   getFilledBaseAmount,
   getGicsSector,
+  previewOrder,
+  runBrokerAction,
+  submitOrder,
   type PendingStopLimitOrder,
   type PendingStopOrder,
 } from '@typedtrader/exchange';
@@ -12,7 +15,7 @@ import {DEFAULT_ATR_TRAIL_MULTIPLE, classifyAtrMultiple} from 'trading-strategie
 import {DEFAULT_STOP_LIMIT_ATR_MULTIPLE, planStop, planTrail, previewDistance, readTrueRange} from './cliStop.js';
 import {BROKERS, createCliBroker, type Instrument} from './cliBroker.js';
 import {formatHealthReport, scoreChartHealth} from './cliHealth.js';
-import {placeCliOrder, waitForOrder} from './cliOrders.js';
+import {waitForOrder} from './cliOrders.js';
 import {runSmokeChecks} from './cliSmoke.js';
 import {parseCliArgs} from './parseCliArgs.js';
 import {streamEvents} from './streamEvents.js';
@@ -53,7 +56,7 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
         await broker.verifyCredentials();
         return {json: {broker: BROKERS[key].id, environment: values.live ? 'live' : 'paper', ok: true}};
       case 'balances':
-        return {json: await broker.listBalances()};
+        return {json: await runBrokerAction(broker, {action: 'balances'})};
       case 'time':
         return {json: {time: await broker.getTime()}};
       case 'instruments': {
@@ -93,12 +96,10 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
     }
     const pair = new TradingPair(ticker, counter);
     switch (command) {
-      case 'quote': {
-        const candle = await broker.getLatestCandle(pair, broker.getSmallestInterval());
-        return {json: {base: pair.base, counter: pair.counter, price: candle.close, time: candle.openTimeInISO}};
-      }
+      case 'quote':
+        return {json: await runBrokerAction(broker, {action: 'quote', pair})};
       case 'candles':
-        return {json: await broker.getRecentCandles(pair, count, interval)};
+        return {json: await runBrokerAction(broker, {action: 'candles', count, interval, pair})};
       case 'health': {
         /*
          * Left unnamed, an S&P 500 member is measured against the SPDR fund of its GICS sector. Those
@@ -120,13 +121,12 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
       case 'rules':
         return {json: await broker.getTradingRules(pair)};
       case 'orders':
-        return {json: await broker.getOpenOrders(pair)};
+        return {json: await runBrokerAction(broker, {action: 'orders', pair})};
       case 'fills':
         return {json: await broker.getFills(pair)};
       case 'buy':
       case 'sell': {
         const request = {
-          dryRun: values.dryRun,
           limit: values.limit,
           side: command === 'buy' ? OrderSide.BUY : OrderSide.SELL,
           size: argument(args, 1, 'order size'),
@@ -134,7 +134,9 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
         const atrMultiple = command === 'buy' ? values.stopAtr : undefined;
 
         if (atrMultiple === undefined) {
-          return {json: await placeCliOrder(broker, pair, request)};
+          return {
+            json: await runBrokerAction(broker, {action: 'order.place', dryRun: values.dryRun, pair, ...request}),
+          };
         }
 
         /*
@@ -149,7 +151,7 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
 
         if (values.dryRun) {
           // The preview's own rule checks come first, so a rejected order says why it was rejected.
-          const preview = await placeCliOrder(broker, pair, request);
+          const preview = await previewOrder(broker, pair, request);
           const planned = await readTrueRange(broker, pair);
 
           return {
@@ -167,11 +169,7 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
         }
 
         const trueRange = await readTrueRange(broker, pair);
-        const order = await placeCliOrder(broker, pair, request);
-
-        if (!('id' in order)) {
-          throw new Error('The order was previewed rather than placed, so there is nothing to protect.');
-        }
+        const order = await submitOrder(broker, pair, request);
 
         const {fill} = await waitForOrder(broker, pair, order.id, timeout, poll);
         const placement = planStop({
@@ -245,8 +243,9 @@ export async function runCli(argv: string[], overrides: Partial<CliDeps> = {}): 
         if (values.all) {
           return {json: {cancelled: await broker.cancelOpenOrders(pair)}};
         }
-        await broker.cancelOrderById(pair, argument(args, 1, 'order id'));
-        return {json: {cancelled: [argument(args, 1, 'order id')]}};
+        return {
+          json: await runBrokerAction(broker, {action: 'order.cancel', orderId: argument(args, 1, 'order id'), pair}),
+        };
       case 'wait':
         return {json: await waitForOrder(broker, pair, argument(args, 1, 'order id'), timeout, poll)};
       case 'smoke': {
