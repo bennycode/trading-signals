@@ -1,6 +1,13 @@
+import Big from 'big.js';
 import {Account} from '../../database/models/Account.js';
 import {Watch} from '../../database/models/Watch.js';
 import {formatTelegramTable} from '../formatTable.js';
+
+/** A percentage of a price has far more decimals than anyone reads, and they push the table into a second line. */
+function displayPrice(alertPrice: string, baselinePrice: string): string {
+  const quoted = baselinePrice.split('.')[1]?.length ?? 0;
+  return new Big(new Big(alertPrice).toFixed(quoted + 2)).toFixed();
+}
 
 export const watchList = async (userId: string) => {
   try {
@@ -21,7 +28,7 @@ export const watchList = async (userId: string) => {
         value: w => {
           const dirSymbol = w.thresholdDirection === 'up' ? '+' : '-';
           const suffix = w.thresholdType === 'percent' ? '%' : '';
-          return `${dirSymbol}${w.thresholdValue}${suffix} (${w.alertPrice})`;
+          return `${dirSymbol}${w.thresholdValue}${suffix} (${displayPrice(w.alertPrice, w.baselinePrice)})`;
         },
       },
       {header: 'Every', value: w => `${Math.round(w.intervalMs / 60000)}m`},

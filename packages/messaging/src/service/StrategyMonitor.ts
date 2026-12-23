@@ -1,13 +1,13 @@
 import {TradingPair} from '@typedtrader/exchange';
-import {createAccountStrategy, createStrategy, isAccountStrategy} from 'trading-strategies';
+import {createAccountStrategy, isAccountStrategy} from 'trading-strategies';
 import {ACCOUNT_WIDE} from '../command/strategy/pairLabel.js';
 import type {Strategy as TradingStrategy} from 'trading-strategies';
-import {z} from 'zod';
 import {Account, type AccountAttributes} from '../database/models/Account.js';
 import {Strategy, type StrategyAttributes} from '../database/models/Strategy.js';
 import {logger} from '../logger.js';
 import {createAccountServices, strategiesWithOrders, type AccountServices} from './accountServices.js';
 import type {PlatformDispatcher} from './PlatformDispatcher.js';
+import {restoreStrategy} from './restoreStrategy.js';
 import {errorMessage, fillMessage, finishMessage, strategyMessage, unconfirmedStop} from './strategyMessages.js';
 
 interface ActiveSession {
@@ -16,12 +16,14 @@ interface ActiveSession {
   kind: 'account' | 'candles';
   /** Writes the strategy's state and config to its row. */
   persist: () => void;
+  status: Exclude<StrategyStatus, 'starting' | 'stopped'>;
   strategyId: number;
   /** Tears the session down, whichever way the strategy is driven. */
   stop: (options: {cancelOpenOrders: boolean}) => Promise<void>;
 }
 
-const persistedStateSchema = z.record(z.string(), z.unknown());
+/** `stuck` stopped on an error, but its orders could not be confirmed cancelled and may still be live. */
+export type StrategyStatus = 'running' | 'starting' | 'stopped' | 'stuck';
 
 /** Pino log message used when a session surfaces an unrecoverable error. Exported for tests. */
 export const STRATEGY_ERROR_LOG_MESSAGE = 'Strategy error';
@@ -75,6 +77,11 @@ export class StrategyMonitor {
     }
   }
 
+  /** A strategy's row stays when it stops on an error, so the row alone does not tell whether it trades. */
+  statusOf(strategyId: number): StrategyStatus {
+    return this.#starting.has(strategyId) ? 'starting' : (this.#sessions.get(strategyId)?.status ?? 'stopped');
+  }
+
   /** Starts a persisted strategy row on its account's runtime. */
   async subscribeToStrategy(row: StrategyAttributes): Promise<void> {
     const restarting = this.#restarting.get(row.accountId);
@@ -105,6 +112,7 @@ export class StrategyMonitor {
         ...this.#driveOnAccount(row, account),
         accountId: account.id,
         kind: 'account',
+        status: 'running',
         strategyId: row.id,
       });
       logger.info({strategyId: row.id, strategyName: row.strategyName, trigger: 'account'}, 'Started strategy');
@@ -126,15 +134,7 @@ export class StrategyMonitor {
   }
 
   async #subscribePair(row: StrategyAttributes, account: AccountAttributes): Promise<void> {
-    const config: unknown = JSON.parse(row.config);
-
-    const strategy = createStrategy(row.strategyName, config);
-
-    // Restore persisted state if available
-    if (row.state) {
-      const persisted = persistedStateSchema.parse(JSON.parse(row.state));
-      strategy.restoreState(persisted);
-    }
+    const strategy = restoreStrategy(row);
 
     // Wire up auto-persistence via onSave (after restore, before start)
     let pendingSave = false;
@@ -170,6 +170,7 @@ export class StrategyMonitor {
       accountId: account.id,
       kind: 'candles',
       persist: () => this.#persistStrategy(row.id, strategy),
+      status: 'running',
       stop,
       strategyId: row.id,
     });
@@ -457,7 +458,7 @@ export class StrategyMonitor {
      * Kept until its orders are confirmed cancelled: an error heard in its own turn stops it after the
      * turn, and a cancel that does not land leaves it to be removed again.
      */
-    let what = 'stopped due to an error';
+    let message = errorMessage(row, error, 'stopped due to an error');
     try {
       await active.stop({cancelOpenOrders: true});
       await this.#accounts.get(active.accountId)?.runtime.stopped(String(row.id));
@@ -465,12 +466,13 @@ export class StrategyMonitor {
       await this.#closeAccountIfIdle(active.accountId);
     } catch (stopError) {
       logger.error({err: stopError, strategyId: row.id}, 'Error stopping strategy after failure');
-      what = unconfirmedStop(row, stopError);
+      active.status = 'stuck';
+      message = unconfirmedStop(row, error, stopError);
     } finally {
       this.#failing.delete(row.id);
     }
 
-    await this.#tell(row, errorMessage(row, error, what));
+    await this.#tell(row, message);
 
     logger.info({strategyId: row.id, strategyName: row.strategyName}, 'Stopped strategy after error');
   }

@@ -1,3 +1,4 @@
+import {AtrTrail} from 'trading-strategies';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import type {Strategy, StrategyAttributes} from '../../database/models/Strategy.js';
 
@@ -39,6 +40,23 @@ describe('strategyRemove', {concurrent: false}, () => {
     expect(order).toEqual(['stop', 'destroy']);
     expect(result.strategyId).toBe(5);
     expect(mockStrategyModel.findByUserIdAndId).toHaveBeenCalledWith('telegram:42', 5);
+  });
+
+  it('says that stops stay at the broker, but only for a strategy whose orders outlive it', async () => {
+    const candles = await strategyRemove('5', 'telegram:42', async () => {});
+    mockStrategyModel.findByUserIdAndId.mockReturnValue({
+      accountId: 7,
+      config: '{"atrMultiple":3,"symbols":["NET"]}',
+      createdAt: null,
+      id: 6,
+      pair: '*',
+      state: null,
+      strategyName: AtrTrail.NAME,
+    });
+    const account = await strategyRemove('6', 'telegram:42', async () => {});
+
+    expect(candles.message).not.toContain('stay at the broker');
+    expect(account.message).toContain('stay at the broker');
   });
 
   it('does not stop or remove a strategy outside the user-scoped lookup', async () => {

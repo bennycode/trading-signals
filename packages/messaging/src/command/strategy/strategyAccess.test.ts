@@ -91,6 +91,12 @@ describe('strategy command ownership', {concurrent: false}, () => {
     expect(mockStrategyModel.create).toHaveBeenCalledOnce();
   });
 
+  it('says in plain text that nothing was saved yet, since the chat renders no italics', async () => {
+    mockStrategyModel.findByUserIdAndId.mockReturnValue({...source, state: null});
+
+    expect(await strategyState('5', 'telegram:42')).toMatch(/\nNo state persisted yet\.$/);
+  });
+
   it('still rejects an owned account-wide strategy after the owner-scoped lookup', async () => {
     isWholeAccount.mockReturnValue(true);
 

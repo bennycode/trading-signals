@@ -16,6 +16,7 @@ import {
   strategyCopy,
   strategyList,
   strategyRemove,
+  strategyStart,
   strategyState,
   time,
   uptime,
@@ -138,7 +139,7 @@ function registerCommands(platform: MessagingPlatform, lifecycle: AccountLifecyc
   });
 
   platform.registerCommand('strategyList', async ctx => {
-    await ctx.reply(await strategyList(ctx.senderId));
+    await ctx.reply(await strategyList(ctx.senderId, id => lifecycle.strategyMonitor.statusOf(id)));
   });
 
   platform.registerCommand('strategyConfig', async ctx => {
@@ -160,6 +161,10 @@ function registerCommands(platform: MessagingPlatform, lifecycle: AccountLifecyc
 
   platform.registerCommand('strategyState', async ctx => {
     await ctx.reply(await strategyState(ctx.content, ctx.senderId));
+  });
+
+  platform.registerCommand('strategyStart', async ctx => {
+    await ctx.reply(await strategyStart(ctx.content, ctx.senderId, lifecycle.strategyMonitor));
   });
 
   platform.registerCommand('strategyRemove', async ctx => {

@@ -1,3 +1,4 @@
+import {isAccountStrategy} from 'trading-strategies';
 import {Strategy} from '../../database/models/Strategy.js';
 import {assertId} from '../../validation/assertId.js';
 import {pairLabel} from './pairLabel.js';
@@ -27,8 +28,10 @@ export const strategyRemove = async (
     await stop(strategyId);
     Strategy.destroy(strategyId);
 
+    // They protect the holding whoever runs, but one nobody raises any more must not come as a surprise.
+    const kept = isAccountStrategy(row.strategyName) ? '. Any stops it placed stay at the broker' : '';
     return {
-      message: `Strategy "${strategyId}" (${row.strategyName} on ${pairLabel(row)}) removed successfully`,
+      message: `Strategy "${strategyId}" (${row.strategyName} on ${pairLabel(row)}) removed successfully${kept}`,
       strategyId,
     };
   } catch (error) {

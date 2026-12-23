@@ -39,10 +39,16 @@ Command names are case-insensitive — `/reportAdd`, `/reportadd`, and `/REPORTA
 | `/accountList`    | List all trading accounts                                |
 | `/accountRemove`  | Remove a trading account                                 |
 | `/accountTime`    | Show the current server time from an account's exchange  |
+| `/buyLimit`       | Buy at a limit price, after a confirmation               |
+| `/buyMarket`      | Buy at the market price, after a confirmation            |
 | `/candle`         | Fetch OHLC candle data for a trading pair                |
+| `/cancel`         | Leave the dialog that is waiting for an answer           |
+| `/health`         | Show the CPU and memory use of the machine and the bot   |
 | `/holdings`       | Show what each account holds, with value and profit      |
 | `/myAddress`      | Show your address/ID on the current platform             |
 | `/price`          | Get the latest closing price for a trading pair          |
+| `/sellLimit`      | Sell at a limit price, after a confirmation              |
+| `/sellMarket`     | Sell at the market price, after a confirmation           |
 | `/time`           | Display the current system time                          |
 | `/uptime`         | Show how long the bot has been running                   |
 | `/version`        | Display the platform SDK version                         |
@@ -50,8 +56,12 @@ Command names are case-insensitive — `/reportAdd`, `/reportadd`, and `/REPORTA
 | `/watchList`      | List all active price watches                            |
 | `/watchRemove`    | Remove an active price watch                             |
 | `/strategyAdd`    | Start a trading strategy on an account                   |
-| `/strategyList`   | List all running strategies                              |
+| `/strategyConfig` | Show the configuration of a strategy                     |
+| `/strategyCopy`   | Start the same strategy on another pair or account       |
+| `/strategyList`   | List all strategies and whether they run                 |
 | `/strategyRemove` | Stop and remove a running strategy                       |
+| `/strategyStart`  | Start a strategy again that stopped on an error          |
+| `/strategyState`  | Show what a strategy has saved                           |
 | `/reportAdd`      | Create a report (one-time or scheduled)                  |
 | `/reportList`     | List all scheduled reports                               |
 | `/reportRemove`   | Remove a scheduled report                                |

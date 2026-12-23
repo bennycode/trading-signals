@@ -20,6 +20,14 @@ function buildAxiosError(overrides: Partial<AxiosError>) {
 }
 
 describe('simplifyError', () => {
+  it('leaves the HTML page of a proxy out of the message, since users read it', () => {
+    const data = '<html>\r\n<h1>401 Authorization Required</h1></html>';
+    const error = new SimplifiedHttpError({data, status: 401, statusText: 'Unauthorized', url: 'https://a.test/clock'});
+
+    expect(error.message).toBe('401 Unauthorized at https://a.test/clock');
+    expect(error.data, 'code can still inspect it').toBe(data);
+  });
+
   it('rejects the original error when it is not an AxiosError', async () => {
     const client = axios.create();
     const original = new Error('boom');

@@ -428,6 +428,18 @@ describe('StrategyMonitor candle strategies', {concurrent: false}, () => {
     await monitor.stop();
   });
 
+  it('continues from the saved state, and from none when nothing was saved', async () => {
+    mockStrategy.restoreState.mockClear();
+    stubCandleRuns();
+    const monitor = new StrategyMonitor(new PlatformDispatcher(new Map()));
+
+    await monitor.subscribeToStrategy(createStrategyRow({id: 5}));
+    expect(mockStrategy.restoreState).not.toHaveBeenCalled();
+
+    await monitor.subscribeToStrategy(createStrategyRow({id: 6, state: '{"position":"long"}'}));
+    expect(mockStrategy.restoreState).toHaveBeenCalledExactlyOnceWith({position: 'long'});
+  });
+
   it('lets go of its account once the last strategy on the runtime is removed', async () => {
     stubCandleRuns();
     const close = vi.spyOn(AccountLedger.prototype, 'stop');
@@ -692,6 +704,11 @@ describe('StrategyMonitor candle strategies', {concurrent: false}, () => {
       7,
       expect.stringMatching(/could not be confirmed cancelled[\s\S]*\/strategyRemove 5/)
     );
+    expect(sendToAccount, 'starting it would trade beside that order').not.toHaveBeenCalledWith(
+      7,
+      expect.stringContaining('/strategyStart')
+    );
+    expect(monitor.statusOf(5), 'it decides nothing any more').toBe('stuck');
     await monitor.unsubscribeFromStrategy(5);
     expect(stop, 'still there to be removed').toHaveBeenCalledTimes(2);
   });
@@ -889,6 +906,7 @@ describe('StrategyMonitor.start', {concurrent: false}, () => {
     await monitor.start();
 
     expect(sendToAccount).toHaveBeenCalledWith(7, expect.stringMatching(/could not start[\s\S]*did not place/));
+    expect(monitor.statusOf(5), 'its row alone would look like one that trades').toBe('stopped');
   });
 });
 
