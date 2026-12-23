@@ -305,6 +305,28 @@ describe('Trading212Broker', {concurrent: false}, () => {
     });
   });
 
+  describe('listOpenOrders', () => {
+    it('names each order by its own symbol and currency, without those for an amount of money', async () => {
+      mockMethods.getAccountInfo.mockResolvedValue({currencyCode: 'EUR', id: 1});
+      const resting = {status: Trading212OrderStatus.NEW, stopPrice: 500, strategy: 'QUANTITY', type: 'STOP'} as const;
+      mockMethods.getOrders.mockResolvedValue([
+        {...resting, id: 7, quantity: -2, ticker: 'FB_US_EQ'},
+        {...resting, id: 8, quantity: -1, ticker: 'GONE_EQ'},
+        {...resting, id: 9, strategy: 'VALUE', ticker: 'FB_US_EQ', value: 1_000},
+      ]);
+
+      const orders = await broker.listOpenOrders();
+
+      expect(
+        orders.map(order => [order.id, order.pair.asString('/')]),
+        'an instrument no longer listed falls back to its ticker and the account currency'
+      ).toEqual([
+        ['7', 'META/USD'],
+        ['8', 'GONE_EQ/EUR'],
+      ]);
+    });
+  });
+
   describe('verifyCredentials', () => {
     it('resolves when the authenticated account-cash probe succeeds', async () => {
       mockMethods.getAccountCash.mockResolvedValue({

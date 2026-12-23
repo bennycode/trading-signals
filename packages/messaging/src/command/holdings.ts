@@ -1,9 +1,8 @@
 import {OrderPosition, type Holding} from '@typedtrader/exchange';
 import Big from 'big.js';
 import {getAccountBrokerClient} from '../broker/getAccountBrokerClient.js';
-import {Account, type AccountAttributes} from '../database/models/Account.js';
-import {assertId} from '../validation/assertId.js';
-import {getAccountOrError} from '../validation/getAccountOrError.js';
+import type {AccountAttributes} from '../database/models/Account.js';
+import {describeAccounts, titleOf} from './describeAccounts.js';
 import {formatTelegramTable} from './formatTable.js';
 
 interface Row {
@@ -66,22 +65,15 @@ function formatTable(account: AccountAttributes, currency: string, holdings: Hol
   ]);
 }
 
-const titleOf = (account: AccountAttributes) => `${account.name} (${account.isPaper ? 'Paper' : 'Live'})`;
-
-/** Answers for a broken account too, so that it does not hide what the others hold. */
-async function describeAccount(account: AccountAttributes) {
-  try {
-    const holdings = await getAccountBrokerClient(account).listHoldings();
-    if (holdings.length === 0) {
-      return `**${titleOf(account)}**\nNo holdings`;
-    }
-    // Amounts in different currencies cannot share a total.
-    return [...Map.groupBy(holdings, holding => holding.currency)]
-      .map(([currency, group]) => formatTable(account, currency, group))
-      .join('\n\n');
-  } catch (error) {
-    return `**${titleOf(account)}**\nError: ${error instanceof Error ? error.message : 'Holdings could not be read'}`;
+async function describeHoldings(account: AccountAttributes) {
+  const holdings = await getAccountBrokerClient(account).listHoldings();
+  if (holdings.length === 0) {
+    return `**${titleOf(account)}**\nNo holdings`;
   }
+  // Amounts in different currencies cannot share a total.
+  return [...Map.groupBy(holdings, holding => holding.currency)]
+    .map(([currency, group]) => formatTable(account, currency, group))
+    .join('\n\n');
 }
 
 /*
@@ -90,11 +82,7 @@ async function describeAccount(account: AccountAttributes) {
  */
 export const holdings = async (request: string, userId: string) => {
   try {
-    const accounts = request.trim() ? [getAccountOrError(userId, assertId(request))] : Account.findByUserId(userId);
-    if (accounts.length === 0) {
-      return 'No accounts found';
-    }
-    return (await Promise.all(accounts.map(describeAccount))).join('\n\n');
+    return await describeAccounts(request, userId, describeHoldings);
   } catch (error) {
     return `Error listing holdings: ${error instanceof Error ? error.message : 'Unknown error'}`;
   }

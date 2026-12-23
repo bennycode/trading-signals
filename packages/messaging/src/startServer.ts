@@ -7,6 +7,8 @@ import {
   candle,
   health,
   holdings,
+  orderCancel,
+  orderList,
   price,
   reportAdd,
   reportList,
@@ -73,6 +75,14 @@ function registerCommands(platform: MessagingPlatform, lifecycle: AccountLifecyc
 
   platform.registerCommand('holdings', async ctx => {
     await ctx.reply(await holdings(ctx.content, ctx.senderId));
+  });
+
+  platform.registerCommand('orderList', async ctx => {
+    await ctx.reply(await orderList(ctx.content, ctx.senderId));
+  });
+
+  platform.registerCommand('orderCancel', async ctx => {
+    await ctx.reply(await orderCancel(ctx.content, ctx.senderId));
   });
 
   platform.registerCommand('candle', async ctx => {

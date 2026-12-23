@@ -25,7 +25,7 @@ import {
   type PendingOrder,
   type TradingRules,
 } from '../Broker.js';
-import type {TradingPair} from '../TradingPair.js';
+import {TradingPair} from '../TradingPair.js';
 import type {CandleFeed, MarketDataSource} from '../MarketDataSource.js';
 import {Trading212API} from './api/Trading212API.js';
 import type {Instrument} from './api/schema/InstrumentSchema.js';
@@ -418,6 +418,21 @@ export class Trading212Broker extends Broker implements CandleFeed {
     return orders
       .filter(order => order.ticker === ticker && order.quantity != null)
       .map(order => Trading212BrokerMapper.toOpenOrder(order, pair));
+  }
+
+  /** Leaves out orders for an amount of money, for the reason given in {@link getOpenOrders}. */
+  override async listOpenOrders(): Promise<PendingOrder[]> {
+    const [orders, symbols, {currencyCode}] = await Promise.all([
+      this.#api.getOrders(),
+      this.#getSymbols(),
+      this.#accountInfo(),
+    ]);
+    return orders
+      .filter(order => order.quantity != null)
+      .map(order => {
+        const counter = symbols.currencyOf(order.ticker) ?? currencyCode;
+        return Trading212BrokerMapper.toOpenOrder(order, new TradingPair(symbols.symbolOf(order.ticker), counter));
+      });
   }
 
   async cancelOrderById(_pair: TradingPair, orderId: string): Promise<void> {

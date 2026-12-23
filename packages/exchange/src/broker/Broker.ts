@@ -307,6 +307,11 @@ export abstract class Broker extends EventEmitter {
    */
   abstract getOpenOrders(pair: TradingPair): Promise<PendingOrder[]>;
 
+  /** Lists the open orders of every instrument, so each names its own pair. */
+  async listOpenOrders(): Promise<PendingOrder[]> {
+    throw new Error(`${this.getName()} does not list open orders across instruments.`);
+  }
+
   /**
    * Find the last filled order for a pair/symbol.
    */
