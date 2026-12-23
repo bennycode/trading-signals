@@ -1,8 +1,8 @@
 import {TradingPair} from '@typedtrader/exchange';
-import {createStrategy, isAccountStrategy} from 'trading-strategies';
+import {isAccountStrategy} from 'trading-strategies';
 import {Strategy, type StrategyAttributes} from '../../database/models/Strategy.js';
+import {addStrategy} from '../../service/addStrategy.js';
 import {assertId} from '../../validation/assertId.js';
-import {getAccountOrError} from '../../validation/getAccountOrError.js';
 
 export interface StrategyCopyResult {
   message: string;
@@ -45,9 +45,6 @@ export const strategyCopy = async (request: string, userId: string): Promise<Str
       return {message: 'A strategy that trades a whole account cannot be copied. Add a new one with /strategyAdd.'};
     }
 
-    const targetAccountId = assertId(targetAccountIdStr);
-    const targetAccount = getAccountOrError(userId, targetAccountId);
-
     /*
      * Validate the source strategy is still instantiable before persisting a copy
      * that StrategyMonitor would otherwise fail to start.
@@ -58,18 +55,15 @@ export const strategyCopy = async (request: string, userId: string): Promise<Str
     } catch {
       return {message: `Source strategy ${sourceId} has invalid config JSON and cannot be copied.`};
     }
-    createStrategy(source.strategyName, parsedConfig);
-
-    const pairString = pair.asString(',');
-    const row = Strategy.create({
-      accountId: targetAccount.id,
-      config: source.config,
-      pair: pairString,
+    const {account, row} = addStrategy(userId, {
+      accountId: assertId(targetAccountIdStr),
+      config: parsedConfig,
+      pair,
       strategyName: source.strategyName,
     });
 
     return {
-      message: `Strategy copied (ID: ${row.id})\nSource: ${sourceId} (${source.strategyName} on ${source.pair})\nStrategy: ${source.strategyName}\nPair: ${pairString}\nAccount: ${targetAccount.name}`,
+      message: `Strategy copied (ID: ${row.id})\nSource: ${sourceId} (${source.strategyName} on ${source.pair})\nStrategy: ${source.strategyName}\nPair: ${row.pair}\nAccount: ${account.name}`,
       strategy: row,
     };
   } catch (error) {

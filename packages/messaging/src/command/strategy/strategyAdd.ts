@@ -1,16 +1,9 @@
-import {Trading212Broker, TradingPair} from '@typedtrader/exchange';
-import type {AccountAttributes} from '../../database/models/Account.js';
-import {
-  createAccountStrategy,
-  createStrategy,
-  getAccountStrategyNames,
-  getStrategyNames,
-  isAccountStrategy,
-} from 'trading-strategies';
-import {Strategy, type StrategyAttributes} from '../../database/models/Strategy.js';
+import {TradingPair} from '@typedtrader/exchange';
+import {getAccountStrategyNames, getStrategyNames, isAccountStrategy} from 'trading-strategies';
+import type {StrategyAttributes} from '../../database/models/Strategy.js';
+import {addStrategy} from '../../service/addStrategy.js';
 import {assertId} from '../../validation/assertId.js';
-import {getAccountOrError} from '../../validation/getAccountOrError.js';
-import {ACCOUNT_WIDE, pairLabel} from './pairLabel.js';
+import {pairLabel} from './pairLabel.js';
 
 export interface StrategyAddResult {
   message: string;
@@ -54,22 +47,10 @@ export const strategyAdd = async (request: string, userId: string): Promise<Stra
   }
 
   try {
-    const accountId = assertId(accountIdStr);
-    const account = getAccountOrError(userId, accountId);
-
-    // Validate strategy name and config by attempting to create it
-    createStrategy(strategyName, config);
-
-    const pairString = pair.asString(',');
-    const row = Strategy.create({
-      accountId: account.id,
-      config: configJson,
-      pair: pairString,
-      strategyName,
-    });
+    const {account, row} = addStrategy(userId, {accountId: assertId(accountIdStr), config, pair, strategyName});
 
     return {
-      message: `Strategy created (ID: ${row.id})\nStrategy: ${strategyName}\nPair: ${pairString}\nAccount: ${account.name}`,
+      message: `Strategy created (ID: ${row.id})\nStrategy: ${strategyName}\nPair: ${row.pair}\nAccount: ${account.name}`,
       strategy: row,
     };
   } catch (error) {
@@ -80,34 +61,13 @@ export const strategyAdd = async (request: string, userId: string): Promise<Stra
   }
 };
 
-/**
- * Throws, with a message for the user, unless the account strategy can run on the account with this
- * config. Any broker will do: each names instruments by their market symbols (`AAPL/USD`), whatever its
- * own names are. One without market data of its own needs the account it borrows them from.
- */
-export function assertAccountStrategyFits(
-  strategyName: string,
-  account: Pick<AccountAttributes, 'exchange' | 'marketDataAccountId' | 'name'>,
-  config: unknown
-): void {
-  if (account.exchange === Trading212Broker.NAME && account.marketDataAccountId === null) {
-    throw new Error(
-      `"${account.name}" has no market-data account any more. Add it again with /accountAdd to link one.`
-    );
-  }
-  // Validates the config the same way it will be read when the strategy starts.
-  createAccountStrategy(strategyName, {config, id: 'new'});
-}
-
 /** "<strategyName> <accountId> [configJSON]": the strategy picks its own instruments. */
 function addAccountStrategy(parts: string[], userId: string): StrategyAddResult {
   const [strategyName = '', accountIdStr = '', ...configParts] = parts;
   const configJson = configParts.length > 0 ? configParts.join(' ') : '{}';
   try {
     const config: unknown = JSON.parse(configJson);
-    const account = getAccountOrError(userId, assertId(accountIdStr));
-    assertAccountStrategyFits(strategyName, account, config);
-    const row = Strategy.create({accountId: account.id, config: configJson, pair: ACCOUNT_WIDE, strategyName});
+    const {account, row} = addStrategy(userId, {accountId: assertId(accountIdStr), config, strategyName});
     return {
       message: `Strategy created (ID: ${row.id})\nStrategy: ${strategyName}\nPair: ${pairLabel(row)}\nAccount: ${account.name}`,
       strategy: row,

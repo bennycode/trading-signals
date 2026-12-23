@@ -3,7 +3,8 @@ import {parse} from 'ms';
 import {OrderSide} from '../broker/orderEnums.js';
 import {TradingPair} from '../broker/TradingPair.js';
 
-const PairSchema = z
+/** A pair the way it is written in JSON, read into a {@link TradingPair}. */
+export const PairSchema = z
   .string()
   .regex(/^[^/\s]+\/[^/\s]+$/, 'Use BASE/COUNTER, e.g. NET/USD.')
   .transform(pair => TradingPair.fromString(pair, '/'));
