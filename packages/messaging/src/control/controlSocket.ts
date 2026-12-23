@@ -1,8 +1,8 @@
 import {rmSync} from 'node:fs';
-import {connect, createServer, type Server} from 'node:net';
+import {once} from 'node:events';
+import {connect, createServer, type Server, type Socket} from 'node:net';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {text} from 'node:stream/consumers';
 import {z} from 'zod';
 import {logger} from '../logger.js';
 import {messageOf} from './runControlAction.js';
@@ -20,6 +20,19 @@ const ReplySchema = z.discriminatedUnion('ok', [
 ]);
 
 /**
+ * Everything the other side sends until it is done. Not `text()` of `node:stream/consumers`, which
+ * closes the whole socket once it has read it, before an answer can go back.
+ */
+async function readAll(socket: Socket): Promise<string> {
+  let received = '';
+  socket.setEncoding('utf8').on('data', (chunk: string) => {
+    received += chunk;
+  });
+  await once(socket, 'end');
+  return received;
+}
+
+/**
  * Answers one JSON action per connection on a Unix socket. It asks for no password and opens no
  * network port: only the user running the bot can open the file, and that user can read its keys anyway.
  */
@@ -28,7 +41,7 @@ export function listenForControl(run: (json: unknown) => Promise<unknown>, socke
     socket.on('error', error => logger.warn({err: error}, 'Control connection failed'));
     let reply: z.input<typeof ReplySchema>;
     try {
-      const json: unknown = JSON.parse(await text(socket));
+      const json: unknown = JSON.parse(await readAll(socket));
       logger.info({action: json}, 'Running control action');
       reply = {ok: true, result: await run(json)};
     } catch (error) {
@@ -54,7 +67,7 @@ export function listenForControl(run: (json: unknown) => Promise<unknown>, socke
 export async function sendControlAction(json: string, socketPath = getSocketPath()): Promise<unknown> {
   const socket = connect({allowHalfOpen: true, path: socketPath});
   socket.end(json);
-  const reply = ReplySchema.parse(JSON.parse(await text(socket)));
+  const reply = ReplySchema.parse(JSON.parse(await readAll(socket)));
   if (!reply.ok) {
     throw new Error(reply.error);
   }
