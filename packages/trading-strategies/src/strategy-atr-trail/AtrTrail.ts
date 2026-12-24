@@ -7,7 +7,7 @@ import type {AccountStrategy, Decision, DecisionOutcome, StrategyContext} from '
 import {AllAvailableAmount, type StopOrderAdvice} from '../trader/TradingSessionTypes.js';
 import {AtrPercent} from '../util/AtrPercent.js';
 import {DEFAULT_ATR_TRAIL_MULTIPLE} from '../util/atrUnits.js';
-import {atrTrailStop} from '../util/trailStop.js';
+import {percentTrailStop, trailStop} from '../util/trailStop.js';
 
 const ONE_DAY_IN_MS = 86_400_000;
 const ONE_MINUTE_IN_MS = 60_000;
@@ -22,8 +22,11 @@ const SESSION_MINUTES = 960;
 
 export const AtrTrailSchema = z
   .object({
-    /** Average ranges between the latest daily high and the stop. */
-    atrMultiple: z.number().positive().default(DEFAULT_ATR_TRAIL_MULTIPLE),
+    /**
+     * Average ranges between the latest daily high and the stop, {@link DEFAULT_ATR_TRAIL_MULTIPLE} unless
+     * `trailDownPct` is set. With both set, the lower stop of the two rests.
+     */
+    atrMultiple: z.number().positive().optional(),
     /** How often the stops are brought up. Each look banks the high of the day it runs on. */
     everyMs: z.number().int().positive().max(MAX_TIMER_MS).default(ONE_HOUR_IN_MS),
     /** The holdings to guard, each with the currency it is quoted in: `NET/USD`, `EUNL/EUR`. */
@@ -31,6 +34,8 @@ export const AtrTrailSchema = z
       .array(z.string().regex(/^[^/\s]+\/[A-Z]{3}$/, 'Name a holding with its currency, like NET/USD or EUNL/EUR.'))
       .min(1)
       .refine(symbols => new Set(symbols).size === symbols.length, 'Name each symbol once.'),
+    /** Percent between the latest daily high and the stop, for a holding whose average range is too tight a distance. */
+    trailDownPct: z.number().positive().lt(100).optional(),
   })
   .strict();
 
@@ -45,7 +50,8 @@ export type AtrTrailState = z.output<typeof AtrTrailStateSchema>;
 
 /**
  * Keeps a resting stop under each holding it guards and only ever moves it up:
- * `newStop = max(oldStop, latestHigh - atrMultiple * ATR)`, with the ATR read off daily bars.
+ * `newStop = max(oldStop, latestHigh - atrMultiple * ATR)`, with the ATR read off daily bars. The distance
+ * can be a percentage of the high instead.
  *
  * The stop rests at the broker, so it protects the holding between looks and while the service is
  * down. Each look banks the high of the day so far; a day it does not run on is not recovered. Alpaca
@@ -86,22 +92,22 @@ export class AtrTrail implements AccountStrategy {
   readonly #told = new Map<string, string>();
 
   /**
-   * `max(oldStop, latestHigh - atrMultiple * ATR)`, or `undefined` before the range has settled. The
+   * `max(oldStop, latestHigh - distance)`, or `undefined` while there are too few days to tell. The
    * range comes from closed days only; the high also counts the minutes of the day still forming, and `price`.
    * The result may sit at or above the market: whether it can rest there is for the caller to check.
    */
   static stopPrice(options: {
-    atrMultiple: number;
+    atrMultiple?: number | undefined;
     daily: readonly Candle[];
     minutes: readonly Candle[];
     oldStop?: Big | undefined;
     /** What the holding trades at now. */
     price?: string | undefined;
+    trailDownPct?: number | undefined;
   }): Big | undefined {
-    const {atrMultiple, daily, minutes, oldStop, price} = options;
-    const range = AtrPercent.of(TRUE_RANGE_PERIOD, daily);
+    const {atrMultiple, daily, minutes, oldStop, price, trailDownPct} = options;
     const lastDay = daily.at(-1);
-    if (range.atr === null || lastDay === undefined) {
+    if (lastDay === undefined) {
       return undefined;
     }
     const today = minutes.filter(minute => minute.openTimeInMillis >= lastDay.openTimeInMillis + ONE_DAY_IN_MS);
@@ -109,8 +115,27 @@ export class AtrTrail implements AccountStrategy {
       (highest, high) => (highest.gte(high) ? highest : new Big(high)),
       new Big(lastDay.high)
     );
-    const trailed = atrTrailStop(latestHigh, range.atr, atrMultiple);
+    const trailed =
+      atrMultiple === undefined && trailDownPct !== undefined
+        ? percentTrailStop(latestHigh, trailDownPct)
+        : AtrTrail.#rangeStop(latestHigh, daily, atrMultiple, trailDownPct);
+    if (trailed === undefined) {
+      return undefined;
+    }
     return oldStop?.gte(trailed) ? oldStop : trailed;
+  }
+
+  static #rangeStop(
+    peak: Big,
+    daily: readonly Candle[],
+    atrMultiple = DEFAULT_ATR_TRAIL_MULTIPLE,
+    trailDownPct?: number
+  ): Big | undefined {
+    const {atr} = AtrPercent.of(TRUE_RANGE_PERIOD, daily);
+    if (atr === null) {
+      return undefined;
+    }
+    return trailStop({atr, atrMultiple, peak, ...(trailDownPct === undefined ? {} : {trailDownPct})});
   }
 
   get state(): AtrTrailState {
@@ -126,7 +151,7 @@ export class AtrTrail implements AccountStrategy {
     ]);
 
     const stops = {...this.#state.stops};
-    const atrMultiple = this.#config.atrMultiple;
+    const {atrMultiple, trailDownPct} = this.#config;
     const decision = pairs.flatMap(pair => {
       const instrument = pair.asString('/');
       if (!held.includes(pair)) {
@@ -142,7 +167,14 @@ export class AtrTrail implements AccountStrategy {
       const oldStop = [stops[instrument], restingStop(context.snapshot, pair)]
         .flatMap(price => (price === undefined ? [] : [new Big(price)]))
         .reduce<Big | undefined>((highest, price) => (highest?.gte(price) ? highest : price), undefined);
-      const raised = AtrTrail.stopPrice({atrMultiple, daily: daily.get(instrument) ?? [], minutes, oldStop, price});
+      const raised = AtrTrail.stopPrice({
+        atrMultiple,
+        daily: daily.get(instrument) ?? [],
+        minutes,
+        oldStop,
+        price,
+        trailDownPct,
+      });
       if (price === undefined || raised === undefined) {
         this.#tellOnce(instrument, `${instrument}: no price or average range yet, so its stop stays where it is.`);
         return [];
