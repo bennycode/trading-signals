@@ -1,4 +1,12 @@
-import {customType, sqliteTable, integer, primaryKey, text, type AnySQLiteColumn} from 'drizzle-orm/sqlite-core';
+import {
+  customType,
+  sqliteTable,
+  integer,
+  primaryKey,
+  text,
+  unique,
+  type AnySQLiteColumn,
+} from 'drizzle-orm/sqlite-core';
 import {sql} from 'drizzle-orm';
 import {decryptSecret, encryptSecret} from './secretCipher.js';
 
@@ -38,6 +46,22 @@ export const accounts = sqliteTable('accounts', {
 
 export type Account = typeof accounts.$inferSelect;
 export type NewAccount = typeof accounts.$inferInsert;
+
+/** Extra candle feeds of a user, asked for what the feed of an account does not know. */
+export const marketDataSources = sqliteTable(
+  'market_data_sources',
+  {
+    apiKey: secret('apiKey').notNull(),
+    createdAt: text('createdAt').default(sql`(CURRENT_TIMESTAMP)`),
+    id: integer('id').primaryKey({autoIncrement: true}),
+    provider: text('provider', {enum: ['EODHD']}).notNull(),
+    userId: text('userId').notNull(),
+  },
+  table => [unique().on(table.userId, table.provider)]
+);
+
+export type MarketDataSourceRow = typeof marketDataSources.$inferSelect;
+export type NewMarketDataSourceRow = typeof marketDataSources.$inferInsert;
 
 export const watches = sqliteTable('watches', {
   accountId: integer('accountId')

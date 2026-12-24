@@ -5,6 +5,8 @@ import {
   accountRemove,
   accountTime,
   holdings,
+  marketDataList,
+  marketDataRemove,
   orderCancel,
   orderList,
 } from '../command/index.js';
@@ -39,6 +41,14 @@ export function registerAccountCommands(platform: MessagingPlatform, lifecycle: 
     if (result) {
       await ctx.reply(result);
     }
+  });
+
+  platform.registerCommand('marketDataList', async ctx => {
+    await ctx.reply(await marketDataList(ctx.senderId));
+  });
+
+  platform.registerCommand('marketDataRemove', async ctx => {
+    await ctx.reply(await marketDataRemove(ctx.content, ctx.senderId, lifecycle));
   });
 
   platform.registerCommand('holdings', async ctx => {

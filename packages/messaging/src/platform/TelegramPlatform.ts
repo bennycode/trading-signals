@@ -13,6 +13,7 @@ import {logger} from '../logger.js';
 import {
   ACCOUNT_ADD_WIZARD_ID,
   ACCOUNT_EDIT_WIZARD_ID,
+  MARKET_DATA_ADD_WIZARD_ID,
   STRATEGY_ADD_WIZARD_ID,
   WATCH_ADD_WIZARD_ID,
   type WizardContext,
@@ -98,6 +99,10 @@ export class TelegramPlatform implements MessagingPlatform {
     for (const name of TRADE_COMMAND_NAMES) {
       this.#registerTradeCommand(name);
     }
+
+    // Asks for an API key, so it has no form that takes everything in one message either.
+    this.#commands.set('marketDataAdd', async () => {});
+    this.#registerWizardCommand('marketdataadd', MARKET_DATA_ADD_WIZARD_ID);
 
     /*
      * /cancel fires when no active wait consumes it — i.e. when nothing is
