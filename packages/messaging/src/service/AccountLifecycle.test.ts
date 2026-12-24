@@ -144,7 +144,7 @@ describe('AccountLifecycle', {concurrent: false}, () => {
     const other = createAccount('trailed');
     Strategy.create({
       accountId: other.id,
-      config: '{"atrMultiple":3,"symbols":["NET"]}',
+      config: '{"atrMultiple":3,"symbols":["NET/USD"]}',
       pair: '*',
       strategyName: AtrTrail.NAME,
     });

@@ -217,6 +217,10 @@ describe('Trading212Broker', {concurrent: false}, () => {
       const balances = await broker.listBalances();
 
       expect(balances.map(balance => balance.currency)).toEqual(['META', 'USD']);
+      expect(balances[0]?.price, 'what one share trades at').toEqual({
+        amount: '500',
+        currency: 'USD',
+      });
       expect((await broker.getAvailableBalances(new TradingPair('META', 'USD'))).base.toFixed()).toBe('2');
     });
 
