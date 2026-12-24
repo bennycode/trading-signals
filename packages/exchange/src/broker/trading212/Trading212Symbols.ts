@@ -98,13 +98,16 @@ export class Trading212Symbols {
 
   /**
    * The pair as a market-data feed knows it. Feeds know a symbol by its US listing, so only that one is
-   * asked for by symbol: another listing would be sent the US prices, and is asked for by its ticker,
-   * which a feed that does not know it refuses. A US ticker the list names no symbol for loses its
-   * suffix instead, so `BRK_B_US_EQ` asks for `BRK.B`.
+   * asked for by symbol: another listing would be sent the US prices. One on Xetra is asked for as
+   * `EUNL.XETRA`, and any other by its ticker, which a feed that does not know it refuses. A US ticker
+   * the list names no symbol for loses its suffix instead, so `BRK_B_US_EQ` asks for `BRK.B`.
    */
   marketPairOf(pair: TradingPair): TradingPair {
     const instrument = this.instrumentOf(pair);
     const ticker = instrument?.ticker ?? pair.base;
+    if (instrument?.shortName && ticker.endsWith('d_EQ') && instrument.currencyCode === pair.counter) {
+      return new TradingPair(`${instrument.shortName}.XETRA`, pair.counter);
+    }
     if (!ticker.endsWith('_US_EQ')) {
       return new TradingPair(ticker, pair.counter);
     }

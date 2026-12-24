@@ -5,6 +5,8 @@ import type {Candle, CandleImportRequest} from '../Broker.js';
 import {MarketDataSource} from '../MarketDataSource.js';
 import {isSessionBarForming} from '../sessionBar.js';
 import type {TradingPair} from '../TradingPair.js';
+import {UnknownInstrumentError} from '../UnknownInstrumentError.js';
+import {SimplifiedHttpError} from '../../util/SimplifiedHttpError.js';
 import {AlpacaBrokerMapper} from './AlpacaBrokerMapper.js';
 import {AlpacaTopics} from './AlpacaTopics.js';
 import {subscribeToBars} from './AlpacaWebSocket.js';
@@ -93,7 +95,7 @@ export class AlpacaMarketData extends MarketDataSource {
 
     const latestBar = bars[symbol];
     if (!latestBar) {
-      throw new Error(`Alpaca returned no latest bar for "${symbol}"`);
+      throw new UnknownInstrumentError('Alpaca', pair);
     }
 
     /*
@@ -249,10 +251,20 @@ export class AlpacaMarketData extends MarketDataSource {
     return this.#stockFeed;
   }
 
-  #fetchLatestStockBars(pair: TradingPair) {
-    return this.#alpacaAPI.getStockBarsLatest({
-      symbols: createAlpacaSymbol(pair, false),
-    });
+  async #fetchLatestStockBars(pair: TradingPair) {
+    // Alpaca lists US stocks only, and would answer with the US company that carries the same symbol.
+    if (pair.counter !== 'USD') {
+      throw new UnknownInstrumentError('Alpaca', pair);
+    }
+    try {
+      return await this.#alpacaAPI.getStockBarsLatest({symbols: createAlpacaSymbol(pair, false)});
+    } catch (error) {
+      // Refused for its spelling, like `VUAAl_EQ`. Bad credentials and rate limits have other codes.
+      if (error instanceof SimplifiedHttpError && error.status === 400) {
+        throw new UnknownInstrumentError('Alpaca', pair, {cause: error});
+      }
+      throw error;
+    }
   }
 
   #fetchLatestCryptoBars(pair: TradingPair) {
