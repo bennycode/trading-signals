@@ -2,6 +2,8 @@ import {ms} from 'ms';
 import type {Candle, CandleImportRequest} from '../../broker/Broker.js';
 import {MarketDataSource} from '../../broker/MarketDataSource.js';
 import type {TradingPair} from '../../broker/TradingPair.js';
+import {UnknownInstrumentError} from '../../broker/UnknownInstrumentError.js';
+import {SimplifiedHttpError} from '../../util/SimplifiedHttpError.js';
 import {EODHDAPI, EODHDPeriod, type EODHDAPIOptions} from './api/EODHDAPI.js';
 import {EODHDMapper} from './EODHDMapper.js';
 
@@ -24,6 +26,9 @@ export interface EODHDMarketDataOptions extends EODHDAPIOptions {
  * @see https://eodhd.com/financial-apis/api-for-historical-data-and-volumes
  */
 export class EODHDMarketData extends MarketDataSource {
+  /** A new bar comes once a day, so a source that runs for weeks sees it within hours for few requests. */
+  static readonly SERIES_TTL_MS = ms('6h');
+
   readonly #api: EODHDAPI;
   readonly #historyFrom: string | undefined;
   /*
@@ -32,7 +37,7 @@ export class EODHDMarketData extends MarketDataSource {
    * costs a single request where per-window fetching costs one each. It trades response size for
    * request count, which is the scarce one here; `historyFrom` trims the payload when that matters.
    */
-  readonly #series = new Map<string, Promise<Candle[]>>();
+  readonly #series = new Map<string, {candles: Promise<Candle[]>; fetchedAt: number}>();
 
   constructor(options: EODHDMarketDataOptions) {
     super();
@@ -54,9 +59,9 @@ export class EODHDMarketData extends MarketDataSource {
   protected override async getNewestCandles(pair: TradingPair, intervalInMillis: number): Promise<Candle[]> {
     const candles = await this.#getSeries(pair, intervalInMillis);
     if (candles.length === 0) {
-      throw new Error(
-        `EODHD returned no candles for "${pair.base}". A renamed ticker answers with an empty series rather than an error, so check the symbol still exists.`
-      );
+      throw new UnknownInstrumentError('EODHD', pair, {
+        hint: 'A renamed ticker answers with an empty series rather than an error, so check the symbol still exists.',
+      });
     }
     return candles;
   }
@@ -83,18 +88,24 @@ export class EODHDMarketData extends MarketDataSource {
     const period = EODHDMarketData.toPeriod(intervalInMillis);
     const cacheKey = `${pair.base}|${pair.counter}|${period}`;
 
-    let candles = this.#series.get(cacheKey);
-    if (candles === undefined) {
-      candles = this.#api
-        .getEod({from: this.#historyFrom, period, symbol: pair.base})
-        .then(bars => EODHDMapper.toCandles(bars, pair, intervalInMillis))
-        // A failed fetch must not be cached, or the instance can never recover from a rate limit.
-        .catch((error: unknown) => {
-          this.#series.delete(cacheKey);
-          throw error;
-        });
-      this.#series.set(cacheKey, candles);
+    const cached = this.#series.get(cacheKey);
+    if (cached && Date.now() - cached.fetchedAt < EODHDMarketData.SERIES_TTL_MS) {
+      return cached.candles;
     }
+
+    const candles = this.#api
+      .getEod({from: this.#historyFrom, period, symbol: pair.base})
+      .then(bars => EODHDMapper.toCandles(bars, pair, intervalInMillis))
+      .catch((error: unknown) => {
+        // Kept like an answer: asking for an unknown symbol again counts against the quota as well.
+        if (error instanceof SimplifiedHttpError && error.status === 404) {
+          throw new UnknownInstrumentError('EODHD', pair, {cause: error});
+        }
+        // Any other failure must not be cached, or the instance can never recover from a rate limit.
+        this.#series.delete(cacheKey);
+        throw error;
+      });
+    this.#series.set(cacheKey, {candles, fetchedAt: Date.now()});
 
     return candles;
   }

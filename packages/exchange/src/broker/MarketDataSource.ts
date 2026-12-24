@@ -1,6 +1,9 @@
 import {EventEmitter} from 'node:events';
 import type {Candle, CandleImportRequest} from './Broker.js';
 import type {TradingPair} from './TradingPair.js';
+import {UnknownInstrumentError} from './UnknownInstrumentError.js';
+
+const ONE_DAY_IN_MS = 86_400_000;
 
 /**
  * The candle surface a caller consumes, independent of who serves it.
@@ -40,7 +43,8 @@ export abstract class MarketDataSource extends EventEmitter implements CandleFee
 
   /**
    * The newest bars the source can reach in one probe, oldest first, the last of which may still
-   * be forming. Throws when the source has none.
+   * be forming. Throws when the source has none, with an {@link UnknownInstrumentError} when it does
+   * not know the instrument at all.
    *
    * Protected because a half-built bar is not something a caller should receive: every public
    * accessor here returns closed candles. The anchor comes from the data rather than the clock
@@ -53,6 +57,19 @@ export abstract class MarketDataSource extends EventEmitter implements CandleFee
    * enough to clear the forming bar, since asking for the newest closed candle is the common case.
    */
   protected abstract getNewestCandles(pair: TradingPair, intervalInMillis: number): Promise<Candle[]>;
+
+  /** Whether the source has prices for an instrument. Throws when it cannot tell, e.g. in an outage. */
+  async knows(pair: TradingPair): Promise<boolean> {
+    try {
+      await this.getNewestCandles(pair, ONE_DAY_IN_MS);
+      return true;
+    } catch (error) {
+      if (error instanceof UnknownInstrumentError) {
+        return false;
+      }
+      throw error;
+    }
+  }
 
   /**
    * Whether a bar is still being built, and so must be withheld from a caller.
