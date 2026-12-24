@@ -308,10 +308,14 @@ export class Trading212Broker extends Broker implements CandleFeed {
       this.#getSymbols(),
     ]);
 
-    const balances = positions.map(position => ({
-      ...Trading212BrokerMapper.toBalance(position),
-      currency: symbols.symbolOf(position.ticker),
-    }));
+    const balances = positions.map((position): Balance => {
+      const quoted = symbols.currencyOf(position.ticker);
+      return {
+        ...Trading212BrokerMapper.toBalance(position),
+        currency: symbols.symbolOf(position.ticker),
+        price: quoted ? {amount: new Big(position.currentPrice).toFixed(), currency: quoted} : undefined,
+      };
+    });
 
     balances.push({
       available: new Big(cash.free).toFixed(),

@@ -216,6 +216,8 @@ export interface Balance {
   hold: string;
   /** Is it a long or short position? */
   position: OrderPosition;
+  /** What one unit trades at now, in the currency the instrument is quoted in, where the broker says so. */
+  price?: {amount: string; currency: string} | undefined;
 }
 
 /** A held instrument and what it is worth, which {@link Balance} leaves out. */

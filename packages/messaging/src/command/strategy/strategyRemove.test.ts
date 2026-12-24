@@ -46,7 +46,7 @@ describe('strategyRemove', {concurrent: false}, () => {
     const candles = await strategyRemove('5', 'telegram:42', async () => {});
     mockStrategyModel.findByUserIdAndId.mockReturnValue({
       accountId: 7,
-      config: '{"atrMultiple":3,"symbols":["NET"]}',
+      config: '{"atrMultiple":3,"symbols":["NET/USD"]}',
       createdAt: null,
       id: 6,
       pair: '*',

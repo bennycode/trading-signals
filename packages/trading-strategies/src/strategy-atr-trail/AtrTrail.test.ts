@@ -32,7 +32,7 @@ function days(closes: readonly number[]): Candle[] {
   });
 }
 
-function createAccount(shares = '10', symbols = ['AAA']) {
+function createAccount(shares = '10', symbols = ['AAA/USD']) {
   const broker = new AlpacaBrokerMock({
     balances: new Map([
       ['AAA', {available: new Big(shares), hold: new Big(0)}],
@@ -101,6 +101,11 @@ describe('AtrTrail.stopPrice', () => {
     expect(stopFrom(94)).toBe('95');
   });
 
+  it('measures from the price now when that is the highest, for a holding without minutes', () => {
+    expect(AtrTrail.stopPrice({atrMultiple: 3, daily, minutes: [], price: '104'})?.toFixed()).toBe('98');
+    expect(AtrTrail.stopPrice({atrMultiple: 3, daily, minutes: [], price: '99'})?.toFixed()).toBe('95');
+  });
+
   it('has no price before the average range has settled', () => {
     expect(AtrTrail.stopPrice({atrMultiple: 3, daily: daily.slice(0, 5), minutes: []})).toBeUndefined();
     expect(AtrTrail.stopPrice({atrMultiple: 3, daily: [], minutes: []})).toBeUndefined();
@@ -117,7 +122,7 @@ describe('AtrTrail', () => {
     expect(stop?.type).toBe(OrderType.STOP);
     expect(stop && 'stopPrice' in stop ? stop.stopPrice : undefined, 'high 101 less 3 x ATR 2').toBe('95');
     expect(stop?.size, 'guards the whole holding').toBe('10');
-    expect(trail.state.stops).toEqual({AAA: '95'});
+    expect(trail.state.stops).toEqual({'AAA/USD': '95'});
   });
 
   it('raises the stop behind a new high and keeps it while nothing is higher', async () => {
@@ -163,7 +168,7 @@ describe('AtrTrail', () => {
 
   it('forgets the stop of a holding that is gone', async () => {
     const {runtime, trail} = createAccount('0');
-    const seeded = new AtrTrail({config: {symbols: ['AAA']}, id: 'trail', state: {stops: {AAA: '95'}}});
+    const seeded = new AtrTrail({config: {symbols: ['AAA/USD']}, id: 'trail', state: {stops: {'AAA/USD': '95'}}});
 
     await runtime.decideOnce(seeded);
     await runtime.decideOnce(trail);
@@ -181,7 +186,7 @@ describe('AtrTrail', () => {
 
     const open = await broker.getOpenOrders(AAA);
     expect(open, 'one stop, for the whole holding').toMatchObject([{size: '10', stopPrice: '95'}]);
-    expect(messages).toEqual(['AAA: stop rests at 95.']);
+    expect(messages).toEqual(['AAA/USD: stop rests at 95.']);
   });
 
   it('keeps a higher stop placed by hand and trails on from it', async () => {
@@ -222,7 +227,7 @@ describe('AtrTrail', () => {
     await runtime.decideOnce(trail);
     await runtime.remove(trail.id);
 
-    const added = new AtrTrail({config: {atrMultiple: 2, symbols: ['AAA']}, id: 'added'});
+    const added = new AtrTrail({config: {atrMultiple: 2, symbols: ['AAA/USD']}, id: 'added'});
     await runtime.decideOnce(added);
 
     expect(await broker.getOpenOrders(AAA)).toMatchObject([{stopPrice: '97'}]);
@@ -311,7 +316,7 @@ describe('AtrTrail', () => {
   });
 
   it('still guards the other holdings when one instrument cannot be read', async () => {
-    const {broker, runtime, stopOf, trail} = createAccount('10', ['BBB', 'AAA']);
+    const {broker, runtime, stopOf, trail} = createAccount('10', ['BBB/USD', 'AAA/USD']);
     const read = broker.getOpenOrders.bind(broker);
     vi.spyOn(broker, 'getOpenOrders').mockImplementation(async pair =>
       pair.base === 'BBB' ? Promise.reject(new Error('BBB did not answer')) : read(pair)
@@ -322,8 +327,65 @@ describe('AtrTrail', () => {
     expect((await stopOf())?.type).toBe(OrderType.STOP);
   });
 
+  describe('a holding in euros with daily bars only', () => {
+    /** The account of the other tests, holding the fund instead, which the broker prices. */
+    function createEuroAccount(price: string, currency = 'EUR') {
+      const account = createAccount('10', ['AAA/EUR']);
+      const {broker, market} = account;
+      const list = broker.listBalances.bind(broker);
+      const quote = {amount: price, currency};
+      broker.listBalances = async () =>
+        (await list()).map(balance => (balance.currency === 'AAA' ? {...balance, price: quote} : balance));
+      const readAll = market.getRecentCandlesForPairs;
+      market.getRecentCandlesForPairs = async (pairs, count, interval) =>
+        interval === ONE_DAY ? readAll(pairs, count, interval) : new Map();
+      const stops = async () => broker.getOpenOrders(new TradingPair('AAA', 'EUR'));
+      return {...account, quote, stops};
+    }
+
+    it('gets a stop from the price the broker reports, and has it raised', async () => {
+      const {messages, quote, runtime, stops, trail} = createEuroAccount('100');
+
+      await runtime.decideOnce(trail);
+      expect(await stops()).toMatchObject([{size: '10', stopPrice: '95'}]);
+
+      quote.amount = '104';
+      await runtime.decideOnce(trail);
+      expect(await stops(), 'the price now 104 less 3 x ATR 2').toMatchObject([{size: '10', stopPrice: '98'}]);
+      expect(trail.state.stops, 'kept apart from a US listing called AAA').toEqual({'AAA/EUR': '98'});
+      expect(messages).toEqual(['AAA/EUR: stop rests at 95.', 'AAA/EUR: stop rests at 98.']);
+    });
+
+    it('gets no stop above what it trades at today, though the last close was higher', async () => {
+      const {runtime, stops, trail} = createEuroAccount('94');
+
+      await runtime.decideOnce(trail);
+
+      expect(await stops()).toEqual([]);
+    });
+
+    it('is not mistaken for a US holding of the same name', async () => {
+      const {messages, runtime, stops, trail} = createEuroAccount('100', 'USD');
+
+      await runtime.decideOnce(trail);
+      await runtime.decideOnce(trail);
+
+      expect(await stops()).toEqual([]);
+      expect(messages, 'said once').toEqual([
+        'AAA/EUR: no such holding on this account, so there is nothing to guard.',
+      ]);
+    });
+  });
+
+  it.each(['NET', 'EUNL/', '/EUR', 'EUNL/eur', 'EUNL/EUR/USD', 'EUNL EUR', ''])(
+    'refuses the holding name "%s"',
+    symbol => {
+      expect(() => new AtrTrail({config: {symbols: [symbol]}, id: 'trail'})).toThrow(/with its currency/);
+    }
+  );
+
   it('refuses a symbol named twice, which would name its instrument twice in one decision', () => {
-    expect(() => new AtrTrail({config: {symbols: ['AAA', 'AAA']}, id: 'trail'})).toThrow(/once/);
+    expect(() => new AtrTrail({config: {symbols: ['AAA/USD', 'AAA/USD']}, id: 'trail'})).toThrow(/once/);
   });
 
   it('keeps a stop raised just before a restart, though its trigger was never saved', async () => {
@@ -331,11 +393,11 @@ describe('AtrTrail', () => {
     const [today] = days(Array.from({length: 31}, () => 100)).slice(-1);
     const minute = (price: string) => (today ? [{...today, close: price, high: price, sizeInMillis: 60_000}] : []);
     market.minutes = minute('110');
-    await runtime.decideOnce(new AtrTrail({config: {symbols: ['AAA']}, id: 'trail'}));
+    await runtime.decideOnce(new AtrTrail({config: {symbols: ['AAA/USD']}, id: 'trail'}));
     const raised = await stopOf();
 
     market.minutes = minute('106');
-    const restarted = await runtime.decideOnce(new AtrTrail({config: {symbols: ['AAA']}, id: 'trail'}));
+    const restarted = await runtime.decideOnce(new AtrTrail({config: {symbols: ['AAA/USD']}, id: 'trail'}));
 
     expect(raised && 'stopPrice' in raised ? raised.stopPrice : undefined).toBe('104');
     expect(
@@ -345,7 +407,7 @@ describe('AtrTrail', () => {
   });
 
   it('claims nothing more once stopped while it was taking its instruments', async () => {
-    const {broker, ledger, runtime, trail} = createAccount('10', ['BBB', 'AAA']);
+    const {broker, ledger, runtime, trail} = createAccount('10', ['BBB/USD', 'AAA/USD']);
     const read = broker.getOpenOrders.bind(broker);
     let stop = () => {};
     const reads = vi.spyOn(broker, 'getOpenOrders').mockImplementation(async pair => {

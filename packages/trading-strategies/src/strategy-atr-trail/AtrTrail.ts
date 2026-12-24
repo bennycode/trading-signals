@@ -1,7 +1,7 @@
 import Big from 'big.js';
 import {z} from 'zod';
 import {OrderPosition, OrderSide, OrderType, TradingPair} from '@typedtrader/exchange';
-import type {Candle} from '@typedtrader/exchange';
+import type {Balance, Candle} from '@typedtrader/exchange';
 import type {AccountSnapshot} from '../account/AccountLedger.js';
 import type {AccountStrategy, Decision, DecisionOutcome, StrategyContext} from '../account/AccountRuntime.js';
 import {AllAvailableAmount, type StopOrderAdvice} from '../trader/TradingSessionTypes.js';
@@ -26,9 +26,9 @@ export const AtrTrailSchema = z
     atrMultiple: z.number().positive().default(DEFAULT_ATR_TRAIL_MULTIPLE),
     /** How often the stops are brought up. Each look banks the high of the day it runs on. */
     everyMs: z.number().int().positive().max(MAX_TIMER_MS).default(ONE_HOUR_IN_MS),
-    /** The US-listed holdings to guard. */
+    /** The holdings to guard, each with the currency it is quoted in: `NET/USD`, `EUNL/EUR`. */
     symbols: z
-      .array(z.string().min(1))
+      .array(z.string().regex(/^[^/\s]+\/[A-Z]{3}$/, 'Name a holding with its currency, like NET/USD or EUNL/EUR.'))
       .min(1)
       .refine(symbols => new Set(symbols).size === symbols.length, 'Name each symbol once.'),
   })
@@ -51,6 +51,9 @@ export type AtrTrailState = z.output<typeof AtrTrailStateSchema>;
  * down. Each look banks the high of the day so far; a day it does not run on is not recovered. Alpaca
  * rests a stop on a fractional holding for the day only, so such a stop is placed again on the first
  * look after the close, and a holding goes unguarded into a session the service is down for.
+ *
+ * A holding without minute bars, like a fund on Xetra, is followed by the price the broker reports for
+ * it. Only the price at each look counts then, so a high between two looks is seen once its day has closed.
  *
  * It buys nothing and sells only through its stops. Each holding it is given becomes its own, bought
  * by hand or not, unless another strategy owns it or an order placed by hand still works on it. A lone
@@ -75,7 +78,7 @@ export class AtrTrail implements AccountStrategy {
     this.id = options.id;
     this.#config = AtrTrailSchema.parse(options.config);
     this.everyMs = this.#config.everyMs;
-    this.takes = this.#config.symbols.map(symbol => new TradingPair(symbol, 'USD'));
+    this.takes = this.#config.symbols.map(symbol => TradingPair.fromString(symbol, '/'));
     this.#state = AtrTrailStateSchema.parse(options.state ?? {});
   }
 
@@ -84,7 +87,7 @@ export class AtrTrail implements AccountStrategy {
 
   /**
    * `max(oldStop, latestHigh - atrMultiple * ATR)`, or `undefined` before the range has settled. The
-   * range comes from closed days only; the high also counts the minutes of the day still forming.
+   * range comes from closed days only; the high also counts the minutes of the day still forming, and `price`.
    * The result may sit at or above the market: whether it can rest there is for the caller to check.
    */
   static stopPrice(options: {
@@ -92,16 +95,18 @@ export class AtrTrail implements AccountStrategy {
     daily: readonly Candle[];
     minutes: readonly Candle[];
     oldStop?: Big | undefined;
+    /** What the holding trades at now. */
+    price?: string | undefined;
   }): Big | undefined {
-    const {atrMultiple, daily, minutes, oldStop} = options;
+    const {atrMultiple, daily, minutes, oldStop, price} = options;
     const range = AtrPercent.of(TRUE_RANGE_PERIOD, daily);
     const lastDay = daily.at(-1);
     if (range.atr === null || lastDay === undefined) {
       return undefined;
     }
     const today = minutes.filter(minute => minute.openTimeInMillis >= lastDay.openTimeInMillis + ONE_DAY_IN_MS);
-    const latestHigh = today.reduce(
-      (highest, minute) => (highest.gte(minute.high) ? highest : new Big(minute.high)),
+    const latestHigh = [...today.map(minute => minute.high), price ?? lastDay.high].reduce(
+      (highest, high) => (highest.gte(high) ? highest : new Big(high)),
       new Big(lastDay.high)
     );
     const trailed = atrTrailStop(latestHigh, range.atr, atrMultiple);
@@ -123,30 +128,30 @@ export class AtrTrail implements AccountStrategy {
     const stops = {...this.#state.stops};
     const atrMultiple = this.#config.atrMultiple;
     const decision = pairs.flatMap(pair => {
-      const symbol = pair.base;
       const instrument = pair.asString('/');
       if (!held.includes(pair)) {
         // The stop filled or the holding was sold: nothing is left to guard, and nothing may rest.
-        delete stops[symbol];
+        delete stops[instrument];
+        this.#tellOnce(instrument, `${instrument}: no such holding on this account, so there is nothing to guard.`);
         const owns = context.owned.some(owned => owned.asString('/') === instrument);
         return owns ? [{orders: [], pair}] : [];
       }
       const minutes = latest.get(instrument) ?? [];
-      const price = minutes.at(-1)?.close;
+      const price = minutes.at(-1)?.close ?? balanceOf(context.snapshot, pair)?.price?.amount;
       // The stop resting now counts too: one raised just before a restart may not have been saved.
-      const oldStop = [stops[symbol], restingStop(context.snapshot, pair)]
+      const oldStop = [stops[instrument], restingStop(context.snapshot, pair)]
         .flatMap(price => (price === undefined ? [] : [new Big(price)]))
         .reduce<Big | undefined>((highest, price) => (highest?.gte(price) ? highest : price), undefined);
-      const raised = AtrTrail.stopPrice({atrMultiple, daily: daily.get(instrument) ?? [], minutes, oldStop});
+      const raised = AtrTrail.stopPrice({atrMultiple, daily: daily.get(instrument) ?? [], minutes, oldStop, price});
       if (price === undefined || raised === undefined) {
-        this.onMessage?.(`${symbol}: no price or average range yet, so its stop stays where it is.`);
+        this.#tellOnce(instrument, `${instrument}: no price or average range yet, so its stop stays where it is.`);
         return [];
       }
       // A trigger at or above the market fires the moment it rests, selling what the stop exists to keep.
       const stop = [raised, oldStop].find(candidate => candidate?.lt(price));
       if (stop === undefined) {
         this.onMessage?.(
-          `${symbol}: a stop at ${raised.toFixed(2)} would sell at ${price} at once, so none rests yet.`
+          `${instrument}: a stop at ${raised.toFixed(2)} would sell at ${price} at once, so none rests yet.`
         );
         return [];
       }
@@ -166,22 +171,23 @@ export class AtrTrail implements AccountStrategy {
 
   onOutcome(outcome: DecisionOutcome): void {
     for (const {outcomes, pair} of outcome) {
+      const instrument = pair.asString('/');
       for (const result of outcomes) {
         if ((result.status === 'placed' || result.status === 'kept') && 'stopPrice' in result.order) {
           // Only a stop the broker holds becomes the floor: one refused or waiting never protected anything.
-          this.#state = {...this.#state, stops: {...this.#state.stops, [pair.base]: result.order.stopPrice}};
+          this.#state = {...this.#state, stops: {...this.#state.stops, [instrument]: result.order.stopPrice}};
           this.onSave?.();
-          this.#tellOnce(pair.base, `${pair.base}: stop rests at ${result.order.stopPrice}.`);
+          this.#tellOnce(instrument, `${instrument}: stop rests at ${result.order.stopPrice}.`);
         } else if (result.status === 'refused' || result.status === 'waiting') {
-          this.#tellOnce(pair.base, `${pair.base}: stop ${result.status}: ${result.reason.message}`);
+          this.#tellOnce(instrument, `${instrument}: stop ${result.status}: ${result.reason.message}`);
         }
       }
     }
   }
 
-  #tellOnce(symbol: string, text: string): void {
-    if (this.#told.get(symbol) !== text) {
-      this.#told.set(symbol, text);
+  #tellOnce(instrument: string, text: string): void {
+    if (this.#told.get(instrument) !== text) {
+      this.#told.set(instrument, text);
       this.onMessage?.(text);
     }
   }
@@ -203,7 +209,14 @@ function restingStop(snapshot: AccountSnapshot, pair: TradingPair): string | und
   return order && 'stopPrice' in order ? order.stopPrice : undefined;
 }
 
+/** A balance goes by its symbol alone, so one quoted in another currency is a namesake: `SAP/EUR` is not New York's SAP. */
+function balanceOf(snapshot: AccountSnapshot, pair: TradingPair): Balance | undefined {
+  return snapshot.balances.find(
+    ({currency, price}) => currency === pair.base && (price === undefined || price.currency === pair.counter)
+  );
+}
+
 function heldOf(snapshot: AccountSnapshot, pair: TradingPair): Big {
-  const balance = snapshot.balances.find(entry => entry.currency === pair.base);
+  const balance = balanceOf(snapshot, pair);
   return balance?.position === OrderPosition.LONG ? new Big(balance.available).plus(balance.hold) : new Big(0);
 }

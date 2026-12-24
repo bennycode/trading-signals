@@ -106,7 +106,10 @@ describe('runControlAction', {concurrent: false}, () => {
   });
 
   it.each([
-    ['a pair for a strategy that picks its own', {config: {symbols: ['NET']}, pair: 'NET/USD', strategy: ATR_TRAIL}],
+    [
+      'a pair for a strategy that picks its own',
+      {config: {symbols: ['NET/USD']}, pair: 'NET/USD', strategy: ATR_TRAIL},
+    ],
     ['no pair for a strategy that needs one', {strategy: BUY_ONCE}],
     ['a config the strategy cannot read', {config: {buyAt: {}}, pair: 'NET/USD', strategy: BUY_ONCE}],
     ['a misspelled field', {cfg: {}, pair: 'NET/USD', strategy: BUY_ONCE}],
