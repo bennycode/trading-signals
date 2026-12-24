@@ -69,6 +69,17 @@ describe('Trading212Symbols', () => {
     );
   });
 
+  it('asks market data for a Xetra listing by its current symbol and its exchange', () => {
+    const xetra = new Trading212Symbols([listing('EUNLd_EQ', 'EUNL', 'EUR'), listing('DPWd_EQ', 'DHL', 'EUR')]);
+    expect(xetra.marketPairOf(new TradingPair('EUNL', 'EUR')).asString('/')).toBe('EUNL.XETRA/EUR');
+    expect(xetra.marketPairOf(new TradingPair('DHL', 'EUR')).asString('/'), 'renamed, its ticker was not').toBe(
+      'DHL.XETRA/EUR'
+    );
+    expect(xetra.marketPairOf(new TradingPair('EUNLd_EQ', 'USD')).asString('/'), 'not quoted in dollars').toBe(
+      'EUNLd_EQ/USD'
+    );
+  });
+
   it('leaves a ticker in another currency than its own as it is, so it is refused rather than traded', () => {
     expect(symbols.pairOf(new TradingPair('FB_US_EQ', 'EUR')).asString('/')).toBe('FB_US_EQ/EUR');
     expect(
