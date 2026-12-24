@@ -1,8 +1,11 @@
 import {getAuthenticatedBrokerClient} from '@typedtrader/exchange';
+import {verifyMarketDataKey} from '../broker/extraMarketData.js';
 import {buildMarketDataFromAccount, getVerifiedBrokerAccountId} from '../broker/getAccountBrokerClient.js';
 import {Account, type AccountAttributes} from '../database/models/Account.js';
+import {MarketDataSourceKey} from '../database/models/MarketDataSourceKey.js';
 import {Strategy} from '../database/models/Strategy.js';
 import {Watch} from '../database/models/Watch.js';
+import type {MarketDataSourceRow} from '../database/schema.js';
 import {logger} from '../logger.js';
 import type {StopFillReporter} from '../notify/StopFillReporter.js';
 import {getAccountOrError} from '../validation/getAccountOrError.js';
@@ -91,13 +94,43 @@ export class AccountLifecycle {
     }
 
     // Each consumer's broker captures the feed credentials when it starts.
-    for (const id of [accountId, ...consumers]) {
+    this.#restart([accountId, ...consumers]);
+    this.#watchFills(updated);
+    return updated.name;
+  }
+
+  #restart(accountIds: readonly number[]) {
+    for (const id of accountIds) {
       void Promise.all([this.strategyMonitor.restartForAccount(id), this.watchMonitor.restartForAccount(id)]).catch(
         (error: unknown) => logger.error({accountId: id, err: error}, 'Failed to restart account subscriptions')
       );
     }
-    this.#watchFills(updated);
-    return updated.name;
+  }
+
+  /** Accounts that borrow a feed are the ones the added sources complete, and hold them from their start on. */
+  #restartFeedBorrowers(userId: string) {
+    this.#restart(
+      Account.findByUserId(userId)
+        .filter(account => account.marketDataAccountId !== null)
+        .map(account => account.id)
+    );
+  }
+
+  /** Adds a market-data source for all accounts of the user, or replaces its key, once the key works. */
+  async addMarketData(userId: string, provider: MarketDataSourceRow['provider'], apiKey: string) {
+    await verifyMarketDataKey(provider, apiKey);
+    const source = MarketDataSourceKey.save({apiKey, provider, userId});
+    this.#restartFeedBorrowers(userId);
+    return source.id;
+  }
+
+  removeMarketData(userId: string, sourceId: number) {
+    const removed = MarketDataSourceKey.destroy(userId, sourceId);
+    if (!removed) {
+      throw new Error(`Market data source "${sourceId}" not found.`);
+    }
+    this.#restartFeedBorrowers(userId);
+    return removed.provider;
   }
 
   /** An active consumer holds its own copy of this account's market-data credentials. */

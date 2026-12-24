@@ -22,7 +22,7 @@ Set `TELEGRAM_BOT_TOKEN` to enable. Message the bot from Telegram. Create a bot 
 
 `/accountAdd` offers Alpaca, Trading212 and Interactive Brokers. The first two are an API key and secret, which is all a chat message can carry. The other two are not:
 
-- **Trading212** serves no candles, so it borrows them from an Alpaca account you added first, in the same paper or live mode. Alpaca only knows US listings. Set `EODHD_API_KEY` to also get daily candles of Xetra listings from [EODHD](https://eodhd.com/).
+- **Trading212** serves no candles, so it borrows them from an Alpaca account you added first, in the same paper or live mode. Alpaca only knows US listings. Use `/marketDataAdd` to add a source for the rest, see [Adding a market data source](#adding-a-market-data-source).
 - **Interactive Brokers** has no API keys at all. Its credential pair is a username and password, which the broker uses to start the Client Portal Gateway and log in — so the **host running this bot needs that gateway**, along with Java and the optional `playwright` dependency. Adding the account launches it and waits for your second factor, which takes minutes rather than seconds on first use. Paper and live are separate logins rather than a toggle, so picking Paper asks for the paper username IBKR issued (Client Portal → Settings → Account Configuration → Paper Trading Account) and refuses the account if the session turns out to be live. Expect to re-approve the second factor roughly daily, and note that an account without a market-data subscription returns candles about 15 minutes delayed.
 
 You must also set `TELEGRAM_OWNER_IDS` to a comma-separated list of Telegram user IDs (e.g. `TELEGRAM_OWNER_IDS=111111,222222`). The bot is **fail-closed**: if no owner IDs are configured, it refuses to start instead of accepting messages from anyone. Look up your numeric user ID via [@userinfobot](https://t.me/userinfobot).
@@ -31,47 +31,60 @@ You must also set `TELEGRAM_OWNER_IDS` to a comma-separated list of Telegram use
 
 Command names are case-insensitive — `/reportAdd`, `/reportadd`, and `/REPORTADD` all work. The camelCase form is just for readability.
 
-| Command           | Description                                              |
-| ----------------- | -------------------------------------------------------- |
-| `/help`           | List all available commands                              |
-| `/accountAdd`     | Add a new trading account with exchange credentials      |
-| `/accountEdit`    | Update an account's API key and secret                   |
-| `/accountList`    | List all trading accounts                                |
-| `/accountRemove`  | Remove a trading account                                 |
-| `/accountTime`    | Show the current server time from an account's exchange  |
-| `/buyLimit`       | Buy at a limit price, after a confirmation               |
-| `/buyMarket`      | Buy at the market price, after a confirmation            |
-| `/candle`         | Fetch OHLC candle data for a trading pair                |
-| `/cancel`         | Leave the dialog that is waiting for an answer           |
-| `/health`         | Show the CPU and memory use of the machine and the bot   |
-| `/holdings`       | Show what each account holds, with value and profit      |
-| `/myAddress`      | Show your address/ID on the current platform             |
-| `/orderCancel`    | Cancel an open order, which a strategy may place again   |
-| `/orderList`      | List open orders, except those for an amount of money    |
-| `/price`          | Get the latest closing price for a trading pair          |
-| `/sellLimit`      | Sell at a limit price, after a confirmation              |
-| `/sellMarket`     | Sell at the market price, after a confirmation           |
-| `/time`           | Display the current system time                          |
-| `/uptime`         | Show how long the bot has been running                   |
-| `/version`        | Display the platform SDK version                         |
-| `/watchAdd`       | Create a price alert that monitors a pair at an interval |
-| `/watchList`      | List all active price watches                            |
-| `/watchRemove`    | Remove an active price watch                             |
-| `/strategyAdd`    | Start a trading strategy on an account                   |
-| `/strategyConfig` | Show the configuration of a strategy                     |
-| `/strategyCopy`   | Start the same strategy on another pair or account       |
-| `/strategyList`   | List all strategies and whether they run                 |
-| `/strategyRemove` | Stop and remove a running strategy                       |
-| `/strategyStart`  | Start a strategy again that stopped on an error          |
-| `/strategyState`  | Show what a strategy has saved                           |
-| `/reportAdd`      | Create a report (one-time or scheduled)                  |
-| `/reportList`     | List all scheduled reports                               |
-| `/reportRemove`   | Remove a scheduled report                                |
-| `/yourAddress`    | Show the bot's address on the current platform           |
+| Command             | Description                                              |
+| ------------------- | -------------------------------------------------------- |
+| `/help`             | List all available commands                              |
+| `/accountAdd`       | Add a new trading account with exchange credentials      |
+| `/accountEdit`      | Update an account's API key and secret                   |
+| `/accountList`      | List all trading accounts                                |
+| `/accountRemove`    | Remove a trading account                                 |
+| `/accountTime`      | Show the current server time from an account's exchange  |
+| `/buyLimit`         | Buy at a limit price, after a confirmation               |
+| `/buyMarket`        | Buy at the market price, after a confirmation            |
+| `/candle`           | Fetch OHLC candle data for a trading pair                |
+| `/cancel`           | Leave the dialog that is waiting for an answer           |
+| `/health`           | Show the CPU and memory use of the machine and the bot   |
+| `/holdings`         | Show what each account holds, with value and profit      |
+| `/marketDataAdd`    | Add a source of prices, or replace its API key           |
+| `/marketDataList`   | List your market data sources                            |
+| `/marketDataRemove` | Remove a market data source                              |
+| `/myAddress`        | Show your address/ID on the current platform             |
+| `/orderCancel`      | Cancel an open order, which a strategy may place again   |
+| `/orderList`        | List open orders, except those for an amount of money    |
+| `/price`            | Get the latest closing price for a trading pair          |
+| `/sellLimit`        | Sell at a limit price, after a confirmation              |
+| `/sellMarket`       | Sell at the market price, after a confirmation           |
+| `/time`             | Display the current system time                          |
+| `/uptime`           | Show how long the bot has been running                   |
+| `/version`          | Display the platform SDK version                         |
+| `/watchAdd`         | Create a price alert that monitors a pair at an interval |
+| `/watchList`        | List all active price watches                            |
+| `/watchRemove`      | Remove an active price watch                             |
+| `/strategyAdd`      | Start a trading strategy on an account                   |
+| `/strategyConfig`   | Show the configuration of a strategy                     |
+| `/strategyCopy`     | Start the same strategy on another pair or account       |
+| `/strategyList`     | List all strategies and whether they run                 |
+| `/strategyRemove`   | Stop and remove a running strategy                       |
+| `/strategyStart`    | Start a strategy again that stopped on an error          |
+| `/strategyState`    | Show what a strategy has saved                           |
+| `/reportAdd`        | Create a report (one-time or scheduled)                  |
+| `/reportList`       | List all scheduled reports                               |
+| `/reportRemove`     | Remove a scheduled report                                |
+| `/yourAddress`      | Show the bot's address on the current platform           |
 
 ### Showing your holdings
 
 `/holdings` lists every position of all your accounts with its amount, current value and unrealized profit. Add an account ID (`/holdings 2`) to see only that one. Amounts are in the account currency on Trading212, so exchange rate changes count towards the profit, and in the instrument's currency on Alpaca and Interactive Brokers.
+
+### Adding a market data source
+
+An account asks its own market data first. `/marketDataAdd` adds a source that is asked for every instrument the first one does not know. It serves all your accounts that borrow their market data, which today are those on Trading212. The bot tests the API key before it saves it, stores it encrypted and deletes your message with the key.
+
+| Provider                    | What it adds                                                                        |
+| --------------------------- | ----------------------------------------------------------------------------------- |
+| [EODHD](https://eodhd.com/) | Daily and weekly candles of Xetra listings. The free plan allows 20 requests a day. |
+
+Adding a provider again replaces its key. `/marketDataList` shows the ID that `/marketDataRemove <id>` takes.
 
 ### Removing an account
 
@@ -101,7 +114,7 @@ To keep a stop under holdings that only ever moves up, three average daily range
 /strategyAdd @typedtrader/strategy-atr-trail 1 {"symbols":["NET/USD","EUNL/EUR"],"atrMultiple":3}
 ```
 
-Each holding is named with the currency it is quoted in, which also tells apart listings that share a symbol. Listings on Xetra need `EODHD_API_KEY` for their daily candles. A holding with more than one open order is left alone, so merge several stops into one first.
+Each holding is named with the currency it is quoted in, which also tells apart listings that share a symbol. Listings on Xetra need a [market data source](#adding-a-market-data-source) for their daily candles. A holding with more than one open order is left alone, so merge several stops into one first.
 
 ### Controlling the bot from a terminal
 
