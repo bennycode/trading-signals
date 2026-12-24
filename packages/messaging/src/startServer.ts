@@ -7,6 +7,8 @@ import {
   candle,
   health,
   holdings,
+  marketDataList,
+  marketDataRemove,
   orderCancel,
   orderList,
   price,
@@ -73,6 +75,14 @@ function registerCommands(platform: MessagingPlatform, lifecycle: AccountLifecyc
     if (result) {
       await ctx.reply(result);
     }
+  });
+
+  platform.registerCommand('marketDataList', async ctx => {
+    await ctx.reply(await marketDataList(ctx.senderId));
+  });
+
+  platform.registerCommand('marketDataRemove', async ctx => {
+    await ctx.reply(await marketDataRemove(ctx.content, ctx.senderId, lifecycle));
   });
 
   platform.registerCommand('holdings', async ctx => {

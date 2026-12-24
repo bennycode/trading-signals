@@ -1,21 +1,21 @@
-import {afterEach, assert, describe, it, expect, vi, beforeEach} from 'vitest';
+import {assert, describe, it, expect, vi, beforeEach} from 'vitest';
 import type {
   AlpacaBroker,
   AlpacaMarketData,
-  EODHDMarketData,
   FallbackMarketData,
   IbkrBroker,
+  MarketDataSource,
   getBrokerClient,
 } from '@typedtrader/exchange';
 import type {Account, AccountAttributes} from '../database/models/Account.js';
 
-const {AlpacaMarketDataMock, EODHDMarketDataMock, FallbackMarketDataMock, getBrokerClientMock, mockAccountModel} =
+const {AlpacaMarketDataMock, extraMarketDataOf, FallbackMarketDataMock, getBrokerClientMock, mockAccountModel} =
   vi.hoisted(() => {
     return {
       AlpacaMarketDataMock: vi.fn(function (this: Record<string, unknown>, options: unknown) {
         this.options = options;
       }),
-      EODHDMarketDataMock: vi.fn(class {}),
+      extraMarketDataOf: vi.fn((_userId: string): MarketDataSource[] => []),
       FallbackMarketDataMock: vi.fn(class {}),
       getBrokerClientMock: vi.fn(
         (_account?: unknown, _options?: {marketData?: unknown; onAccountIdResolved?: (accountId: string) => void}) => ({
@@ -29,7 +29,6 @@ const {AlpacaMarketDataMock, EODHDMarketDataMock, FallbackMarketDataMock, getBro
 vi.mock(import('@typedtrader/exchange'), () => ({
   AlpacaBroker: {NAME: 'Alpaca'} as unknown as typeof AlpacaBroker,
   AlpacaMarketData: AlpacaMarketDataMock as unknown as typeof AlpacaMarketData,
-  EODHDMarketData: EODHDMarketDataMock as unknown as typeof EODHDMarketData,
   FallbackMarketData: FallbackMarketDataMock as unknown as typeof FallbackMarketData,
   getBrokerClient: getBrokerClientMock as unknown as typeof getBrokerClient,
   IbkrBroker: class {
@@ -40,6 +39,8 @@ vi.mock(import('@typedtrader/exchange'), () => ({
 vi.mock(import('../database/models/Account.js'), () => ({
   Account: mockAccountModel as unknown as typeof Account,
 }));
+
+vi.mock(import('./extraMarketData.js'), () => ({extraMarketDataOf}));
 
 const {buildMarketDataFromAccount, getAccountBrokerClient} = await import('./getAccountBrokerClient.js');
 
@@ -150,32 +151,25 @@ describe('getAccountBrokerClient', () => {
   });
 });
 
-// Sequential: the tests set one shared environment variable.
+// Sequential: the tests share the mocks they count calls on.
 describe('buildMarketDataFromAccount', {concurrent: false}, () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubEnv('EODHD_API_KEY', undefined);
   });
 
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
-  it('uses the account alone without an EODHD key', () => {
+  it('uses the account alone while its user has added no other source', () => {
     expect(buildMarketDataFromAccount(makeAccount())).toBeInstanceOf(AlpacaMarketDataMock);
-    expect(EODHDMarketDataMock).not.toHaveBeenCalled();
+    expect(FallbackMarketDataMock).not.toHaveBeenCalled();
   });
 
-  it('asks the account first and one shared EODHD source second', () => {
-    vi.stubEnv('EODHD_API_KEY', 'eodhd-key');
-    buildMarketDataFromAccount(makeAccount());
-    buildMarketDataFromAccount(makeAccount());
+  it('asks the account first and the sources its user added after it', () => {
+    const extra = {name: 'extra'} as unknown as MarketDataSource;
+    extraMarketDataOf.mockReturnValueOnce([extra]);
+    const account = makeAccount();
+    buildMarketDataFromAccount(account);
 
-    expect(EODHDMarketDataMock.mock.calls, 'its cache only saves requests when it is shared').toEqual([
-      [{apiKey: 'eodhd-key'}],
-    ]);
-    const [eodhd] = EODHDMarketDataMock.mock.instances;
-    expect(FallbackMarketDataMock).toHaveBeenLastCalledWith(expect.any(AlpacaMarketDataMock), eodhd);
+    expect(extraMarketDataOf).toHaveBeenCalledWith(account.userId);
+    expect(FallbackMarketDataMock).toHaveBeenCalledWith(expect.any(AlpacaMarketDataMock), extra);
   });
 
   it('throws for an exchange without its own market-data feed', () => {

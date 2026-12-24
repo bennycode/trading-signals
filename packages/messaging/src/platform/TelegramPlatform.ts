@@ -11,12 +11,14 @@ import {logger} from '../logger.js';
 import {
   ACCOUNT_ADD_WIZARD_ID,
   ACCOUNT_EDIT_WIZARD_ID,
+  MARKET_DATA_ADD_WIZARD_ID,
   STRATEGY_ADD_WIZARD_ID,
   WATCH_ADD_WIZARD_ID,
   type WizardContext,
 } from './wizards/shared.js';
 import {makeAccountAddWizard} from './wizards/accountAddWizard.js';
 import {makeAccountEditWizard} from './wizards/accountEditWizard.js';
+import {makeMarketDataAddWizard} from './wizards/marketDataAddWizard.js';
 import {makeWatchAddWizard} from './wizards/watchAddWizard.js';
 import {makeStrategyAddWizard} from './wizards/strategyAddWizard.js';
 import {
@@ -123,6 +125,12 @@ export class TelegramPlatform implements MessagingPlatform {
       )
     );
     this.#bot.use(
+      createConversation(
+        makeMarketDataAddWizard(() => this.#lifecycle),
+        {id: MARKET_DATA_ADD_WIZARD_ID, parallel: true}
+      )
+    );
+    this.#bot.use(
       createConversation(makeWatchAddWizard({watchMonitor: () => this.#lifecycle?.watchMonitor}), {
         id: WATCH_ADD_WIZARD_ID,
         parallel: true,
@@ -143,6 +151,10 @@ export class TelegramPlatform implements MessagingPlatform {
     for (const name of TRADE_COMMAND_NAMES) {
       this.#registerTradeCommand(name);
     }
+
+    // Asks for an API key, so it has no form that takes everything in one message either.
+    this.#commands.set('marketDataAdd', async () => {});
+    this.#registerWizardCommand('marketdataadd', MARKET_DATA_ADD_WIZARD_ID);
 
     /*
      * /cancel fires when no active wait consumes it — i.e. when nothing is
