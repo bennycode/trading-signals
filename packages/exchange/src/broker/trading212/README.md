@@ -34,7 +34,24 @@ Create your key at [Trading212 API keys](https://helpcentre.trading212.com/hc/en
 Alpaca only knows US listings. Add EODHD for daily candles of listings on Xetra, like the MSCI World ETF `EUNL`:
 
 ```ts
-const marketData = new FallbackMarketData(alpacaMarketData, new EODHDMarketData({apiKey: 'EODHD_API_KEY'}));
+import {
+  AlpacaMarketData,
+  EODHDMarketData,
+  FallbackMarketData,
+  getTrading212Client,
+  TradingPair,
+} from '@typedtrader/exchange';
+
+const marketData = new FallbackMarketData(
+  new AlpacaMarketData({apiKey: 'ALPACA_API_KEY', apiSecret: 'ALPACA_API_SECRET', usePaperTrading: false}),
+  new EODHDMarketData({apiKey: 'EODHD_API_KEY'})
+);
+const broker = getTrading212Client({
+  apiKey: 'TRADING212_API_KEY',
+  apiSecret: 'TRADING212_API_SECRET',
+  usePaperTrading: true,
+  marketData,
+});
 const candles = await broker.getRecentCandles(new TradingPair('EUNL', 'EUR'), 60, 86_400_000);
 ```
 
