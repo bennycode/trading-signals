@@ -95,6 +95,14 @@ For example, to protect an existing AAPL position with a 5% stop-loss and 10% ta
 /strategyAdd @typedtrader/strategy-protected 1 AAPL,USD {"stopLossPct":"5","takeProfitPct":"10"}
 ```
 
+To keep a stop under holdings that only ever moves up, three average daily ranges (ATR) below the latest high:
+
+```
+/strategyAdd @typedtrader/strategy-atr-trail 1 {"symbols":["NET/USD","EUNL/EUR"],"atrMultiple":3}
+```
+
+Each holding is named with the currency it is quoted in, which also tells apart listings that share a symbol. Listings on Xetra need `EODHD_API_KEY` for their daily candles. A holding with more than one open order is left alone, so merge several stops into one first.
+
 ### Controlling the bot from a terminal
 
 A running bot also takes actions as JSON, from the machine or container it runs in. This lists the strategies and buys one share:

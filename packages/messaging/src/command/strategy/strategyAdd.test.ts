@@ -44,7 +44,7 @@ describe('strategyAdd', {concurrent: false}, () => {
     async exchange => {
       account.mockReturnValue(accountOn(exchange));
 
-      const result = await strategyAdd('@typedtrader/strategy-atr-trail 3 {"symbols":["META"]}', 'telegram:42');
+      const result = await strategyAdd('@typedtrader/strategy-atr-trail 3 {"symbols":["META/USD"]}', 'telegram:42');
 
       expect(result.message).toContain('Strategy created');
       expect(result.message).toContain('Pair: META');
@@ -55,7 +55,7 @@ describe('strategyAdd', {concurrent: false}, () => {
   it('refuses an account strategy on a Trading212 account that lost its market-data account', async () => {
     account.mockReturnValue({...accountOn('Trading212'), marketDataAccountId: null});
 
-    const result = await strategyAdd('@typedtrader/strategy-atr-trail 3 {"symbols":["META"]}', 'telegram:42');
+    const result = await strategyAdd('@typedtrader/strategy-atr-trail 3 {"symbols":["META/USD"]}', 'telegram:42');
 
     expect(result.message).toContain('/accountAdd');
     expect(mockStrategyModel.create).not.toHaveBeenCalled();
