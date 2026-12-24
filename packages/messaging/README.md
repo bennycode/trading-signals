@@ -114,7 +114,13 @@ To keep a stop under holdings that only ever moves up, three average daily range
 /strategyAdd @typedtrader/strategy-atr-trail 1 {"symbols":["NET/USD","EUNL/EUR"],"atrMultiple":3}
 ```
 
-Each holding is named with the currency it is quoted in, which also tells apart listings that share a symbol. Listings on Xetra need a [market data source](#adding-a-market-data-source) for their daily candles. A holding with more than one open order is left alone, so merge several stops into one first.
+Set `trailDownPct` to keep the stop a percentage below the high instead, for example 15%:
+
+```
+/strategyAdd @typedtrader/strategy-atr-trail 1 {"symbols":["EUNL/EUR"],"trailDownPct":15}
+```
+
+With both settings, the lower stop of the two is used. Each holding is named with the currency it is quoted in, which also tells apart listings that share a symbol. Listings on Xetra need a [market data source](#adding-a-market-data-source) for their daily candles. A holding with more than one open order is left alone, so merge several stops into one first.
 
 ### Controlling the bot from a terminal
 

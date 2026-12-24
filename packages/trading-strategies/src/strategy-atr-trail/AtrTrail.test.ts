@@ -106,6 +106,24 @@ describe('AtrTrail.stopPrice', () => {
     expect(AtrTrail.stopPrice({atrMultiple: 3, daily, minutes: [], price: '99'})?.toFixed()).toBe('95');
   });
 
+  it('measures the distance in percent, which needs no average range', () => {
+    const stopOf = (options: {atrMultiple?: number; trailDownPct?: number}, days = daily) =>
+      AtrTrail.stopPrice({...options, daily: days, minutes: []})?.toFixed();
+
+    expect(stopOf({trailDownPct: 15}), 'the high 101 less 15%').toBe('85.85');
+    expect(stopOf({trailDownPct: 15}, daily.slice(0, 5))).toBe('85.85');
+    expect(stopOf({}), '3 x ATR 2 unless told otherwise').toBe('95');
+  });
+
+  it('takes the lower stop when given both distances, once the average range has settled', () => {
+    const stopOf = (trailDownPct: number, days = daily) =>
+      AtrTrail.stopPrice({atrMultiple: 3, daily: days, minutes: [], trailDownPct})?.toFixed();
+
+    expect(stopOf(15)).toBe('85.85');
+    expect(stopOf(1)).toBe('95');
+    expect(stopOf(15, daily.slice(0, 5))).toBeUndefined();
+  });
+
   it('has no price before the average range has settled', () => {
     expect(AtrTrail.stopPrice({atrMultiple: 3, daily: daily.slice(0, 5), minutes: []})).toBeUndefined();
     expect(AtrTrail.stopPrice({atrMultiple: 3, daily: [], minutes: []})).toBeUndefined();
@@ -123,6 +141,24 @@ describe('AtrTrail', () => {
     expect(stop && 'stopPrice' in stop ? stop.stopPrice : undefined, 'high 101 less 3 x ATR 2').toBe('95');
     expect(stop?.size, 'guards the whole holding').toBe('10');
     expect(trail.state.stops).toEqual({'AAA/USD': '95'});
+  });
+
+  it('trails by a percentage and never lowers that stop either', async () => {
+    const {broker, market, runtime} = createAccount();
+    const trail = new AtrTrail({config: {symbols: ['AAA/USD'], trailDownPct: 10}, id: 'trail'});
+    const at = async (closes: readonly number[]) => {
+      market.series = days(closes);
+      await runtime.decideOnce(trail);
+      return broker.getOpenOrders(AAA);
+    };
+
+    expect(await at([100])).toMatchObject([{stopPrice: '90.9'}]);
+    expect(await at([100, 109])).toMatchObject([{stopPrice: '99'}]);
+    expect(await at([100, 109, 101])).toMatchObject([{stopPrice: '99'}]);
+  });
+
+  it.each([0, -5, 100])('refuses a distance of %d percent', trailDownPct => {
+    expect(() => new AtrTrail({config: {symbols: ['AAA/USD'], trailDownPct}, id: 'trail'})).toThrow();
   });
 
   it('raises the stop behind a new high and keeps it while nothing is higher', async () => {
