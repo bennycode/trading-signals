@@ -40,7 +40,7 @@ export class AC extends TrendIndicatorSeries<HighLow<number>> {
 
   update(input: HighLow<number>, replace: boolean) {
     const ao = this.ao.update(input, replace);
-    if (ao) {
+    if (ao !== null) {
       this.signal.update(ao, replace);
       if (this.signal.isStable) {
         const result = this.setResult(ao - this.signal.getResultOrThrow(), replace);

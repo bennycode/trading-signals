@@ -64,20 +64,21 @@ export class StochasticRSI extends ThresholdCrossSeries {
 
   update(price: number, replace: boolean) {
     const rsiResult = this.#rsi.update(price, replace);
-    if (rsiResult) {
+    if (rsiResult !== null) {
       const periodResult = this.#period.update(rsiResult, replace);
       if (periodResult) {
         const min = periodResult.lowest;
         const max = periodResult.highest;
         const denominator = max - min;
         // Prevent division by zero: https://github.com/bennycode/trading-signals/issues/378
-        if (denominator === 0) {
+        if (denominator === 0 && rsiResult > 0) {
           return this.setResult(100, replace);
         }
         const numerator = rsiResult - min;
-        const stochRSI = numerator / denominator;
+        // An RSI that stays at zero is oversold
+        const stochRSI = denominator === 0 ? 0 : numerator / denominator;
         const k = this.smoothing.k.update(stochRSI, replace);
-        if (k) {
+        if (k !== null) {
           this.smoothing.d.update(k, replace);
         }
         return this.setResult(stochRSI, replace);
