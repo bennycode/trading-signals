@@ -298,6 +298,17 @@ describe('AC', () => {
       expect(ac.getResultOrThrow().toFixed(2)).toBe('-21.97');
       expect(ac.momentum.getResultOrThrow().toFixed(2)).toBe('-9.22');
     });
+
+    it('returns 0 when prices are flat', () => {
+      const ac = new AC(2, 4, 3);
+
+      // The Awesome Oscillator is 0 as long as its averages are equal
+      for (let i = 0; i < ac.getRequiredInputs(); i++) {
+        ac.add({high: 10, low: 8});
+      }
+
+      expect(ac.getResultOrThrow()).toBe(0);
+    });
   });
 
   describe('getSignal', () => {
