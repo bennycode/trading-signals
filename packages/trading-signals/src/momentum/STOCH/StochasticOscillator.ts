@@ -71,7 +71,7 @@ export class StochasticOscillator extends TrendIndicator<StochasticResult, HighL
   }
 
   override getRequiredInputs() {
-    return this.kPeriod + this.dPeriod + 1;
+    return this.kPeriod + (this.kSlowingPeriod - 1) + (this.dPeriod - 1);
   }
 
   update(candle: HighLowClose<number>, replace: boolean) {
