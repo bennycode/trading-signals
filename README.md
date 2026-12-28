@@ -1,27 +1,8 @@
 # Trading Signals Monorepo
 
-**Everything you need to build, test, and run your own trading bot, in one TypeScript ecosystem.** It covers the whole path from the first price candle to a live order: indicators, strategies, risk management, backtesting, broker connections, a web frontend, and a Telegram bot. You bring the trading idea and a broker account.
+**A complete TypeScript toolkit for building, testing, and operating automated trading bots.** You can use individual libraries or combine them into a full trading system.
 
 <img src="./.github/images/ecosystem.svg" alt="Puzzle pieces that plug together: market data, technical indicators, trading strategies, risk management, backtesting, optimization, broker connectivity, web frontend, and Telegram bot" width="100%">
-
-Every piece connects to the others and also works alone. Install only the indicators, connect your existing bot to a broker, or use the full set.
-
-| Piece | What you get |
-| --- | --- |
-| [Technical indicators](#1-technical-analysis) | Over 120 indicators for trend, momentum, volatility, and volume |
-| [Trading strategies](#2-trading-strategies) | Ready-made strategies, plus a compact way to write your own rules |
-| [Risk management](./packages/trading-strategies/src/strategy-protected/README.md) | Stop-losses by percentage, amount, price, or ATR to limit what a trade can lose |
-| [Profit targets](./packages/trading-strategies/src/strategy-protected/README.md#configuration) | Take-profit exits that sell once your target is reached |
-| [Profit protection](./packages/trading-strategies/src/strategy-trailing-stop/trailingStop.ts) | Trailing stops that follow the price up and sell when it turns |
-| [Backtesting](#backtest-the-strategy) | The same strategy code on historical candles, with return, drawdown, and trades |
-| [Optimization](#optimize-the-sma-period) | A search for better settings that checks the winners on separate data |
-| [Broker connectivity](#4-broker-connectivity) | Paper and live trading with Alpaca, Trading 212, and Interactive Brokers, or [bring your own broker](./packages/exchange/README.md#bring-your-own-broker) |
-| [Market data](#mix-and-match-brokers-and-market-data) | Historical and live candles, independent of the broker that executes your orders |
-| [Telegram bot](#5-telegram-controlled-trading-bot) | Orders, holdings, strategies, price alerts, and scheduled reports from your phone |
-| [Web frontend](https://typedtrader.com/) | Interactive indicator demos and a [visual backtester](https://typedtrader.com/backtest) |
-| [Command line](#6-developer-tools) | Indicators, broker queries, and orders from your terminal |
-
-The six steps below start with a single indicator and end with a bot you control from Telegram.
 
 ## 1. Technical analysis
 
@@ -166,8 +147,6 @@ On this sample, the five-period SMA ranks first with a return of 0.0031% in trai
 | [Alpaca](./packages/exchange/src/broker/alpaca) | `AlpacaBroker` | `getAlpacaClient()` | Historical and streaming candles | WebSocket |
 | [Trading 212](./packages/exchange/src/broker/trading212) | `Trading212Broker` | `getTrading212Client()` | Separate data source, such as Alpaca | Polling |
 | [Interactive Brokers](./packages/exchange/src/broker/ibkr) | `IbkrBroker` | `getIbkrClient()` | Historical candles and polled updates | Polling |
-
-<img src="./.github/images/brokers.svg" alt="Alpaca, Trading 212, and Interactive Brokers plugged into the same trading strategy, with a free slot for your own broker" width="100%">
 
 To [add your own broker](./packages/exchange/README.md#bring-your-own-broker), extend the abstract `Broker` class.
 
