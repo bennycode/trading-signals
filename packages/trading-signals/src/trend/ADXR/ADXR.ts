@@ -43,7 +43,8 @@ export class ADXR extends IndicatorSeries<HighLowClose<number>> {
   }
 
   override getRequiredInputs() {
-    return this.interval * 3 - 2;
+    // The candle that yields the first ADX result is also the first entry of the lookback.
+    return this.#adx.getRequiredInputs() + this.interval - 1;
   }
 
   update(candle: HighLowClose<number>, replace: boolean) {

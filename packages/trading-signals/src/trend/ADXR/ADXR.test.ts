@@ -1,5 +1,6 @@
 import {testIndicatorContract} from '../../fixtures/testIndicatorContract.js';
 import {ADX} from '../ADX/ADX.js';
+import {HMA} from '../HMA/HMA.js';
 import {ADXR} from './ADXR.js';
 
 describe('ADXR', () => {
@@ -103,6 +104,17 @@ describe('ADXR', () => {
   });
 
   describe('isStable', () => {
+    it('declares the longer warm-up of a custom smoothing indicator', {tags: ['regression']}, () => {
+      const adxr = new ADXR(5, HMA);
+      const requiredInputs = adxr.getRequiredInputs();
+
+      adxr.updates(candles.slice(0, requiredInputs - 1));
+      expect(adxr.isStable).toBe(false);
+
+      adxr.add(candles[requiredInputs - 1]);
+      expect(adxr.isStable).toBe(true);
+    });
+
     it('requires at least (3x interval - 2) candles to collect one full interval of ADX readings', () => {
       const interval = 5;
       const necessaryCandlesAmount = 3 * interval - 2;

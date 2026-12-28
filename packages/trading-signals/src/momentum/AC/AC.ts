@@ -1,6 +1,6 @@
 import {SMA} from '../../trend/SMA/SMA.js';
 import type {HighLow} from '../../base/Candle.type.js';
-import {IndicatorInputShape, TrendIndicatorSeries, TradingSignal} from '../../base/Indicator.js';
+import {IndicatorInputShape, ZeroCrossSeries} from '../../base/Indicator.js';
 import {AO} from '../AO/AO.js';
 import {MOM} from '../MOM/MOM.js';
 
@@ -13,7 +13,7 @@ import {MOM} from '../MOM/MOM.js';
  * @see https://www.thinkmarkets.com/en/indicators/bill-williams-accelerator/
  * @see https://help.quantower.com/quantower/analytics-panels/chart/technical-indicators/oscillators/accelerator-oscillator
  */
-export class AC extends TrendIndicatorSeries<HighLow<number>> {
+export class AC extends ZeroCrossSeries<HighLow<number>> {
   override readonly inputShape = IndicatorInputShape.HIGH_LOW;
 
   public readonly ao: AO;
@@ -40,7 +40,8 @@ export class AC extends TrendIndicatorSeries<HighLow<number>> {
 
   update(input: HighLow<number>, replace: boolean) {
     const ao = this.ao.update(input, replace);
-    if (ao) {
+    // An AO of exactly 0 is a legitimate reading (both averages are equal) and must still feed the signal line
+    if (ao !== null) {
       this.signal.update(ao, replace);
       if (this.signal.isStable) {
         const result = this.setResult(ao - this.signal.getResultOrThrow(), replace);
@@ -49,19 +50,5 @@ export class AC extends TrendIndicatorSeries<HighLow<number>> {
       }
     }
     return null;
-  }
-
-  protected calculateSignalState(result: number | null | undefined) {
-    const hasResult = result !== null && result !== undefined;
-    const isPositive = hasResult && result > 0;
-
-    switch (true) {
-      case !hasResult:
-        return TradingSignal.UNKNOWN;
-      case isPositive:
-        return TradingSignal.BULLISH;
-      default:
-        return TradingSignal.BEARISH;
-    }
   }
 }

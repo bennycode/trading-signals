@@ -11,6 +11,8 @@ type IndicatorContractOptions<Input> = {
   create: () => ContractIndicator<Input>;
   /** Provisional input to correct with a value from the expected series */
   divergentInput: Input;
+  /** Set for indicators that wait for a price event, which makes their declared warm-up a lower bound */
+  isEventBased?: boolean;
   /** Expected series, including any inputs following the correction */
   inputs: readonly Input[];
 };
@@ -72,7 +74,12 @@ export function expectReplacementMatchesReplay<Input>({
  * Below the declared warm-up there is no result. Correcting a provisional input must
  * match an add-only replay, both immediately and as more inputs arrive.
  */
-export function testIndicatorContract<Input>({create, divergentInput, inputs}: IndicatorContractOptions<Input>) {
+export function testIndicatorContract<Input>({
+  create,
+  divergentInput,
+  inputs,
+  isEventBased = false,
+}: IndicatorContractOptions<Input>) {
   describe('warm-up contract', () => {
     it('stays unstable and yields no result before the declared warm-up', () => {
       const indicator = create();
@@ -94,6 +101,16 @@ export function testIndicatorContract<Input>({create, divergentInput, inputs}: I
         indicator.add(input);
         expectNoResult(index + 1);
       });
+    });
+
+    it.skipIf(isEventBased)('yields the first result exactly at the declared warm-up', () => {
+      const indicator = create();
+      const requiredInputs = indicator.getRequiredInputs();
+
+      indicator.updates(inputs.slice(0, requiredInputs));
+
+      expect(indicator.isStable, `stable after ${requiredInputs} required inputs`).toBe(true);
+      expect(indicator.getResult(), `a result after ${requiredInputs} required inputs`).not.toBeNull();
     });
 
     it('yields a result once the warm-up is complete', () => {
