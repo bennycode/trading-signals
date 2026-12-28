@@ -1,0 +1,8 @@
+{
+  "name": "init-package-json",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Replaces the real package, which pulls in the vulnerable promzard (GHSA-fc4x-77cm-c82f). Remove once promzard is patched.",
+  "type": "module",
+  "exports": "./index.js"
+}
