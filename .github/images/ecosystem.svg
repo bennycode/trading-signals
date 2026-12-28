@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 800" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
   <title id="title">The trading ecosystem as connected puzzle pieces</title>
-  <desc id="desc">Nine interlocking pieces: market data, technical indicators, trading strategies, risk management, backtesting, optimization, broker connectivity, web frontend, and a Telegram bot that is about to be plugged in.</desc>
+  <desc id="desc">Nine interlocking pieces: market data, technical indicators, trading strategies, risk management, backtesting, optimization, broker connectivity, documentation, and a Telegram bot that is about to be plugged in.</desc>
   <g transform="translate(20 20)" fill="#33127f">
     <linearGradient id="g0" x2="1" y2="1"><stop stop-color="#c4adff"/><stop offset="1" stop-color="#9d7bff"/></linearGradient>
     <mask id="m0" maskUnits="userSpaceOnUse" x="-60" y="-60" width="1300" height="400"><path d="M24 0L336 0Q360 0 360 24L360 99C360 107 366 107 372 103C387 92 401 100 401 115C401 130 387 138 372 127C366 123 360 123 360 131L360 206Q360 230 336 230L196 230C188 230 188 236 192 242C203 257 195 271 180 271C165 271 157 257 168 242C172 236 172 230 164 230L24 230Q0 230 0 206L0 24Q0 0 24 0Z" fill="#fff" stroke="#000" stroke-width="7"/></mask>
@@ -70,7 +70,7 @@
     <path d="M24 0L164 0C172 0 172 6 168 12C157 27 165 41 180 41C195 41 203 27 192 12C188 6 188 0 196 0L336 0Q360 0 360 24L360 99C360 107 366 107 372 103C387 92 401 100 401 115C401 130 387 138 372 127C366 123 360 123 360 131L360 206Q360 230 336 230L24 230Q0 230 0 206L0 131C0 123 6 123 12 127C27 138 41 130 41 115C41 100 27 92 12 103C6 107 0 107 0 99L0 24Q0 0 24 0Z" fill="url(#g7)" mask="url(#m7)"/>
     <rect x="54" y="24" width="60" height="60" rx="18" fill="#fff" fill-opacity=".8"/>
     <g transform="translate(66 36) scale(.75)" color="#07475f" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="42" height="36" rx="4"/><path d="M3 16h42M11 34l8-8 7 5 10-9"/></g>
-    <text x="56" y="119" font-size="25" font-weight="800" letter-spacing="-.5">Web frontend</text>
+    <text x="56" y="119" font-size="25" font-weight="800" letter-spacing="-.5">Documentation</text>
     <text font-size="19" font-weight="500"><tspan x="56" y="148">Indicator demos and a</tspan><tspan x="56" y="172">visual backtester</tspan></text>
   </g>
   <g transform="translate(792 530) rotate(5)" fill="#743205">

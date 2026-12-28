@@ -2,7 +2,7 @@
 
 **A complete TypeScript toolkit for building, testing, and operating automated trading bots.** You can use individual libraries or combine them into a full trading system.
 
-<img src="./.github/images/ecosystem.svg" alt="Puzzle pieces that plug together: market data, technical indicators, trading strategies, risk management, backtesting, optimization, broker connectivity, web frontend, and Telegram bot" width="100%">
+<img src="./.github/images/ecosystem.svg" alt="Puzzle pieces that plug together: market data, technical indicators, trading strategies, risk management, backtesting, optimization, broker connectivity, documentation, and Telegram bot" width="100%">
 
 ## 1. Technical analysis
 
