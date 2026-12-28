@@ -68,7 +68,7 @@
   "dependencies": {
     "@types/big.js": "^7.0.0",
     "@types/node": "^26.6.6",
-    "axios": "^1.21.1",
+    "axios": "^1.23.0",
     "axios-retry": "^4.5.0",
     "big.js": "^7.0.1",
     "ms": "4.0.0-nightly.202508271359",
