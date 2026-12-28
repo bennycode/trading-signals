@@ -1,42 +1,63 @@
 ---
 title: 'Indicator Types'
-description: 'How technical indicators are classified by function, timing, and scale'
+description: 'Compare trend, momentum, volatility, and volume indicators on the same three candles and learn how to read their results.'
 ---
 
 # Indicator Types
 
-Every indicator in this library can be described along three axes: what it measures, whether it reacts before or after the move, and whether its output is bounded.
+A stock closes at $100, $102, then $104. The average close is $102. What happens to that average if you give more weight to the [candle](/basics/glossary#markets-and-infrastructure) with the most trading volume?
 
 ## By Function
 
-What the indicator measures. This is how the indicators on this site are grouped:
+Here are four ways to read the same three candles with [trading-signals](https://www.npmjs.com/package/trading-signals). The last candle has twice the volume of either earlier candle.
 
-- [Momentum indicators](/indicators/momentum): Measure the speed and strength (intensity) of price movements in a particular direction (overbought/oversold)
-- [Trend indicators](/indicators/trend): Measure the direction of a trend (bullish/bearish)
-- [Volatility indicators](/indicators/volatility): Measure the degree of variation in prices over time, regardless of direction
-- [Volume indicators](/indicators/volume): Measure the strength of a trend based on volume
+```ts twoslash
+import {ATR, ROC, SMA, VWMA} from 'trading-signals';
 
-**Key readings:**
+const candles = [
+  {low: 98, high: 101, close: 100, volume: 100},
+  {low: 100, high: 103, close: 102, volume: 100},
+  {low: 102, high: 105, close: 104, volume: 200},
+];
 
-- Bullish sentiment: expect prices to rise
-- Bearish sentiment: expect prices to fall
-- Overbought condition: price may have risen too much too fast, meaning it's trending up, but traders expect a short-term dip before continuing higher
-- Oversold condition: price may have dropped too much too fast, meaning it's trending down, but traders expect a short-term bounce before continuing lower or reversing upward
+const sma = new SMA(3);
+const roc = new ROC(2);
+const atr = new ATR(3);
+const vwma = new VWMA(3);
+
+for (const candle of candles) {
+  sma.add(candle.close);
+  roc.add(candle.close);
+  atr.add(candle);
+  vwma.add(candle);
+}
+
+console.log(sma.getResult()); // 102
+console.log(roc.getResult()); // 0.04
+console.log(atr.getResult()); // 3
+console.log(vwma.getResult()); // 102.5
+```
+
+| Category | Question | Reading |
+| --- | --- | --- |
+| [Trend](/indicators/trend) | Where is the price relative to its recent average? | The $104 close is $2 above the [simple moving average](/indicators/trend/sma) of $102. |
+| [Momentum](/indicators/momentum) | How much did the price change? | The [rate of change](/indicators/momentum/roc) is `0.04`, or 4%, from $100 to $104. |
+| [Volatility](/indicators/volatility) | How wide were the price swings? | Each candle has a [true range](/indicators/volatility/tr) of $3, so the [average true range](/indicators/volatility/atr) is $3. |
+| [Volume](/indicators/volume) | What happens if busier candles carry more weight? | The $104 close gets half the weight in the [volume weighted moving average](/indicators/volume/vwma), lifting it to $102.50. |
+
+Why does `ROC(2)` use three prices? It compares the latest close with the close two periods earlier. `SMA(3)` averages all three prices. Both return `null` for the first two updates. Call `getRequiredInputs()` on an indicator to find out how many inputs it needs.
 
 ## By Timing
 
-Whether the indicator tries to anticipate a move or confirm one that already started:
+Suppose the next close falls from $104 to $103. The three-period SMA **rises** from $102 to $103 because the new price replaces $100 in the average. This delay makes moving averages **lagging indicators**. Other examples include [MACD](/indicators/momentum/macd) and [ADX](/indicators/trend/adx).
 
-- **Leading indicators**: Predictive tools that try to signal future price movements before they happen (i.e. [RSI](/indicators/momentum/rsi), [Stochastic Oscillator](/indicators/momentum/stoch), volume spikes)
-- **Lagging indicators**: Confirmative tools that signal after a trend or move has already started (i.e. moving averages, [MACD](/indicators/momentum/macd), [ADX](/indicators/trend/adx))
-
-Leading indicators give earlier entries but more false signals; lagging indicators are more reliable but enter later. Many setups combine one of each.
+Traders use **leading indicators** to look for early signs of change. For example, the price might reach a higher peak while the [Relative Strength Index (RSI)](/indicators/momentum/rsi) reaches a lower peak. Traders call this a **bearish divergence** because it suggests the price may fall. A **bullish divergence** suggests a possible rise. It occurs when the price reaches a lower low while RSI reaches a higher low.
 
 ## By Scale
 
-Whether the output is bounded:
+A reading of `80` means different things depending on the indicator's units and range.
 
-- **Indicators**: Have no upper or lower limits
-- **Oscillators**: Move within a fixed range (e.g. 0-100, -1 to +1)
+- An **SMA of 80** on a stock priced in dollars means the average close was $80. Compare it with the current price.
+- An **RSI of 80** is a reading on a scale from 0 to 100. RSI and the [Stochastic Oscillator](/indicators/momentum/stoch) are examples of bounded oscillators. Other oscillators, such as MACD, have no fixed upper or lower limit.
 
-Oscillators are what make "overbought" and "oversold" thresholds possible, because a fixed range gives a level to compare against. An unbounded indicator such as a moving average has no such level, so it is read relative to price instead.
+By default, RSI labels readings at or above 70 **overbought** and readings at or below 30 **oversold**. A strong trend can keep RSI in either zone for many candles. The [RSI thresholds](https://www.schwab.com/learn/story/identifying-trend-reversals-with-rsi) alone can't tell you when a trend will reverse.

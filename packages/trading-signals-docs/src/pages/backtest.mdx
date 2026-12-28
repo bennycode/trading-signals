@@ -1,6 +1,6 @@
 ---
 title: 'Backtest'
-description: 'Run trading strategies against historical candle data'
+description: 'Compare a trading strategy with buying and holding on the same historical or synthetic candles.'
 content:
   width: full
 ---
@@ -9,6 +9,14 @@ import {BacktestApp} from '../components/BacktestApp';
 
 # Backtesting
 
-Configure a trading strategy, pick a market regime, and run it against historical candle data — entirely in your browser. Every run also executes a buy-and-hold baseline so you can see whether the strategy actually beats doing nothing.
+How does a moving average crossover perform when prices rise? Try it in your browser with simulated funds.
+
+1. Select **Synthetic Uptrend** and choose **SMA Crossover** under **Strategy**.
+2. Leave the initial balance and strategy settings unchanged and click **Run Backtest**.
+3. Compare **ROI**, **Total Trades**, and **Total Fees** with the **Buy & Hold Baseline**. Both runs use the same candles and starting balance.
+
+Switch to **Synthetic Sideways** and repeat the test. With these settings, the strategy makes **zero trades in the uptrend and four in the sideways market**. It buys when the fast average crosses above the slow one. If the fast average starts above the slow one and stays there, the strategy never buys.
 
 <BacktestApp />
+
+To try your own entry and exit rules, [build and test a strategy in TypeScript](/guides/strategies).

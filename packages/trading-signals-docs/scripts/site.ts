@@ -71,6 +71,8 @@ const command = process.argv[2];
 if (command === 'dev') {
   const server = await vite.createServer({
     configFile: false,
+    // Prebundling can load ScatterSeries before Highcharts registers its LineSeries base class.
+    optimizeDeps: {exclude: ['highcharts']},
     plugins: [nodeShims(), react(), vocs()],
   });
   await server.listen();

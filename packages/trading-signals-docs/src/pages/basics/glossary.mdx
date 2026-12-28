@@ -1,64 +1,99 @@
 ---
 title: 'Trading Glossary'
-description: 'The vocabulary you need to read the rest of these docs: exchanges, brokers, order types, positions, and trader profiles'
+description: 'Follow a stock price from a candle to an order and a fill. Look up trading terms, broker rules, and ways to test a strategy.'
 ---
 
 # Trading Glossary
 
-The terms below show up throughout this site and in the Typed Trader packages. If a page mentions "taker fees" or "step size" and you are not sure what that means, it is explained here.
+A stock closes at $104. Your bot sends a buy order and pays $104.01. Where did the extra cent come from? Follow the price from the market data feed to the broker to see what happened.
 
 ## Markets and Infrastructure
 
-- An **exchange** (such as the [NYSE](https://en.wikipedia.org/wiki/New_York_Stock_Exchange) or [NASDAQ](https://en.wikipedia.org/wiki/Nasdaq)) is a marketplace where buyers and sellers trade assets, it matches orders by price and time, and it operates only during **specific opening hours**. An exchange does not hold customer accounts; it runs the order book.
+**Market data** includes individual trades, quotes, and candles. A **candle** (or bar) summarizes a time interval. Its **OHLC** values are the opening, highest, lowest, and closing prices. **Volume** tells you how many shares traded during that interval.
 
-- A **broker** (such as [Alpaca](https://alpaca.markets/), [Trading212](https://www.trading212.com/), or [Interactive Brokers](https://www.interactivebrokers.com/)) is a service that holds customer accounts, accepts orders, and routes them to one or more exchanges (or to market makers for internalization). Brokers are the middle layer between the trader and the market.
+The closing price describes a past trade. A **quote** shows the prices buyers and sellers are offering now. Suppose the next quote looks like this.
 
-- **Market data** is the stream of price information published by an exchange (or redistributed by a vendor): historical candles (OHLC bars), real-time trade ticks, quotes (bid/ask), and order-book snapshots. A broker may resell market data alongside execution (Alpaca, Coinbase). A pure data vendor (Polygon, Twelve Data, Finnhub, Bloomberg) sells price feeds without holding accounts.
+| Term       |   Price | What it means                               |
+| ---------- | ------: | ------------------------------------------- |
+| **Bid**    | $103.99 | The highest price a buyer is offering.      |
+| **Ask**    | $104.01 | The lowest price a seller is asking.        |
+| **Spread** |   $0.02 | The difference between the ask and the bid. |
 
-- An **order book** is a real-time list of all the buy and sell orders for an asset, organized by price, showing where traders are willing to **buy (bids)** and **sell (asks)** and how much liquidity (trading volume) is available at each level.
+An **order book** groups outstanding buy and sell orders by price. If sellers offer only two shares at $104.01, a buyer looking for ten may have to pay more for the remaining eight. **Liquidity** describes how easily you can trade a given quantity without moving the price much.
 
-- The **spread** is the difference between the **bid price** buyers offer and the **ask price** sellers accept. A wide spread often signals low liquidity or higher uncertainty in the market, while a tighter spread suggests the opposite.
+A **broker** such as [Alpaca](https://alpaca.markets/), [Trading 212](https://www.trading212.com/), or [Interactive Brokers](https://www.interactivebrokers.com/) manages your account and [routes your orders](https://www.investor.gov/introduction-investing/investing-basics/how-stock-markets-work/executing-order). An **exchange** such as the [NYSE](https://www.nyse.com/) or [Nasdaq](https://www.nasdaq.com/) is a venue where orders can match during trading hours.
+
+Your data provider and broker can be different. For example, an Alpaca feed can supply the closing prices for a [moving average](/indicators/trend/sma) while Trading 212 handles the orders.
 
 ## Orders and Execution
 
-- A **market order** tells the broker to buy or sell immediately at the best available current price.
+An **order** is a request to trade. A **fill** records the quantity and price that actually traded. One order can have several fills.
 
-- A **limit order** tells the broker to buy or sell only at a specific price, so it won't execute unless the market reaches that price.
+With the quote above, the [order type](https://www.investor.gov/introduction-investing/investing-basics/how-stock-markets-work/types-orders) determines what can happen next.
 
-- A **market maker** adds liquidity by placing orders that sit on the order book and wait for someone to trade against them. This usually affects broker fees because brokers often reward makers with lower trading fees when placing their orders. **Limit orders** are usually market maker orders when they rest on the order book and wait to be filled.
+| Order | What the broker can do |
+| --- | --- |
+| **Market order** to buy one share | Buy at the best available price. If the ask stays at $104.01, the order may fill there, one cent above the last close. |
+| **Limit order** to buy at $104 | Pay $104 or less. If the ask stays above $104, the order may never fill. |
+| **Stop order** to sell at $100 | Submit a market sell order when the stop triggers. The fill price can be below $100. |
 
-- A **market taker** removes liquidity by placing orders that execute immediately against those resting orders on the order book. This usually leads to higher trading fees because brokers often charge more for taking liquidity from the order book. **Market orders** are usually market taker orders because they execute immediately against orders already on the book.
+A sell limit works in the other direction. It sets the lowest price the seller will accept. See [Risk Management](/basics/risk-management) for more on stop prices and position sizes.
 
-- **Trading filters** constrain exchange orders to valid values. The **tick size** is the smallest allowed price increment: with a tick size of `0.01`, a price of `2500.01` is valid but `2500.015` is not. The **step size** (or lot size) works the same way for quantities: with a step size of `0.0001`, a quantity of `0.0002` is valid but `0.00025` is not. Exchanges also set a **minimum notional value**, which is the minimum total order value (price × quantity). If the minimum notional is `5 USDT`, buying `0.001 BTC` at `2500 USDT` would be rejected because `0.001 × 2500 = 2.5 USDT` falls below the limit. Traders need to query the exchange's trading rules (e.g., [Binance's Spot Trading Rules](https://www.binance.com/en/academy/articles/binance-spot-trading-rules-a-comprehensive-guide)) and round their values before submitting orders.
+### Maker and taker fees
+
+A **market maker** is a firm that quotes prices at which it will buy and sell. In a [maker and taker fee schedule](https://help.coinbase.com/en/exchange/trading-and-funding/exchange-fees), the labels apply to how each trade happened.
+
+- A **maker** adds liquidity. A buy limit at $104 that waits on the book for a seller earns this label when it fills.
+- A **taker** removes liquidity. A market buy that matches an existing sell order takes liquidity. A limit buy can do the same if its price is high enough to match immediately.
+
+### Trading filters
+
+Trading filters set the prices and quantities a venue accepts. In `@typedtrader/exchange`, use `await broker.getTradingRules(pair)` to read the rules for a particular instrument. These example values illustrate three common [order filters](https://www.binance.com/en/academy/articles/binance-spot-trading-rules-a-comprehensive-guide).
+
+| Rule | Field | Example |
+| --- | --- | --- |
+| **Tick size** | `counter_increment` | With a $0.01 price step, the venue accepts $104.01 and rejects $104.015. |
+| **Step size** | `base_increment` | With a 0.01-share quantity step, 0.05 shares is valid and 0.055 is too precise. |
+| **Minimum notional** | `counter_min_size` | The minimum order value is $5. At $104 per share, 0.04 shares cost $4.16 and fall short. |
 
 ## Positions and Instruments
 
-- A **long position** is when a trader buys an asset because they expect its price to rise, and they plan to sell it later for a profit.
+A **position** is your exposure to an instrument. For a stock, [long and short positions](https://www.investor.gov/introduction-investing/investing-basics/how-stock-markets-work/stock-purchases-and-sales-long-and) respond in opposite ways to a price move.
 
-- A **short position** is when a trader sells an asset they do not own by borrowing it because they expect its price to fall, and they plan to buy it back later at a lower price.
+| Position | Opening trade | If the price rises from $104 to $106 |
+| --- | --- | --- |
+| **Long** | Buy one share. | Selling it for $106 earns $2 before costs. |
+| **Short** | Sell one borrowed share. | Buying it back for $106 to return it costs $2 more than the sale brought in, before fees and borrowing costs. |
 
-- **Spot trading** is when a trader buys or sells an asset with immediate settlement, meaning ownership of the asset is transferred right away.
+In **spot trading**, you trade the asset itself for delivery on the market's usual [settlement schedule](https://www.investor.gov/introduction-investing/investing-basics/glossary/settling-securities-transactions-t1). In **futures trading**, you trade a contract with a future settlement date. Depending on the contract, [settlement](https://www.cmegroup.com/education/courses/introduction-to-futures/get-to-know-futures-expiration-and-settlement) can involve delivery of the asset or a cash payment.
 
-- **Futures trading** is when a trader buys or sells a contract that represents an agreement to trade an asset at a later date.
+Two shares of the same class in the same company are **fungible**. One can stand in for the other. Individually numbered collectibles are **non-fungible** when their particular identity or condition matters to the buyer.
 
-- **Fungible assets** are assets where each unit is interchangeable with another unit of the same type, meaning they have identical value and properties and can be exchanged one for one without loss. Stocks are fungible assets because one share of a company's common stock is interchangeable with any other share of the same class, carrying the same rights, value, and economic exposure regardless of who owns it.
+### Asset identifiers
 
-- **Non-fungible assets** are assets where each unit is unique and not directly interchangeable with another, meaning their value depends on specific characteristics such as rarity, condition, history, or ownership rather than a standard market price. A Pokémon trading card is a non-fungible asset because each card can differ in edition, rarity, condition, and even print run, so one card is not perfectly interchangeable with another, even if they feature the same Pokémon.
+The same security can have several identifiers. For example, [Apple's common stock](https://investor.apple.com/faq/) uses these codes.
 
-- **Asset identifiers** differ by market and licensing. A **ticker symbol** (e.g., `AAPL` for [Apple Inc.](https://en.wikipedia.org/wiki/Apple_Inc.)) is an exchange-specific code and not globally unique. An **ISIN** (`US0378331005`) is a 12-character global identifier under ISO 6166, while a **CUSIP** (`037833100`) is a 9-character code used mainly in the U.S. and Canada. Both ISIN and CUSIP databases are maintained by commercial organizations and require paid licenses for redistribution, which is why many open-source projects and free APIs rely on ticker symbols instead ([source](https://forum.alpaca.markets/t/is-there-a-list-for-all-etfs/9117/4)).
+| Identifier        | Example        | Where you might see it                                                 |
+| ----------------- | -------------- | ---------------------------------------------------------------------- |
+| **Ticker symbol** | `AAPL`         | A market data feed or broker API. Symbols can differ across markets.   |
+| **ISIN**          | `US0378331005` | A 12-character international security identifier.                      |
+| **CUSIP**         | `037833100`    | A nine-character security identifier used mainly in the US and Canada. |
+
+Data providers may [limit redistribution of identifiers](https://www.cusip.com/swagger/cusipApi.html). Some APIs expose only the ticker. In Typed Trader, `new TradingPair('AAPL', 'USD')` pairs the ticker with its pricing currency.
 
 ## Trader Profiles
 
-The holding period a trader picks decides everything downstream: which candle size is the reference timeframe, how wide stops have to be, and how much transaction costs matter.
+A **timeframe** is the duration of a candle. A **holding period** is the time between entering and leaving a position. The same [three-period SMA](/indicators/trend/sma) can average three minutes or three days of closing prices depending on the candles you supply.
 
-- A **day trader** opens and closes every position within the same trading session and holds nothing overnight, which avoids gap risk and overnight margin costs but demands constant attention. Profits come from many small intraday moves, so the typical reference candles are 1-minute to 15-minute, and stops are tight because the horizon (minutes to hours) leaves no room for adverse moves to recover.
+| Trading style       | Typical holding period              | Example candle size |
+| ------------------- | ----------------------------------- | ------------------- |
+| **Day trader**      | Opens and closes within one session | 5 minutes           |
+| **Swing trader**    | Several days to a few weeks         | 1 day               |
+| **Position trader** | Weeks to months or longer           | 1 week              |
 
-- A **swing trader** holds positions for several days to a few weeks to capture a single directional "swing" within a broader trend. The horizon is long enough to ride out intraday noise but short enough that long-term fundamentals are secondary to chart patterns and momentum. Daily and 4-hour candles are the typical reference timeframes, and stops are wider than a day trader's to absorb overnight volatility.
-
-- A **position trader** holds for months to years and treats short-term price action as noise around a longer thesis driven by fundamentals (earnings, macro shifts, structural changes). Technical analysis serves mainly to time entries; once in, drawdowns of 20% or more are tolerated as part of normal holding behavior. Weekly and monthly candles are the relevant timeframes, and trade frequency is low enough that transaction costs barely matter.
+These are [examples of trading styles](https://www.schwab.com/learn/story/how-to-choose-trading-style). A strategy can use daily candles to measure a trend and one-minute candles to check an exit.
 
 ## Evaluating a Strategy
 
-- **Backtesting** is the process of evaluating a trading strategy by running it on historical market data to see how it would have performed. You can do this right here in the browser with the [visual backtester](/backtest).
-
-- **Paper trading** is the process of evaluating a trading strategy in real time using simulated money to mimic live trading without financial risk.
+- **Backtesting** replays historical candles and simulates orders. In the [backtester](/backtest), run the same strategy on two datasets to see how its results change.
+- **Paper trading** uses incoming market data and a simulated account. [Connect a paper account](/guides/brokers) to check whether your bot receives candles and responds to fills as expected. [Simulated fills](https://docs.alpaca.markets/us/docs/paper-trading) can differ from live fills in price and timing.

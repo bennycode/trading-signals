@@ -1,0 +1,242 @@
+---
+title: 'Build and test a strategy'
+description: 'Write a moving average strategy in TypeScript, replay AMD candles, and compare four SMA periods on training and validation data.'
+---
+
+import {CandleAnatomy, CandleIntervals} from '../../components/CandleFigures';
+
+# Build and test a strategy
+
+What happens if you buy one share when the price closes below its [simple moving average](/indicators/trend/sma) and sell it when the price closes above it? Write the rule once, then test it on a thousand minutes of AMD trading data.
+
+The [repository](https://github.com/bennycode/trading-signals) includes the candles and a simulated broker. You can run this guide without API keys. The project uses [nvm](https://github.com/nvm-sh/nvm) to manage Node.js versions.
+
+```bash
+git clone https://github.com/bennycode/trading-signals.git
+cd trading-signals
+nvm use
+npm install
+```
+
+Create `demo.ts` at the repository root. Add the three TypeScript examples to that file in order.
+
+## 1. Write the trading rules
+
+### What is a candle?
+
+A [candle](/basics/glossary#markets-and-infrastructure) summarizes trading over a span of time called an **interval**. In this example, each candle represents **one hour** of trading in AMD. The prices and volumes are illustrative.
+
+Select a candle or the volume bar below it to explore that hour. You can also use the arrow buttons.
+
+<CandleAnatomy />
+
+The thick **body** connects the first trade price (**open**) to the last (**close**). The thin lines, called **wicks**, reach the highest and lowest trade prices during the hour.
+
+- **Red** means the close was below the open. From 10:00 to 11:00, AMD opened at $100 and closed at $99. The candle is red even though the price reached $102 during the hour.
+- **Green** means the close was above the open. From 11:00 to 12:00, AMD opened at $99 and closed at $101.
+
+The bars below the candles show **volume**, the number of shares traded during each hour. The second bar is twice as tall as the first because 480 shares traded, up from 240. The bar takes its color from the candle above it. Its height tells you how many shares changed hands.
+
+Together, **open**, **high**, **low**, **close**, and **volume** are often abbreviated **OHLCV**. The strategy below uses the same fields on **one-minute candles**, so it gets a new closing price every minute.
+
+### Where do the stock prices come from?
+
+In a backtest, you supply an array of historical candles. For paper or live trading, you register the strategy and a trading pair such as `AMD/USD` with [`AccountRuntime.addOnCandles`](https://github.com/bennycode/trading-signals/blob/main/packages/trading-strategies/src/account/AccountRuntime.ts). The runtime subscribes to one-minute candles through the broker's `watchCandles` method.
+
+### Build a strategy from two rules
+
+If you hold no shares and the price closes below the SMA, buy one share. Once you hold that share, sell it when the price closes above the SMA. At exactly the average, wait.
+
+Copy this first block into `demo.ts`. It defines a strategy called `BuyTheDip` with a configurable SMA period.
+
+```ts
+import {SMA} from 'trading-signals';
+import {defineStrategy, every, MarketType} from 'trading-strategies';
+import {z} from 'zod';
+
+const settings = z.object({period: z.int().min(2).default(3)});
+
+export const BuyTheDip = defineStrategy(settings)({
+  name: 'buy-the-dip',
+  markets: [MarketType.RANGING],
+  interval: '1m',
+  indicators: {
+    sma: every('1m', ({period}) => new SMA(period)),
+  },
+  long: {
+    open: {
+      when: ({close, sma}) => close < sma,
+      quantity: 1,
+      because: 'Close below SMA',
+    },
+    close: {
+      when: ({close, sma}) => close > sma,
+      quantity: 1,
+      because: 'Close above SMA',
+    },
+  },
+});
+```
+
+### What does `defineStrategy` create?
+
+Read [`defineStrategy(settings)({...})`](https://github.com/bennycode/trading-signals/blob/main/packages/trading-strategies/src/engine/defineStrategy.ts) as two calls. First, `defineStrategy(settings)` tells TypeScript which settings the indicator and rules can use. The second call takes the object with the strategy's name, indicators, and trading rules. It returns a class you can use to create a fresh strategy for each run.
+
+The `settings` object is a Zod schema. When you create an instance, Zod checks that `period` is an integer of at least 2 and supplies the default if you leave it out.
+
+| Expression                   | Result                                           |
+| ---------------------------- | ------------------------------------------------ |
+| `new BuyTheDip()`            | A strategy that averages the last three closes   |
+| `new BuyTheDip({period: 5})` | A separate strategy with its own five-period SMA |
+| `new BuyTheDip({period: 1})` | A validation error before the strategy starts    |
+
+`name` identifies the strategy. `markets: [MarketType.RANGING]` describes the sideways market the rules were designed for. The engine can still run them on rising or falling prices.
+
+### How do `interval`, `every`, and `period` work together?
+
+The strategy receives a candle every minute. You can choose how often it updates an indicator and how often it checks the rules.
+
+| Setting | What it controls | In this example |
+| --- | --- | --- |
+| `interval: '1m'` | When the strategy checks its rules | At the end of each minute. This is also the default. |
+| `every('1m', …)` | Which candles feed the indicator | Add the close of each completed one-minute candle to the SMA. |
+| `new SMA(period)` | How many closes the average includes | Use the last three closes by default. |
+
+The function `({period}) => new SMA(period)` creates one indicator per strategy instance. The name `sma` under `indicators` gives the rules access to its latest numeric result. The engine updates the SMA **before** it checks the rules, so the latest close is part of the [moving window](/indicators/trend/sma).
+
+What happens if you change `every('1m', …)` to `every('5m', …)`? The engine groups five one-minute candles into one five-minute candle. It keeps the first open, highest high, lowest low, and last close, and adds up the volume.
+
+<CandleIntervals />
+
+Starting at 10:00 with no price history, the three five-minute closes arrive at **10:05, 10:10, and 10:15**. At 10:15 the SMA is ready. What happens at 10:16 depends on `interval`.
+
+- With `interval: '1m'`, the rules compare the new one-minute close with the SMA from 10:15.
+- With `interval: '5m'`, the rules wait until 10:20. Both the close and the SMA then come from five-minute candles.
+
+You can also set `timeframe` on a single rule to override the strategy's interval. For example, an exit rule can check every minute while the entry rule waits for a five-minute close.
+
+### How does `when` decide whether to trade?
+
+`long.open` describes how to enter a position. `long.close` describes how to exit it. The engine tracks whether you hold shares and chooses which rule to check. A pending buy also prevents a second entry while the first order is waiting to fill.
+
+`when` is a property of a rule. In our example, its value is a function that receives the latest prices and indicator readings. In `({close, sma}) => close < sma`, the braces pick out two numbers and the comparison returns a boolean. If the condition is true, `quantity: 1` requests one share and `because` supplies the reason recorded on the order advice.
+
+With the original one-minute settings, the rules handle the [first four closes](/#2-trading-strategies) like this. Assume the buy fills before the fourth close.
+
+| Close | SMA   | Rule the engine checks            | Decision       |
+| ----- | ----- | --------------------------------- | -------------- |
+| 99    | —     | The SMA needs two more prices     | Wait           |
+| 101   | —     | The SMA needs one more price      | Wait           |
+| 98    | 99.33 | `long.open` checks `98 < 99.33`   | Buy one share  |
+| 100   | 99.67 | `long.close` checks `100 > 99.67` | Sell one share |
+
+The third candle triggers the buy because the condition is true as soon as the SMA is ready. To trigger only when the price **crosses** below the SMA, use `when: {becomes: ({close, sma}) => close < sma}`. That version needs a previous `false` reading followed by `true`, so it skips the first signal at 98. A rule with `when: 'always'` matches whenever the engine reaches it.
+
+### What does a strategy return?
+
+`defineStrategy` turns the rules into a `processCandle(candle, state)` method that returns a `Promise<OrderAdvice | void>`.
+
+- **Buy or sell.** An [`OrderAdvice`](https://github.com/bennycode/trading-signals/tree/main/packages/trading-strategies#strategy-signals) tells the engine the side, order type, amount, and reason. Both rules here request market orders because they omit `limit`. The engine submits the order to the broker.
+- **Wait.** The strategy returns nothing while the SMA needs more prices or when neither rule matches. Existing orders stay in place.
+
+The buy signal at 98 tells you _when_ the strategy decided to buy. The [fill](/basics/glossary#orders-and-execution) tells you what you actually paid.
+
+### Which other helpers can I use?
+
+The [strategy engine](https://github.com/bennycode/trading-signals/blob/main/packages/trading-strategies/src/engine/rules.ts) also provides helpers for reading history and managing exits. You can import them from `trading-strategies`. The backtest below uses the original two rules.
+
+| Helper | Example use |
+| --- | --- |
+| `fromHistory(count, interval, compute)` | Calculate a value once at startup, such as the highest price in the previous 20 hourly candles. Use `every` for a value that keeps updating. |
+| `stopLoss({pct: 2})` | With an entry price of $100, request a sale when a one-minute candle closes at $98 or below. |
+| `takeProfit({pct: 5})` | With the same entry, request a sale when a one-minute candle closes at $105 or above. |
+| `trailingStop({pct: 2})` | Follow the highest price seen while holding the position. A peak of $110 raises the exit threshold to $107.80. |
+| `protection()` | Build both stop-loss and take-profit rules from settings validated by `ProtectionSchema`. Only configured thresholds can trigger an exit. |
+| `required(value, name)` | Read a value a condition has already checked, such as the position in a price calculation. If it is missing, the helper throws an error naming it. |
+
+`long.close` accepts a list of rules. The first match wins. For example, `close: [stopLoss({pct: 2}), takeProfit({pct: 5})]` checks the stop first. These [protective exits](/basics/risk-management#fixed-vs-trailing-stops) check every one-minute close and end the strategy once the position is sold. A trigger price can differ from the fill price.
+
+## 2. Backtest the strategy
+
+`BacktestExecutor` replays the candles you supply and reports trades and account performance. In this example, the mock broker starts with $10,000 and no shares. It fills market orders at the next candle's opening price.
+
+Append this code after the [trading rules](#1-write-the-trading-rules) in `demo.ts` to replay the first 1,000 one-minute candles from the AMD dataset.
+
+```ts
+import {AlpacaBroker, AlpacaBrokerMock, TradingPair} from '@typedtrader/exchange';
+import Big from 'big.js';
+import {BacktestExecutor} from 'trading-strategies';
+import history from './packages/trading-strategies/src/backtest/candles/AMD_USD_2026_Q1_3_months.json' with {type: 'json'};
+
+const candles = history.slice(0, 1000);
+const tradingPair = new TradingPair('AMD', 'USD');
+
+function createBroker() {
+  return new AlpacaBrokerMock({
+    balances: new Map([['USD', {available: new Big(10_000), hold: new Big(0)}]]),
+    feeRates: AlpacaBroker.DEFAULT_STOCK_FEE_RATES,
+    tradingRules: AlpacaBroker.DEFAULT_FRACTIONAL_TRADING_RULES,
+  });
+}
+
+const result = await new BacktestExecutor({
+  broker: createBroker(),
+  candles,
+  strategy: new BuyTheDip({period: 3}),
+  tradingPair,
+}).execute();
+
+console.log('Trades', result.trades.length);
+console.log('Return (%)', result.performance.returnPercentage.toFixed(2));
+console.log('Max drawdown (%)', result.performance.maxDrawdownPercentage.toFixed(2));
+```
+
+Run the file from the repository root.
+
+```bash
+npx tsx demo.ts
+```
+
+```text
+Trades 353
+Return (%) -0.01
+Max drawdown (%) 0.05
+```
+
+The 353 trades count individual fills, including both buys and sells. **Return** compares the ending account value with the starting value. [Maximum drawdown](/basics/risk-management) measures the largest percentage drop from a peak during the run. Both percentages here are rounded to two decimal places.
+
+## 3. Optimize the SMA period
+
+`optimizeStrategy` ranks combinations of settings by a metric you choose. It then evaluates the top candidates on a separate set of candles.
+
+In this example, compare periods of 3, 5, 10, and 20 minutes by percentage return. Setting `trainingShare` to `0.8` reserves the first 800 candles for the search. The top two candidates each get a fresh mock account for the remaining 200 candles.
+
+```ts
+import {optimizeStrategy} from 'trading-strategies';
+
+const {validated} = await optimizeStrategy({
+  strategy: BuyTheDip,
+  search: {period: {values: [3, 5, 10, 20]}},
+  fitness: 'returnPercentage',
+  trainingShare: 0.8,
+  topCandidates: 2,
+  candles,
+  createBroker,
+  tradingPair,
+});
+
+for (const {config, training, validation} of validated) {
+  console.log('Period', config.period, 'Training (%)', training.fitness, 'Validation (%)', validation.fitness);
+}
+```
+
+Run `npx tsx demo.ts` again. The last two lines show how the top periods performed on each part of the dataset.
+
+| SMA period | Training return | Validation return |
+| ---------- | --------------- | ----------------- |
+| 5          | 0.0031%         | −0.01565%         |
+| 3          | 0.00155%        | −0.0113%          |
+
+The five-minute SMA ranked first in training. On the next 200 candles, both periods lost money and the three-minute SMA lost less. Keeping those candles out of the search lets you see whether the ranking holds up on new data.
+
+Next, [connect a paper account](/guides/brokers) to read AMD prices from a broker's market data feed.

@@ -392,23 +392,22 @@ export function BacktestApp() {
           <BacktestResults result={result} baselineResult={baselineResult} candles={candles} />
         ) : (
           <div className="demo-card p-12 text-center">
-            <h2 className="text-xl font-semibold demo-heading mb-3">Visual Backtester</h2>
+            <h2 className="text-xl font-semibold demo-heading mb-3">Compare your strategy with buying and holding</h2>
             <p className="demo-muted max-w-md mx-auto">
-              Select a dataset and strategy from the sidebar, configure parameters, then click &ldquo;Run
-              Backtest&rdquo; to see the results.
+              Run a backtest to see where each trade filled and how the account value changed over time.
             </p>
             <div className="mt-6 grid grid-cols-3 gap-4 max-w-lg mx-auto text-left">
               <div className="bg-slate-500/10 rounded-lg p-3">
                 <div className="text-(--demo-accent) font-semibold text-sm">1. Dataset</div>
-                <div className="demo-muted text-xs mt-1">Choose market conditions</div>
+                <div className="demo-muted text-xs mt-1">Choose sample candles or upload your own</div>
               </div>
               <div className="bg-slate-500/10 rounded-lg p-3">
                 <div className="text-(--demo-accent) font-semibold text-sm">2. Strategy</div>
-                <div className="demo-muted text-xs mt-1">Pick a trading strategy</div>
+                <div className="demo-muted text-xs mt-1">Set the starting balance and trading rules</div>
               </div>
               <div className="bg-slate-500/10 rounded-lg p-3">
                 <div className="text-(--demo-accent) font-semibold text-sm">3. Run</div>
-                <div className="demo-muted text-xs mt-1">Analyze performance</div>
+                <div className="demo-muted text-xs mt-1">Compare returns, fees, and trades</div>
               </div>
             </div>
           </div>

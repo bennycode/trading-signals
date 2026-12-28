@@ -76,7 +76,7 @@ export function getStrategyDefinition(id: StrategyId): StrategyDefinition {
 
 export const strategyDefinitions: StrategyDefinition[] = [
   {
-    description: 'Buys once at the first candle and holds for the entire period. Simplest baseline strategy.',
+    description: 'Buy once and hold until the test ends. The baseline uses this same strategy.',
     getDefaultConfig: () => ({}),
     id: 'buy-and-hold',
     name: 'Buy & Hold',
@@ -84,7 +84,7 @@ export const strategyDefinitions: StrategyDefinition[] = [
   },
   {
     description:
-      'Places a single limit buy when the close price drops to or below a predefined price. After the buy triggers, the strategy stays silent.',
+      'Place a limit order when the closing price reaches or falls below buyAt. For example, set buyAt to "100" to buy at 100 or less.',
     getDefaultConfig: candles => {
       const {firstClose, minClose} = getPriceStats(candles);
       const buyAt = (firstClose + minClose) / 2;
@@ -96,7 +96,7 @@ export const strategyDefinitions: StrategyDefinition[] = [
   },
   {
     description:
-      'Randomly buys or sells on every candle with 50/50 probability. Useful as a baseline to confirm any strategy beats pure chance.',
+      'Flip a coin on each candle to decide whether to buy or sell. Run it twice on the same prices to see how much the result can vary.',
     getDefaultConfig: () => ({}),
     id: 'coin-flip',
     name: 'Coin Flip',
@@ -104,7 +104,7 @@ export const strategyDefinitions: StrategyDefinition[] = [
   },
   {
     description:
-      'Buys when the close price drops below a threshold and sells when it rises above another. Repeats on every qualifying candle.',
+      'Place a limit buy when the candle closes below buyBelow and a limit sell when it closes above sellAbove. Each order uses the closing price as its limit.',
     getDefaultConfig: candles => {
       const {maxClose, minClose} = getPriceStats(candles);
       const range = maxClose - minClose;
@@ -119,7 +119,7 @@ export const strategyDefinitions: StrategyDefinition[] = [
   },
   {
     description:
-      'Combines EMA trend, MACD momentum, Bollinger Bands mean-reversion, and RSI filters. Buys on bullish confluence at the lower band; sells on bearish confluence at the upper band.',
+      'Use EMA, MACD, and RSI to filter trades near the Bollinger Bands. Look for buy signals at the lower band and sell signals at the upper band.',
     getDefaultConfig: () => ({
       bollingerDeviationMultiplier: 0.5,
       bollingerPeriod: 5,
@@ -138,7 +138,7 @@ export const strategyDefinitions: StrategyDefinition[] = [
   },
   {
     description:
-      'Waits for price to cross above EMA, then market buys. Sells at fill + offset, re-buys at fill - offset, and repeats. Offset can be auto-tuned from ATR.',
+      'Buy above the EMA, then set a sell limit one offset above the entry cost. After a sale, place the next buy limit one offset below the sale price.',
     getDefaultConfig: candles => {
       let offset = '0.10';
 
@@ -156,7 +156,7 @@ export const strategyDefinitions: StrategyDefinition[] = [
   },
   {
     description:
-      'Batches 1-minute candles into 1-hour bars and applies Bollinger Bands (20, 2.5). Sells when price breaks above the upper band; rebuys when it returns to the middle band.',
+      'Calculate Bollinger Bands from 20 hourly bars. Buy when the hourly close is at or below the middle band and sell when it rises above the upper band.',
     getDefaultConfig: () => ({}),
     id: 'mean-reversion',
     name: 'Mean Reversion',
@@ -164,7 +164,7 @@ export const strategyDefinitions: StrategyDefinition[] = [
   },
   {
     description:
-      'Crosses a fast SMA against a slow SMA — each with its own period and timeframe (e.g. SMA5 on 1m bars vs SMA10 on 2m bars). Buys when the fast SMA crosses above the slow one and sells when it crosses below (market orders).',
+      'Buy when the fast SMA crosses above the slow SMA. Sell when it falls back to or below the slow SMA. You can set the period and candle size for each average.',
     getDefaultConfig: () => ({fastPeriod: 5, fastTimeframe: '1m', slowPeriod: 10, slowTimeframe: '2m'}),
     id: 'sma-crossover',
     name: 'SMA Crossover',
@@ -172,7 +172,7 @@ export const strategyDefinitions: StrategyDefinition[] = [
   },
   {
     description:
-      'Never opens a position. Attaches a stop-loss and a take-profit to whatever base balance is already held, opened manually or by another strategy.',
+      'Set a positive Base amount under Initial Balance. This strategy adds a stop-loss and take-profit to the position you already hold.',
     getDefaultConfig: () => ({
       stopLossPct: '5',
       takeProfitPct: '10',
@@ -183,7 +183,7 @@ export const strategyDefinitions: StrategyDefinition[] = [
   },
   {
     description:
-      'Exit-only trailing stop. Attaches to an existing base balance, tracks the highest candle high since attach, and emits a sell-all advice when the close drops by trailDownPct from the peak. Set initialBase > 0 in the backtest setup so the strategy has a position to protect.',
+      'Set a positive Base amount under Initial Balance. With the default settings, the strategy requests a sale when the closing price falls 10% from the highest price it has tracked.',
     getDefaultConfig: () => ({exitOrder: 'limit', trailDownPct: '10'}),
     id: 'trailing-stop',
     name: 'Trailing Stop',

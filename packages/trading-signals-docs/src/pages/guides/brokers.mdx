@@ -1,0 +1,93 @@
+---
+title: 'Connect a broker'
+description: 'Read AMD candles from Alpaca through a Trading 212 paper account, calculate an hourly SMA, and control a bot through Telegram.'
+---
+
+# Connect a broker
+
+The [strategy guide](/guides/strategies) reads AMD prices from a file. Here you'll read the latest completed candle from Alpaca through a Trading 212 paper account. The examples only request market data.
+
+## 1. Choose a broker
+
+[`@typedtrader/exchange`](https://github.com/bennycode/trading-signals/tree/main/packages/exchange) defines a common [`Broker` interface](https://github.com/bennycode/trading-signals/blob/main/packages/exchange/src/broker/Broker.ts) for checking balances, placing and cancelling orders, and tracking fills. Choose one of three ready-to-use implementations.
+
+| Broker | Implementation | Client factory | Order updates |
+| --- | --- | --- | --- |
+| [Alpaca](https://github.com/bennycode/trading-signals/tree/main/packages/exchange/src/broker/alpaca) | `AlpacaBroker` | `getAlpacaClient()` | WebSocket |
+| [Trading 212](https://github.com/bennycode/trading-signals/tree/main/packages/exchange/src/broker/trading212) | `Trading212Broker` | `getTrading212Client()` | Polling |
+| [Interactive Brokers](https://github.com/bennycode/trading-signals/tree/main/packages/exchange/src/broker/ibkr) | `IbkrBroker` | `getIbkrClient()` | Polling |
+
+Alpaca streams candles, Interactive Brokers polls for updates, and Trading 212 uses a separate market data provider. To [add your own broker](https://github.com/bennycode/trading-signals/tree/main/packages/exchange#bring-your-own-broker), extend the abstract `Broker` class.
+
+## 2. Mix and match market data
+
+The [`CandleFeed` interface](https://github.com/bennycode/trading-signals/blob/main/packages/exchange/src/broker/MarketDataSource.ts) defines how to fetch historical candles and subscribe to new ones. Pass a `MarketDataSource` to the broker's `marketData` option to choose a feed independently of the account that executes orders. You can also extend `MarketDataSource` to implement a new feed.
+
+In this example, [Alpaca's free IEX feed](https://docs.alpaca.markets/us/docs/about-market-data-api) supplies US stock prices. Trading 212 handles the account balance and any orders you place.
+
+From the [repository checkout](/guides/strategies), create `prices.ts` at the root. Set the four environment variables below with the API credentials for your two paper accounts. Keep the keys out of the file.
+
+```ts
+import {AlpacaMarketData, getTrading212Client, TradingPair} from '@typedtrader/exchange';
+
+const marketData = new AlpacaMarketData({
+  apiKey: process.env.ALPACA_PAPER_API_KEY!,
+  apiSecret: process.env.ALPACA_PAPER_API_SECRET!,
+  usePaperTrading: true,
+});
+
+const broker = getTrading212Client({
+  apiKey: process.env.TRADING212_PAPER_API_KEY!,
+  apiSecret: process.env.TRADING212_PAPER_API_SECRET!,
+  usePaperTrading: true,
+  marketData,
+});
+
+const pair = new TradingPair('AMD', 'USD');
+const candle = await broker.getLatestCandle(pair, 60_000);
+console.log(candle.close);
+```
+
+```bash
+npx tsx prices.ts
+```
+
+Trading 212 resolves the AMD symbol and forwards the candle request to Alpaca. The number in your terminal is the closing price of the most recent completed one-minute candle. The interval `60_000` is in milliseconds.
+
+## 3. Calculate an hourly moving average
+
+What if your strategy runs every minute but needs a three-hour SMA? Append this code to `prices.ts` and run the file again.
+
+```ts
+import {SMA} from 'trading-signals';
+import {BatchedIndicator} from 'trading-strategies';
+
+const sma = new SMA(3);
+const hourly = new BatchedIndicator('1h', sma, bar => bar.close.toNumber());
+const history = await broker.getRecentCandles(pair, sma.getRequiredInputs(), 3_600_000);
+
+hourly.warmUp(history);
+console.log(hourly.getResult());
+```
+
+`warmUp` feeds the last three completed hourly bars into the indicator, so you can read the average immediately. In a running strategy, pass each new `OneMinuteBatchedCandle` from the runtime to `hourly.add()`. It returns `undefined` until a candle completes the hour.
+
+## 4. Control the bot from Telegram
+
+[`@typedtrader/messaging`](https://github.com/bennycode/trading-signals/tree/main/packages/messaging) turns Telegram into a remote control for your bot. The bot uses [long polling](https://grammy.dev/guide/deployment-types) to fetch messages, so you can run it without exposing a public website or webhook.
+
+To run the bot from the repository, set these environment variables on the machine that will host it.
+
+| Variable | Value |
+| --- | --- |
+| `TELEGRAM_BOT_TOKEN` | The token you receive from [BotFather](https://t.me/BotFather) |
+| `TELEGRAM_OWNER_IDS` | A comma-separated list of numeric Telegram user IDs allowed to control the bot |
+| `TYPEDTRADER_DB_ENCRYPTION_KEY` | A private key for encrypting stored credentials. Keep the same key across restarts. |
+
+Keep the token and encryption key private. From the repository root, start the bot.
+
+```bash
+npm run start:bot
+```
+
+The bot accepts commands only in private chats from the owner IDs you configured. Send `/help` to your bot to discover the available commands.

@@ -42,6 +42,102 @@
   color: var(--demo-text);
 }
 
+.trading-figure {
+  --figure-accent: light-dark(#6841c6, #bdabff);
+  --figure-line: color-mix(in srgb, currentColor 16%, transparent);
+  margin: 1.5rem 0;
+  padding: clamp(0.875rem, 3vw, 1.5rem);
+  border: 1px solid var(--figure-line);
+  border-radius: 12px;
+}
+
+.trading-figure figcaption {
+  margin-top: 1rem;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.candle-chart {
+  --falling-candle: light-dark(#c03944, #ff8585);
+  --rising-candle: light-dark(#087b59, #52d8a2);
+  --hour-highlight: light-dark(#7851cf14, #bbaeff1a);
+}
+
+.candle-chart button {
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid var(--figure-line);
+  border-radius: 8px;
+  font-size: 1.15rem;
+  cursor: pointer;
+}
+
+.candle-chart button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.candle-chart button:enabled:hover {
+  background: var(--hour-highlight);
+}
+
+.candle-chart .highcharts-root text {
+  fill: var(--demo-text) !important;
+}
+
+.sma-periods {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--figure-line);
+  border-radius: 9px;
+}
+
+.sma-periods button {
+  min-width: 2.75rem;
+  min-height: 2.25rem;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.sma-periods button:hover {
+  background: var(--figure-line);
+}
+
+.sma-periods button[aria-pressed='true'] {
+  color: light-dark(white, #21183b);
+  background: var(--figure-accent);
+}
+
+.sma-prices {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  border-radius: 8px;
+}
+
+.sma-prices > span {
+  grid-row: 1;
+  padding: 0.65rem 0;
+  text-align: center;
+}
+
+.sma-prices [data-active='false'] {
+  opacity: 0.65;
+}
+
+.sma-prices [data-active='true'] {
+  color: var(--figure-accent);
+  font-weight: 600;
+}
+
+.sma-window {
+  border: 2px solid var(--figure-accent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--figure-accent) 9%, transparent);
+}
+
 /*
  * The demo charts ship inline colors from the original dark-themed site. Stylesheet
  * `!important` outranks inline SVG styles, so the charts pick up the Vocs theme here without
