@@ -9,13 +9,14 @@
 
 ## Environment Variables
 
-Configuration is split into secrets and flags, in three files at the repository root:
+Configuration lives in two files at the repository root:
 
-- `.env.flags` (committed): flags and settings as plain values, e.g. `TYPEDTRADER_DB_DIRECTORY=.database`. Never secrets.
+- `.env` (gitignored, optional): local settings, and real secret values for setups without 1Password.
 - `.env.op` (committed): secrets only, each as an `op://` reference to the "trading-signals" 1Password vault. Never plain values, since `op run` masks every output matching a resolved value.
-- `.env` (gitignored, optional): real secret values for setups without 1Password, and local overrides of flags.
 
-Scripts that need configuration preload `loadEnv.ts` with `tsx --import ../../loadEnv.ts`, and each has an `:op` variant (`op run --env-file=../../.env.op -- npm run <script>`) that resolves the secrets. The shell environment wins over `.env`, which wins over `.env.flags`.
+Defaults that are not secret belong in the code that reads the variable.
+
+Scripts that need configuration read `.env` with `tsx --env-file-if-exists=../../.env`, and most have an `:op` variant (`op run --env-file=../../.env.op -- npm run <script>`) that resolves the secrets. The shell environment wins over `.env`.
 
 ## Dependencies for Scripts
 

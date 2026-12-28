@@ -31,7 +31,7 @@
     "build": "tsc -p tsconfig.build.json",
     "clean": "rimraf coverage dist",
     "dist": "npm run clean && npm run build",
-    "backtest": "tsx --import ../../loadEnv.ts src/start/runBacktest.ts",
+    "backtest": "tsx --env-file-if-exists=../../.env src/start/runBacktest.ts",
     "backtest:op": "op run --env-file=../../.env.op -- npm run backtest --",
     "fix": "npm run fix:code && npm run fix:other",
     "fix:code": "oxlint . --fix || true",

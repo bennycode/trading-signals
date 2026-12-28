@@ -1,4 +1,4 @@
-import {mkdtempSync} from 'node:fs';
+import {existsSync, mkdtempSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {DatabaseSync} from 'node:sqlite';
 import path from 'node:path';
@@ -25,12 +25,11 @@ describe('initializeDatabase', {concurrent: false}, () => {
     directory = mkdtempSync(path.join(tmpdir(), 'typedtrader-db-'));
   });
 
-  it('needs to know where the database belongs', async () => {
-    vi.resetModules();
-    delete process.env.TYPEDTRADER_DB_DIRECTORY;
-    process.env.TYPEDTRADER_DB_ENCRYPTION_KEY = 'a key';
-    const {initializeDatabase} = await import('./initializeDatabase.js');
-    await expect(initializeDatabase()).rejects.toThrow('TYPEDTRADER_DB_DIRECTORY');
+  it('creates the directory of a new database', async () => {
+    const missingDirectory = path.join(directory, 'not', 'there', 'yet');
+    const {initializeDatabase} = await freshDatabase(missingDirectory, 'a key');
+    await initializeDatabase();
+    expect(existsSync(path.join(missingDirectory, 'typedtrader.db'))).toBe(true);
   });
 
   it('needs a key, since it has credentials to encrypt', async () => {

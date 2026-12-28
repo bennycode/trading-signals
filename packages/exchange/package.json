@@ -38,7 +38,7 @@
     "access": "public"
   },
   "scripts": {
-    "alpaca:fetchCandles": "tsx --import ../../loadEnv.ts src/broker/alpaca/demo/fetchCandles.ts",
+    "alpaca:fetchCandles": "tsx --env-file-if-exists=../../.env src/broker/alpaca/demo/fetchCandles.ts",
     "alpaca:fetchCandles:op": "op run --env-file=../../.env.op -- npm run alpaca:fetchCandles --",
     "build": "tsc -p tsconfig.build.json",
     "clean": "rimraf coverage dist",
@@ -46,9 +46,9 @@
     "fix": "npm run fix:code && npm run fix:other",
     "fix:code": "oxlint . --fix || true",
     "fix:other": "oxfmt",
-    "gateway:ibkr": "tsx --import ../../loadEnv.ts src/broker/ibkr/gateway/gateway.ts",
+    "gateway:ibkr": "tsx --env-file-if-exists=../../.env src/broker/ibkr/gateway/gateway.ts",
     "gateway:ibkr:op": "op run --env-file=../../.env.op -- npm run gateway:ibkr",
-    "gateway:ibkr:paper": "tsx --import ../../loadEnv.ts src/broker/ibkr/gateway/gateway.ts -- --paper",
+    "gateway:ibkr:paper": "tsx --env-file-if-exists=../../.env src/broker/ibkr/gateway/gateway.ts -- --paper",
     "gateway:ibkr:paper:op": "op run --env-file=../../.env.op -- npm run gateway:ibkr:paper",
     "gateway:ibkr:status": "tsx -e \"const {IbkrAPI}=await import('./src/broker/ibkr/api/IbkrAPI.js');console.log(JSON.stringify(await new IbkrAPI().getAuthStatus()))\"",
     "lint": "npm run lint:code && npm run lint:other",
@@ -62,7 +62,7 @@
     "test:types": "tsc --noEmit",
     "test:units": "vitest run --passWithNoTests",
     "test:units:watch": "vitest --watch",
-    "trading212:transactions": "tsx --import ../../loadEnv.ts src/broker/trading212/demo/transactions.ts",
+    "trading212:transactions": "tsx --env-file-if-exists=../../.env src/broker/trading212/demo/transactions.ts",
     "trading212:transactions:op": "op run --env-file=../../.env.op -- npm run trading212:transactions"
   },
   "dependencies": {
