@@ -71,6 +71,34 @@ describe('PerformanceCalculator risk-adjusted metrics', () => {
     ).toBe('100');
   });
 
+  it('counts a gain that the fees used up as a loss', () => {
+    const advice = {amount: '10', amountIn: 'base', side: 'SELL', type: 'MARKET'} as const;
+    const trade = (side: OrderSide, price: string, size: string, fee: string) => ({
+      advice,
+      fee: new Big(fee),
+      openTimeInISO: '2026-01-01T00:00:00.000Z',
+      price: new Big(price),
+      side,
+      size: new Big(size),
+    });
+    const usedUp = [trade(OrderSide.BUY, '100', '10', '2.5'), trade(OrderSide.SELL, '100.4', '10', '2.51')];
+    const profitable = [trade(OrderSide.BUY, '100', '10', '2.5'), trade(OrderSide.SELL, '100.6', '10', '2.515')];
+    const even = [trade(OrderSide.BUY, '100', '10', '2.5'), trade(OrderSide.SELL, '100.5', '10', '2.5')];
+    const partlySold = [trade(OrderSide.BUY, '100', '10', '2.5'), trade(OrderSide.SELL, '100.4', '5', '1.255')];
+
+    expect(PerformanceCalculator.calculateWinRate(usedUp).toFixed(), 'earns 4.00 and pays 5.01 in fees').toBe('0');
+    expect(PerformanceCalculator.calculateStreaks(usedUp)).toEqual({maxLossStreak: 1, maxWinStreak: 0});
+    expect(PerformanceCalculator.calculateWinRate(profitable).toFixed(), 'earns 6.00 and pays 5.015 in fees').toBe(
+      '100'
+    );
+    expect(PerformanceCalculator.calculateStreaks(profitable)).toEqual({maxLossStreak: 0, maxWinStreak: 1});
+    expect(PerformanceCalculator.calculateWinRate(even).toFixed(), 'earns 5.00 and pays 5.00 in fees').toBe('0');
+    expect(
+      PerformanceCalculator.calculateWinRate(partlySold).toFixed(),
+      'half the position earns 2.00 and pays 2.505, its half of the entry fee included'
+    ).toBe('0');
+  });
+
   it('reports no Sharpe ratio for a perfectly steady winner', () => {
     const steadyGain = ['100', '110', '121'].map(value => new Big(value));
 

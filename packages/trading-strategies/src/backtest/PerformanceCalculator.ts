@@ -65,7 +65,8 @@ export class PerformanceCalculator {
 
   /**
    * Calculates win rate by pairing buy trades with subsequent sell trades into round-trip cycles.
-   * A cycle is "won" when the volume-weighted average sell price exceeds the volume-weighted average buy price.
+   * A cycle is "won" when the volume-weighted average sell price exceeds the volume-weighted average buy price,
+   * both after fees.
    */
   static calculateWinRate(trades: BacktestTrade[]): Big {
     const cycles = PerformanceCalculator.#buildCycles(trades);
@@ -159,9 +160,14 @@ export class PerformanceCalculator {
     return cycles;
   }
 
+  /** What a unit cost, or brought in, on average: a fee raises the price of a buy and lowers that of a sell. */
   static #averagePrice(trades: readonly BacktestTrade[]): Big {
     const totalSize = trades.reduce((sum, trade) => sum.plus(trade.size), new Big(0));
-    return trades.reduce((sum, trade) => sum.plus(trade.price.mul(trade.size)), new Big(0)).div(totalSize);
+    const totalValue = trades.reduce((sum, trade) => {
+      const value = sum.plus(trade.price.mul(trade.size));
+      return trade.side === OrderSide.BUY ? value.plus(trade.fee) : value.minus(trade.fee);
+    }, new Big(0));
+    return totalValue.div(totalSize);
   }
 
   static #calculateReturns(equityCurve: readonly Big[]): Big[] {
