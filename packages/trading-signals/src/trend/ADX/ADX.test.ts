@@ -1,4 +1,5 @@
 import {testIndicatorContract} from '../../fixtures/testIndicatorContract.js';
+import {HMA} from '../HMA/HMA.js';
 import {ADX} from './ADX.js';
 
 describe('ADX', () => {
@@ -95,6 +96,17 @@ describe('ADX', () => {
   });
 
   describe('isStable', () => {
+    it('declares the longer warm-up of a custom smoothing indicator', {tags: ['regression']}, () => {
+      const adx = new ADX(5, HMA);
+      const requiredInputs = adx.getRequiredInputs();
+
+      adx.updates(candles.slice(0, requiredInputs - 1));
+      expect(adx.isStable).toBe(false);
+
+      adx.add(candles[requiredInputs - 1]);
+      expect(adx.isStable).toBe(true);
+    });
+
     it('requires at least (2x interval - 1) candles to produce a meaningful result (because of +DI and -DI warm-up)', () => {
       const interval = 5;
       const necessaryCandlesAmount = 2 * interval - 1;

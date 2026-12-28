@@ -21,23 +21,28 @@ describe('CG', () => {
   });
 
   describe('isStable', () => {
-    it('is stable when the inputs can fill the signal interval', () => {
-      const cg = new CG(5, 6);
-      cg.add(10);
-      cg.add(20);
-      cg.add(30);
-      cg.add(40);
+    it('is stable when full price windows can fill the signal interval', () => {
+      const cg = new CG(5, 3);
+      cg.updates([10, 20, 30, 40, 50, 60]);
       expect(cg.isStable).toBe(false);
-      cg.add(50);
-      expect(cg.isStable).toBe(false);
-      cg.add(60);
+      cg.add(70);
       expect(cg.isStable).toBe(true);
+    });
+
+    it('does not report readings from a partly filled price window', {tags: ['regression']}, () => {
+      const cg = new CG(10, 3);
+      const results = cg.updates(Array.from({length: 13}, () => 100));
+
+      expect(
+        results.filter(result => result !== null),
+        'the center of gravity stands still when the price does'
+      ).toEqual([5.5, 5.5]);
     });
   });
 
   describe('replace', () => {
     it('replaces recently added values', () => {
-      const cg = new CG(5, 10);
+      const cg = new CG(5, 5);
 
       const prices = [100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200];
       for (const price of prices) {
@@ -81,7 +86,7 @@ describe('CG', () => {
       });
 
       expect(cg.isStable).toBe(true);
-      expect(cg.getRequiredInputs()).toBe(signalInterval);
+      expect(cg.getRequiredInputs()).toBe(5 + signalInterval - 1);
 
       const cgResult = cg.getResultOrThrow();
       const signalResult = cg.signal.getResultOrThrow();
@@ -105,8 +110,8 @@ describe('CG', () => {
     });
 
     it('returns OVERBOUGHT when CG is above its signal line', () => {
-      const cg = new CG(5, 10);
-      const prices = [100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200];
+      const cg = new CG(5, 5);
+      const prices = [100, 100, 100, 100, 100, 100, 100, 100, 110, 130];
       for (const price of prices) {
         cg.add(price);
       }
@@ -145,7 +150,7 @@ describe('CG', () => {
 });
 
 testIndicatorContract({
-  create: () => new CG(5, 10),
+  create: () => new CG(5, 5),
   divergentInput: 1_000,
   inputs: [100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200],
 });

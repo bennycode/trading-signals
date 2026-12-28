@@ -311,6 +311,17 @@ describe('AC', () => {
     });
   });
 
+  describe('isStable', () => {
+    it('counts an AO of exactly 0 as a reading', {tags: ['regression']}, () => {
+      const ac = new AC(5, 34, 5);
+      ac.updates(Array.from({length: ac.getRequiredInputs()}, () => ({high: 101, low: 99})));
+
+      expect(ac.isStable, 'a flat market completes the warm-up').toBe(true);
+      expect(ac.getResultOrThrow(), 'a flat market has no acceleration').toBe(0);
+      expect(ac.getSignal().state, 'a flat market has no direction').toBe(TradingSignal.SIDEWAYS);
+    });
+  });
+
   describe('getSignal', () => {
     it('returns UNKNOWN signal when there is no result', () => {
       const ac = new AC(5, 34, 5);
@@ -365,8 +376,8 @@ describe('AC', () => {
         {high: 111, low: 109},
         {high: 106, low: 104},
         {high: 101, low: 99},
-        {high: 96, low: 94},
         {high: 91, low: 89},
+        {high: 71, low: 69},
       ];
 
       const ac = new AC(5, 10, 5);
@@ -377,7 +388,7 @@ describe('AC', () => {
 
       const signal = ac.getSignal();
 
-      expect(ac.getResultOrThrow()).toBe(0);
+      expect(ac.getResultOrThrow()).toBeLessThan(0);
       expect(signal.state).toBe(TradingSignal.BEARISH);
       expect(signal.hasChanged).toBe(false);
     });

@@ -136,8 +136,8 @@ describe('REI', () => {
 
   describe('replace', () => {
     it('replaces the most recently added value', () => {
-      const result = '-0.64';
-      const replacedResult = '-0.01';
+      const result = '26.63';
+      const replacedResult = '0.32';
       const lastCandle = testData[testData.length - 1];
       const replacementCandle = {close: 3_000, high: 4_000, low: 2_000};
 
@@ -160,7 +160,23 @@ describe('REI', () => {
       const interval = 8;
       const rei = new REI(interval);
       rei.updates(testData);
-      expect(rei.getResultOrThrow().toFixed(2)).toBe('-0.64');
+      // Verified with https://github.com/EarnForex/Range-Expansion-Index
+      expect(rei.getResultOrThrow().toFixed(2)).toBe('26.63');
+    });
+
+    it('only considers the candles of its interval', () => {
+      const interval = 8;
+      const rei = new REI(interval);
+      const reiWithHistory = new REI(interval);
+
+      for (let i = 0; i < 50; i++) {
+        reiWithHistory.add({close: 100 + i, high: 101 + i, low: 99 + i});
+      }
+
+      rei.updates(testData);
+      reiWithHistory.updates(testData);
+
+      expect(reiWithHistory.getResultOrThrow()).toBe(rei.getResultOrThrow());
     });
 
     it('detects neutral momentum', () => {
@@ -197,7 +213,7 @@ describe('REI', () => {
         rei.add(candle);
       }
 
-      expect(rei.getResultOrThrow().toFixed(2)).toBe('-14.99');
+      expect(rei.getResultOrThrow().toFixed(2)).toBe('-40.51');
     });
   });
 

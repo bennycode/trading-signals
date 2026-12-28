@@ -60,7 +60,8 @@ export class ADX extends IndicatorSeries<HighLowClose<number>> {
   }
 
   override getRequiredInputs() {
-    return this.interval * 2 - 1;
+    // The candle that yields the first DX result is also the first input of the smoothing.
+    return this.#dx.getRequiredInputs() + this.#smoothed.getRequiredInputs() - 1;
   }
 
   update(candle: HighLowClose<number>, replace: boolean) {

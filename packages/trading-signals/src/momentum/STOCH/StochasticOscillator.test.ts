@@ -4,6 +4,19 @@ import {TradingSignal} from '../../base/index.js';
 import candles from '../../fixtures/STOCH/candles.json' with {type: 'json'};
 
 describe('StochasticOscillator', () => {
+  it.each([1, 5] as const)(
+    'reports the first complete reading with a %K slowing period of %i',
+    {tags: ['regression']},
+    kSlowingPeriod => {
+      const stoch = new StochasticOscillator({dPeriod: 3, kPeriod: 5, kSlowingPeriod});
+      const required = stoch.getRequiredInputs();
+
+      stoch.updates(candles.slice(0, required - 1));
+      expect(stoch.isStable).toBe(false);
+      expect(stoch.add(candles[required - 1])).not.toBeNull();
+    }
+  );
+
   describe('update', () => {
     it('calculates the StochasticOscillator', {tags: ['tulipindicators']}, () => {
       /*

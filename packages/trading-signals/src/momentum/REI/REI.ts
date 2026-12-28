@@ -1,6 +1,7 @@
 import type {HighLowClose} from '../../base/Candle.type.js';
 import {IndicatorInputShape, TradingSignal, TrendIndicatorSeries} from '../../base/Indicator.js';
 import type {SignalThresholds} from '../../base/SignalThresholds.type.js';
+import {pushUpdate} from '../../util/array/pushUpdate.js';
 
 /**
  * Range Expansion Index (REI)
@@ -85,21 +86,17 @@ export class REI extends TrendIndicatorSeries<HighLowClose<number>> {
   }
 
   override update(candle: HighLowClose<number>, replace: boolean) {
-    if (replace) {
-      this.#highs.pop();
-      this.#lows.pop();
-      this.#closes.pop();
-    }
+    const maxLength = this.getRequiredInputs();
 
-    this.#highs.push(candle.high);
-    this.#lows.push(candle.low);
-    this.#closes.push(candle.close);
+    pushUpdate({array: this.#highs, item: candle.high, maxLength, replace});
+    pushUpdate({array: this.#lows, item: candle.low, maxLength, replace});
+    pushUpdate({array: this.#closes, item: candle.close, maxLength, replace});
 
     /*
      * We need at least interval + 8 candles for REI calculation
      * REI uses data from prior periods for comparison
      */
-    if (this.#highs.length < this.getRequiredInputs()) {
+    if (this.#highs.length < maxLength) {
       return null;
     }
 
@@ -109,7 +106,7 @@ export class REI extends TrendIndicatorSeries<HighLowClose<number>> {
 
     const limitIndex = this.#highs.length - 1;
 
-    for (let j = limitIndex; j > this.interval; j--) {
+    for (let j = limitIndex; j > limitIndex - this.interval; j--) {
       const diffHighs = this.#highs[j] - this.#highs[j - 2];
       const diffLows = this.#lows[j] - this.#lows[j - 2];
 
