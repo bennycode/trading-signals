@@ -15,7 +15,7 @@ Every piece connects to the others and also works alone. Install only the indica
 | [Profit protection](./packages/trading-strategies/src/strategy-trailing-stop/trailingStop.ts) | Trailing stops that follow the price up and sell when it turns |
 | [Backtesting](#backtest-the-strategy) | The same strategy code on historical candles, with return, drawdown, and trades |
 | [Optimization](#optimize-the-sma-period) | A search for better settings that checks the winners on separate data |
-| [Broker connectivity](#4-broker-connectivity) | Paper and live trading with Alpaca, Trading 212, and Interactive Brokers |
+| [Broker connectivity](#4-broker-connectivity) | Paper and live trading with Alpaca, Trading 212, and Interactive Brokers, or [bring your own broker](./packages/exchange/README.md#bring-your-own-broker) |
 | [Market data](#mix-and-match-brokers-and-market-data) | Historical and live candles, independent of the broker that executes your orders |
 | [Telegram bot](#5-telegram-controlled-trading-bot) | Orders, holdings, strategies, price alerts, and scheduled reports from your phone |
 | [Web frontend](https://typedtrader.com/) | Interactive indicator demos and a [visual backtester](https://typedtrader.com/backtest) |

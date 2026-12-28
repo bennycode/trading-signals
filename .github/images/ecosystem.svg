@@ -62,7 +62,7 @@
     <rect x="54" y="24" width="60" height="60" rx="18" fill="#fff" fill-opacity=".8"/>
     <g transform="translate(66 36) scale(.75)" color="#054f3c" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18L24 5l21 13zM9 24v13M19 24v13M29 24v13M39 24v13M3 43h42"/></g>
     <text x="56" y="119" font-size="25" font-weight="800" letter-spacing="-.5">Broker connectivity</text>
-    <text font-size="19" font-weight="500"><tspan x="56" y="148">Alpaca, Trading 212,</tspan><tspan x="56" y="172">Interactive Brokers</tspan></text>
+    <text font-size="19" font-weight="500"><tspan x="56" y="148">Alpaca, Trading 212,</tspan><tspan x="56" y="172">Interactive Brokers,</tspan><tspan x="56" y="196">or bring your own</tspan></text>
   </g>
   <g transform="translate(380 480)" fill="#07475f">
     <linearGradient id="g7" x2="1" y2="1"><stop stop-color="#a0ecff"/><stop offset="1" stop-color="#55d0f5"/></linearGradient>
