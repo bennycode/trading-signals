@@ -2,6 +2,8 @@
 
 **A complete TypeScript toolkit for building, testing, and operating automated trading bots.** You can use individual libraries or combine them into a full trading system.
 
+<img src="./.github/images/ecosystem.svg" alt="Puzzle pieces that plug together: market data, technical indicators, trading strategies, risk management, backtesting, optimization, broker connectivity, documentation, and Telegram bot" width="100%">
+
 ## 1. Technical analysis
 
 [`trading-signals`](https://www.npmjs.com/package/trading-signals) provides **over 120 technical indicators** with zero runtime dependencies. [Hundreds of projects](https://github.com/bennycode/trading-signals/network/dependents) use the library.
