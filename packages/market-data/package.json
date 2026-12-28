@@ -1,0 +1,72 @@
+{
+  "name": "@typedtrader/market-data",
+  "version": "0.0.0",
+  "description": "Typed candles, trading pairs and market data providers for JavaScript / TypeScript.",
+  "keywords": [
+    "alpha-vantage",
+    "candles",
+    "eodhd",
+    "market-data",
+    "ohlc",
+    "trading",
+    "typedtrader"
+  ],
+  "homepage": "https://typedtrader.com/",
+  "bugs": {
+    "url": "https://github.com/bennycode/trading-signals/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bennycode/trading-signals.git",
+    "directory": "packages/market-data"
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.test.*"
+  ],
+  "type": "module",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./http": {
+      "types": "./dist/http/index.d.ts",
+      "default": "./dist/http/index.js"
+    },
+    "./schemas": {
+      "types": "./dist/schemas.d.ts",
+      "default": "./dist/schemas.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rimraf coverage dist",
+    "dist": "npm run clean && npm run build",
+    "fix": "npm run fix:code && npm run fix:other",
+    "fix:code": "oxlint . --fix || true",
+    "fix:other": "oxfmt",
+    "lint": "npm run lint:code && npm run lint:other",
+    "lint:code": "oxlint .",
+    "lint:other": "oxfmt --list-different",
+    "test": "npm run test:types && npm run test:docs && npm run test:units -- --coverage",
+    "test:docs": "typescript-docs-verifier --input-files README.md",
+    "test:types": "tsc --noEmit",
+    "test:units": "vitest run --passWithNoTests",
+    "test:units:watch": "vitest --watch"
+  },
+  "dependencies": {
+    "@types/big.js": "^7.0.0",
+    "@types/node": "^26.6.6",
+    "axios": "^1.23.0",
+    "axios-retry": "^4.5.0",
+    "big.js": "^7.0.1",
+    "ms": "4.0.0-nightly.202508271359",
+    "zod": "^4.6.7"
+  }
+}

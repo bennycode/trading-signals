@@ -33,6 +33,14 @@ const PACKAGES: PackageInfo[] = [
   },
   {
     blurb:
+      'Typed candles, candle batching, and one contract for every price source. Ships with Alpha Vantage and EODHD, and you can add your own provider.',
+    href: 'https://github.com/bennycode/trading-signals/tree/main/packages/market-data',
+    linkLabel: 'GitHub',
+    name: '@typedtrader/market-data',
+    role: 'Price data',
+  },
+  {
+    blurb:
       'Drive your bot from Telegram: connect accounts, launch strategies through chat wizards, watch prices, and schedule recurring reports.',
     href: 'https://github.com/bennycode/trading-signals/tree/main/packages/messaging',
     linkLabel: 'GitHub',

@@ -1,10 +1,9 @@
 import {beforeEach, describe, expect, it, onTestFinished, vi} from 'vitest';
 import Big from 'big.js';
 import {ms} from 'ms';
+import {type Candle, MarketDataSource, TradingPair} from '@typedtrader/market-data';
 import {AmbiguousOrderError} from '../AmbiguousOrderError.js';
-import {OrderPosition, OrderSide, OrderType, type Candle} from '../Broker.js';
-import {TradingPair} from '../TradingPair.js';
-import {MarketDataSource} from '../MarketDataSource.js';
+import {OrderPosition, OrderSide, OrderType} from '../Broker.js';
 import type {Trading212API} from './api/Trading212API.js';
 import {Trading212OrderStatus} from './api/schema/OrderSchema.js';
 
@@ -43,7 +42,7 @@ vi.mock(import('./api/Trading212API.js'), () => ({
 
 // Import after mocking
 const {Trading212Broker} = await import('./Trading212Broker.js');
-const {SimplifiedHttpError} = await import('../../util/SimplifiedHttpError.js');
+const {SimplifiedHttpError} = await import('@typedtrader/market-data/http');
 
 /** `verifyCredentials` never touches market data, so every member can stay unimplemented. */
 class MarketDataSourceStub extends MarketDataSource {

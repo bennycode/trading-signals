@@ -1,7 +1,7 @@
 import axios, {type AxiosInstance} from 'axios';
 import {ms} from 'ms';
-import {retry} from '../../../util/retry.js';
-import {simplifyError} from '../../../util/simplifyError.js';
+import {retry} from '../../http/retry.js';
+import {simplifyError} from '../../http/simplifyError.js';
 import {EodBarsSchema, type EodBar} from './schema/EodSchema.js';
 
 /**

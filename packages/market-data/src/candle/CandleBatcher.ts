@@ -4,7 +4,7 @@ import type {StringValue} from 'ms';
 import {ms} from 'ms';
 import type {BatchedCandle, OneMinuteBatchedCandle} from './BatchedCandle.js';
 import {ONE_MINUTE_IN_MS} from './BatchedCandle.js';
-import type {Candle} from '../broker/Broker.js';
+import type {Candle} from '../schemas.js';
 
 type EventMap = {
   batchedCandle: [candle: BatchedCandle];

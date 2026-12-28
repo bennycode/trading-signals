@@ -4,8 +4,8 @@ import {existsSync} from 'node:fs';
 import {chmod, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {Readable} from 'node:stream';
+import {SimplifiedHttpError} from '@typedtrader/market-data/http';
 import {IbkrAPI} from '../api/IbkrAPI.js';
-import {SimplifiedHttpError} from '../../../util/SimplifiedHttpError.js';
 import {isAuthenticated, loginToIbkrGateway} from './loginToIbkrGateway.js';
 
 /**

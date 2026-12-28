@@ -1,5 +1,5 @@
 import {ms} from 'ms';
-import type {Candle} from './Broker.js';
+import type {Candle} from '@typedtrader/market-data';
 
 /**
  * The longest regular cash-equity session any venue runs, which is what decides whether a bar's

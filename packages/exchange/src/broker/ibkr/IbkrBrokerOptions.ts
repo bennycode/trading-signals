@@ -1,4 +1,4 @@
-import type {MarketDataSource} from '../MarketDataSource.js';
+import type {MarketDataSource} from '@typedtrader/market-data';
 import type {IbkrTimeInForce} from './api/schema/OrderSchema.js';
 import type {IbkrGatewayState} from './gateway/IbkrGatewayState.js';
 

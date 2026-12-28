@@ -1,5 +1,5 @@
 import Big from 'big.js';
-import {SimplifiedHttpError} from '../../../util/SimplifiedHttpError.js';
+import {SimplifiedHttpError} from '@typedtrader/market-data/http';
 import {ApiErrorSchema} from './schema/ApiErrorSchema.js';
 
 const QUANTITY_PRECISION_MISMATCH = '/api-errors/quantity-precision-mismatch';

@@ -1,10 +1,9 @@
 import Big from 'big.js';
 import {assert, describe, expect, it} from 'vitest';
 import {BrokerMock, type BrokerMockSlippageConfig, type ExchangeMockBalance} from './BrokerMock.js';
-import {type Candle, type FeeRate, type Fill, OrderSide, OrderType, type TradingRules} from './Broker.js';
-import type {MarketDataSource} from './MarketDataSource.js';
-import {TradingPair} from './TradingPair.js';
+import {type FeeRate, type Fill, OrderSide, OrderType, type TradingRules} from './Broker.js';
 import {ms} from 'ms';
+import {type Candle, type MarketDataSource, TradingPair} from '@typedtrader/market-data';
 
 class TestExchangeMock extends BrokerMock {
   static readonly TEST_FEE_RATES: FeeRate = {

@@ -1,9 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {ms} from 'ms';
-import type {Candle, CandleImportRequest} from '../Broker.js';
-import {MarketDataSource} from '../MarketDataSource.js';
+import {type Candle, type CandleImportRequest, MarketDataSource, type TradingPair} from '@typedtrader/market-data';
 import {MAX_SESSION_MS, closesOnItsOpeningDate, isSessionBarForming} from '../sessionBar.js';
-import type {TradingPair} from '../TradingPair.js';
 import {IbkrAPI} from './api/IbkrAPI.js';
 import {IbkrBrokerMapper} from './IbkrBrokerMapper.js';
 import {IbkrConidResolver} from './IbkrConidResolver.js';

@@ -2,13 +2,18 @@ import {randomUUID} from 'node:crypto';
 import Big from 'big.js';
 import {ms} from 'ms';
 import {
+  type Candle,
+  type CandleFeed,
+  type CandleImportRequest,
+  type MarketDataSource,
+  TradingPair,
+} from '@typedtrader/market-data';
+import {
   Broker,
   OrderPosition,
   OrderSide,
   OrderType,
   type Balance,
-  type Candle,
-  type CandleImportRequest,
   type ExchangeAvailableBalance,
   type FeeRate,
   type Fill,
@@ -25,8 +30,6 @@ import {
   type PendingOrder,
   type TradingRules,
 } from '../Broker.js';
-import {TradingPair} from '../TradingPair.js';
-import type {CandleFeed, MarketDataSource} from '../MarketDataSource.js';
 import {Trading212API} from './api/Trading212API.js';
 import type {Instrument} from './api/schema/InstrumentSchema.js';
 import {Trading212OrderStatus, Trading212StopTimeValidity, Trading212TimeValidity} from './api/schema/OrderSchema.js';

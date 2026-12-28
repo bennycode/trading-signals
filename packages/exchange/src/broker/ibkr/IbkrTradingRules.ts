@@ -1,6 +1,6 @@
 import Big from 'big.js';
+import type {TradingPair} from '@typedtrader/market-data';
 import type {TradingRules} from '../Broker.js';
-import type {TradingPair} from '../TradingPair.js';
 import type {IbkrContractInfo} from './api/schema/ContractSchema.js';
 
 /**

@@ -1,7 +1,8 @@
 import {describe, expect, it} from 'vitest';
-import type {Candle, CandleImportRequest} from './Broker.js';
+import type {Candle} from '../schemas.js';
+import type {CandleImportRequest} from './CandleImportRequest.js';
 import {getCandlesUntil, MarketDataSource} from './MarketDataSource.js';
-import {TradingPair} from './TradingPair.js';
+import {TradingPair} from '../TradingPair.js';
 
 const ONE_DAY = 86_400_000;
 const PAIR = new TradingPair('ACME', 'USD');

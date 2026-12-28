@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
+import {TradingPair} from '@typedtrader/market-data';
 import {OrderPosition, OrderSide, OrderType} from '../Broker.js';
-import {TradingPair} from '../TradingPair.js';
 import {IbkrBrokerMapper} from './IbkrBrokerMapper.js';
 
 const pair = new TradingPair('AAPL', 'USD');

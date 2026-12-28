@@ -9,9 +9,7 @@ import {
   TimeInForce,
 } from './api/schema/OrderSchema.js';
 import {ms} from 'ms';
-import type {BatchedCandle} from '../../candle/BatchedCandle.js';
-import {CandleBatcher} from '../../candle/CandleBatcher.js';
-import {TradingPair} from '../TradingPair.js';
+import {type BatchedCandle, CandleBatcher, TradingPair} from '@typedtrader/market-data';
 import {OrderPosition, OrderSide, OrderType} from '../Broker.js';
 
 describe('AlpacaBrokerMapper', () => {

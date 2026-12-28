@@ -1,13 +1,12 @@
 import {randomUUID} from 'node:crypto';
 import Big from 'big.js';
 import {ms} from 'ms';
-import {SimplifiedHttpError} from '../../util/SimplifiedHttpError.js';
+import type {Candle, CandleFeed, CandleImportRequest, MarketDataSource, TradingPair} from '@typedtrader/market-data';
+import {SimplifiedHttpError} from '@typedtrader/market-data/http';
 import {AlpacaBrokerMapper} from './AlpacaBrokerMapper.js';
 import {
   Broker,
   type Balance,
-  type Candle,
-  type CandleImportRequest,
   type ClientOrderState,
   type FeeRate,
   type Fill,
@@ -26,8 +25,6 @@ import {
   type PendingOrder,
   type TradingRules,
 } from '../Broker.js';
-import type {CandleFeed, MarketDataSource} from '../MarketDataSource.js';
-import type {TradingPair} from '../TradingPair.js';
 import {createAlpacaSymbol, isAlpacaCryptoSymbol} from './alpacaSymbol.js';
 import {AlpacaAssetClass, AlpacaOrderSide, AlpacaOrderStatus, type OrderCommitment} from './api/schema/OrderSchema.js';
 import {AlpacaAPI} from './api/AlpacaAPI.js';

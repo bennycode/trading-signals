@@ -1,8 +1,7 @@
 import Big from 'big.js';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
-import {OrderPosition, OrderSide, OrderType, type Candle, type Fill} from '../Broker.js';
-import {MarketDataSource} from '../MarketDataSource.js';
-import {TradingPair} from '../TradingPair.js';
+import {type Candle, MarketDataSource, TradingPair} from '@typedtrader/market-data';
+import {OrderPosition, OrderSide, OrderType, type Fill} from '../Broker.js';
 import type * as ActualIbkrAPIModuleNamespace from './api/IbkrAPI.js';
 import type {IbkrAPI} from './api/IbkrAPI.js';
 

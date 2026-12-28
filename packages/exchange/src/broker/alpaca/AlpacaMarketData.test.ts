@@ -1,8 +1,8 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {TradingPair} from '@typedtrader/market-data';
 import {FakeAlpacaSocket as FakeSocket} from '../../fixtures/FakeAlpacaSocket.js';
 import {getAlpacaClient} from './getAlpacaClient.js';
 import {getAlpacaMarketData} from './getAlpacaMarketData.js';
-import {TradingPair} from '../TradingPair.js';
 import type {AlpacaAPI} from './api/AlpacaAPI.js';
 
 const mockMethods = {

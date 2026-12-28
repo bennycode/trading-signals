@@ -1,7 +1,8 @@
 import {ms} from 'ms';
-import type {Candle, CandleImportRequest} from '../../broker/Broker.js';
-import {MarketDataSource} from '../../broker/MarketDataSource.js';
-import type {TradingPair} from '../../broker/TradingPair.js';
+import type {Candle} from '../schemas.js';
+import type {CandleImportRequest} from '../source/CandleImportRequest.js';
+import {MarketDataSource} from '../source/MarketDataSource.js';
+import type {TradingPair} from '../TradingPair.js';
 import {EODHDAPI, EODHDPeriod, type EODHDAPIOptions} from './api/EODHDAPI.js';
 import {EODHDMapper} from './EODHDMapper.js';
 

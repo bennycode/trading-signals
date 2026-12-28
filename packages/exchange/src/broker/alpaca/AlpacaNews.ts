@@ -1,5 +1,5 @@
+import type {TradingPair} from '@typedtrader/market-data';
 import type {NewsArticle, NewsRequest, NewsSource} from '../NewsSource.js';
-import type {TradingPair} from '../TradingPair.js';
 import type {AlpacaMarketDataOptions} from './AlpacaMarketData.js';
 import {AlpacaAPI} from './api/AlpacaAPI.js';
 

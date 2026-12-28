@@ -1,8 +1,8 @@
 import axios, {type AxiosInstance} from 'axios';
 import axiosRetry from 'axios-retry';
 import {ms} from 'ms';
-import {retry} from '../../../util/retry.js';
-import {simplifyError} from '../../../util/simplifyError.js';
+import {retry} from '../../http/retry.js';
+import {simplifyError} from '../../http/simplifyError.js';
 import {TimeSeriesEnvelopeSchema, TimeSeriesMapSchema, type TimeSeriesMap} from './schema/TimeSeriesSchema.js';
 
 /**

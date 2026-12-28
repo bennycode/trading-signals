@@ -1,6 +1,6 @@
 import type {AxiosResponse} from 'axios';
 import type {z} from 'zod';
-import {SimplifiedHttpError} from '../util/SimplifiedHttpError.js';
+import {SimplifiedHttpError} from '@typedtrader/market-data/http';
 
 interface OrderContext {
   clientOrderId?: string | undefined;

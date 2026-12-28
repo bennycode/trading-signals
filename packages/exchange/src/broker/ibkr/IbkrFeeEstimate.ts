@@ -1,6 +1,6 @@
 import Big from 'big.js';
+import type {TradingPair} from '@typedtrader/market-data';
 import type {FeeEstimateOrder} from '../Broker.js';
-import type {TradingPair} from '../TradingPair.js';
 import type {IbkrAPI} from './api/IbkrAPI.js';
 import {IbkrOrderSide, IbkrOrderType, IbkrTimeInForce} from './api/schema/OrderSchema.js';
 import {ibkrCommissionFor, parseIbkrCommission} from './IbkrFees.js';

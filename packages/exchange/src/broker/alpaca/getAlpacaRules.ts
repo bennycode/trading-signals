@@ -1,5 +1,5 @@
+import type {TradingPair} from '@typedtrader/market-data';
 import type {FeeRate, TradingRules} from '../Broker.js';
-import type {TradingPair} from '../TradingPair.js';
 import {AlpacaBroker} from './AlpacaBroker.js';
 import {getAlpacaClient} from './getAlpacaClient.js';
 

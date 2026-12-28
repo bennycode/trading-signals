@@ -1,11 +1,10 @@
 import type {Bar} from './api/schema/BarSchema.js';
 import {type Order, AlpacaOrderStatus, AlpacaOrderType, type AlpacaAssetClass} from './api/schema/OrderSchema.js';
 import {ms} from 'ms';
-import {TradingPair} from '../TradingPair.js';
 import Big from 'big.js';
+import {type Candle, TradingPair} from '@typedtrader/market-data';
 import type {
   Balance,
-  Candle,
   Fill,
   Holding,
   OrderOptions,

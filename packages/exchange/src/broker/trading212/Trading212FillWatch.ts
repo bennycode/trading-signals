@@ -1,5 +1,5 @@
+import {TradingPair} from '@typedtrader/market-data';
 import type {Fill} from '../Broker.js';
-import {TradingPair} from '../TradingPair.js';
 import type {Trading212API} from './api/Trading212API.js';
 import type {HistoryOrder} from './api/schema/HistoryOrderSchema.js';
 import {Trading212OrderStatus} from './api/schema/OrderSchema.js';

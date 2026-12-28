@@ -150,7 +150,7 @@ To [add your own broker](./packages/exchange/README.md#bring-your-own-broker), e
 
 ### Mix and match brokers and market data
 
-The [`CandleFeed` interface](./packages/exchange/src/broker/MarketDataSource.ts) defines how to fetch historical candles and subscribe to new ones. You can choose a price feed independently of the broker that executes your orders. Pass a `MarketDataSource` to the broker's `marketData` option, or extend `MarketDataSource` to add your own provider.
+The [`CandleFeed` interface](./packages/market-data/src/source/MarketDataSource.ts) defines how to fetch historical candles and subscribe to new ones. You can choose a price feed independently of the broker that executes your orders. Pass a `MarketDataSource` to the broker's `marketData` option, or extend `MarketDataSource` from [`@typedtrader/market-data`](./packages/market-data) to add your own provider.
 
 For example, you can use [Alpaca's free IEX feed](https://docs.alpaca.markets/us/docs/about-market-data-api) for US stock prices while Trading 212 handles balances and orders. Set both accounts' [paper API credentials](#credentials) in your environment. This example reads the latest completed one-minute candle for AMD.
 

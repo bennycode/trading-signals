@@ -1,4 +1,4 @@
-import type {MarketDataSource} from '../MarketDataSource.js';
+import type {MarketDataSource} from '@typedtrader/market-data';
 import {Trading212Broker} from './Trading212Broker.js';
 
 export function getTrading212Client(options: {

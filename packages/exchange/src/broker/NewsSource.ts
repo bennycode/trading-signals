@@ -1,4 +1,4 @@
-import type {TradingPair} from './TradingPair.js';
+import type {TradingPair} from '@typedtrader/market-data';
 
 export interface NewsArticle {
   headline: string;

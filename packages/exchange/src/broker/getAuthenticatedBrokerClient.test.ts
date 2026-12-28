@@ -14,7 +14,7 @@ vi.mock(import('./getBrokerClient.js'), () => ({
 }));
 
 const {getAuthenticatedBrokerClient} = await import('./getAuthenticatedBrokerClient.js');
-const {SimplifiedHttpError} = await import('../util/SimplifiedHttpError.js');
+const {SimplifiedHttpError} = await import('@typedtrader/market-data/http');
 
 const account = {
   apiKey: 'key',

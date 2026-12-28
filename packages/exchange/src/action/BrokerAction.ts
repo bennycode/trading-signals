@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import {parse} from 'ms';
+import {TradingPair} from '@typedtrader/market-data';
 import {OrderSide} from '../broker/orderEnums.js';
-import {TradingPair} from '../broker/TradingPair.js';
 
 /** A pair the way it is written in JSON, read into a {@link TradingPair}. */
 export const PairSchema = z

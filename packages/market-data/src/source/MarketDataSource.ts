@@ -1,6 +1,7 @@
 import {EventEmitter} from 'node:events';
-import type {Candle, CandleImportRequest} from './Broker.js';
-import type {TradingPair} from './TradingPair.js';
+import type {Candle} from '../schemas.js';
+import type {CandleImportRequest} from './CandleImportRequest.js';
+import type {TradingPair} from '../TradingPair.js';
 
 /**
  * The candle surface a caller consumes, independent of who serves it.

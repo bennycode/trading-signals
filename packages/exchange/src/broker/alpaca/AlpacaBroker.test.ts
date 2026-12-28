@@ -1,7 +1,7 @@
 import Big from 'big.js';
 import {describe, expect, it, vi, beforeEach} from 'vitest';
 import {z} from 'zod';
-import {TradingPair} from '../TradingPair.js';
+import {TradingPair} from '@typedtrader/market-data';
 import {OrderPosition, OrderSide, OrderType} from '../Broker.js';
 import {
   AlpacaAssetClass,
@@ -65,7 +65,7 @@ vi.mock(import('./AlpacaTradingWebSocket.js'), () => ({subscribeToTradeUpdates: 
 // Import after mocking
 const {AlpacaBroker} = await import('./AlpacaBroker.js');
 const {AlpacaMarketData} = await import('./AlpacaMarketData.js');
-const {SimplifiedHttpError} = await import('../../util/SimplifiedHttpError.js');
+const {SimplifiedHttpError} = await import('@typedtrader/market-data/http');
 
 describe('AlpacaBroker', {concurrent: false}, () => {
   let exchange: InstanceType<typeof AlpacaBroker>;

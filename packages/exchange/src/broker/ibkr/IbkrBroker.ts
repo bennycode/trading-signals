@@ -1,10 +1,9 @@
 import Big from 'big.js';
 import {ms} from 'ms';
+import type {Candle, CandleFeed, CandleImportRequest, MarketDataSource, TradingPair} from '@typedtrader/market-data';
 import {
   Broker,
   type Balance,
-  type Candle,
-  type CandleImportRequest,
   type ExchangeAvailableBalance,
   type FeeEstimateOrder,
   type FeeRate,
@@ -23,8 +22,6 @@ import {
   type OrderType,
   type TradingRules,
 } from '../Broker.js';
-import type {CandleFeed, MarketDataSource} from '../MarketDataSource.js';
-import type {TradingPair} from '../TradingPair.js';
 import {IbkrAPI} from './api/IbkrAPI.js';
 import {IbkrTimeInForce} from './api/schema/OrderSchema.js';
 import {IbkrBrokerMapper} from './IbkrBrokerMapper.js';

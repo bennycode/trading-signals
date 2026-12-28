@@ -1,7 +1,7 @@
+import type {CandleFeed} from '@typedtrader/market-data';
 import type {Broker} from './Broker.js';
 import {getBrokerClient} from './getBrokerClient.js';
 import {IbkrBroker} from './ibkr/IbkrBroker.js';
-import type {CandleFeed} from './MarketDataSource.js';
 
 /**
  * Build a broker client and prove its credentials are authorized by issuing a network request.

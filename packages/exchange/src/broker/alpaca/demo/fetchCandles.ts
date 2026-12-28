@@ -1,8 +1,8 @@
 import type {StringValue} from 'ms';
 import {ms} from 'ms';
+import {writeFile} from 'node:fs/promises';
 import {parseArgs} from 'node:util';
-import {writeCandles} from '../../../candle/writeCandles.js';
-import {TradingPair} from '../../TradingPair.js';
+import {TradingPair} from '@typedtrader/market-data';
 import {getAlpacaClient} from '../getAlpacaClient.js';
 
 const {values} = parseArgs({
@@ -42,7 +42,7 @@ if (!values.output) {
   throw new Error('Missing output path');
 }
 
-await writeCandles(candles, values.output);
+await writeFile(values.output, `${JSON.stringify(candles, null, 2)}\n`);
 console.log(`Written to "${values.output}"`);
 
 exchange.disconnect();

@@ -1,5 +1,5 @@
-import type {Candle} from '../../broker/Broker.js';
-import type {TradingPair} from '../../broker/TradingPair.js';
+import type {Candle} from '../schemas.js';
+import type {TradingPair} from '../TradingPair.js';
 import type {EodBar} from './api/schema/EodSchema.js';
 
 export class EODHDMapper {

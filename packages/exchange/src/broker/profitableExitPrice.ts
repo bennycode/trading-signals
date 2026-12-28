@@ -1,7 +1,7 @@
 import Big from 'big.js';
+import type {TradingPair} from '@typedtrader/market-data';
 import type {FeeEstimateOrder, Fill} from './Broker.js';
 import {OrderSide, OrderType} from './orderEnums.js';
-import type {TradingPair} from './TradingPair.js';
 
 /**
  * Snaps a price onto the instrument's tick, since a price between ticks cannot be placed.

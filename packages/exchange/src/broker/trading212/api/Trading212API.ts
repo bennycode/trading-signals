@@ -1,9 +1,8 @@
 import axios, {type AxiosDefaults, type AxiosInstance} from 'axios';
 import {z} from 'zod';
-import {retry} from '../../../util/retry.js';
+import {retry, simplifyError} from '@typedtrader/market-data/http';
 import {readOrderResponse} from '../../AmbiguousOrderError.js';
 import {nextQuantityPrecision, truncateToPrecision} from './quantityPrecision.js';
-import {simplifyError} from '../../../util/simplifyError.js';
 import {AccountCashSchema, AccountInfoSchema} from './schema/AccountSchema.js';
 import {TransactionPageSchema, type Transaction} from './schema/TransactionSchema.js';
 import {HistoryOrderPageSchema, type HistoryOrder} from './schema/HistoryOrderSchema.js';

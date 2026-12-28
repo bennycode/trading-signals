@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
+import {TradingPair} from '@typedtrader/market-data';
 import {getFilledBaseAmount, OrderPosition, OrderSide, type Fill} from './Broker.js';
-import {TradingPair} from './TradingPair.js';
 
 const BTC_USD = new TradingPair('BTC', 'USD');
 

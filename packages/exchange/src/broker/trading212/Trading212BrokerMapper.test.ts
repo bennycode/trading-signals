@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
+import {TradingPair} from '@typedtrader/market-data';
 import {OrderSide, OrderType} from '../Broker.js';
-import {TradingPair} from '../TradingPair.js';
 import {Trading212OrderStatus} from './api/schema/OrderSchema.js';
 import {Trading212BrokerMapper} from './Trading212BrokerMapper.js';
 

@@ -1,9 +1,8 @@
 import axios, {type AxiosDefaults, type AxiosInstance} from 'axios';
 import {Agent} from 'node:https';
 import {z} from 'zod';
-import {retry} from '../../../util/retry.js';
+import {retry, simplifyError} from '@typedtrader/market-data/http';
 import {readOrderResponse} from '../../AmbiguousOrderError.js';
-import {simplifyError} from '../../../util/simplifyError.js';
 import {
   IbkrAccountsSchema,
   IbkrLedgerSchema,

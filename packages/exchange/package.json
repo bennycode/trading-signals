@@ -1,7 +1,7 @@
 {
   "name": "@typedtrader/exchange",
   "version": "0.5.0",
-  "description": "Trading strategies to run trading bots with JavaScript / TypeScript.",
+  "description": "Typed broker clients to trade through Alpaca, Trading 212 and Interactive Brokers with JavaScript / TypeScript.",
   "keywords": [
     "trading",
     "typedtrader"
@@ -66,6 +66,7 @@
     "trading212:transactions:op": "op run --env-file=../../.env.op -- npm run trading212:transactions"
   },
   "dependencies": {
+    "@typedtrader/market-data": "0.0.0",
     "@types/big.js": "^7.0.0",
     "@types/node": "^26.6.6",
     "axios": "^1.23.0",

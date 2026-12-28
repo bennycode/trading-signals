@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
+import type {TradingPair} from '@typedtrader/market-data';
 import {AmbiguousOrderError} from '../AmbiguousOrderError.js';
 import {OrderType, type OrderOptions, type PendingOrder} from '../Broker.js';
-import type {TradingPair} from '../TradingPair.js';
 import type {IbkrAPI} from './api/IbkrAPI.js';
 import {
   IbkrOrderSide,

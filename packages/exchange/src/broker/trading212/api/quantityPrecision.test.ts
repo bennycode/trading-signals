@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {SimplifiedHttpError} from '../../../util/SimplifiedHttpError.js';
+import {SimplifiedHttpError} from '@typedtrader/market-data/http';
 import {decimalsOf, nextQuantityPrecision, truncateToPrecision} from './quantityPrecision.js';
 
 /** The body a live Trading212 account answered a stop order with on 2026-12-18. */

@@ -9,10 +9,9 @@ import {NewsResponseSchema} from './schema/NewsSchema.js';
 import {OrderCommitmentSchema, OrderSchema, type AlpacaAssetClass} from './schema/OrderSchema.js';
 import {PositionSchema} from './schema/PositionSchema.js';
 import {readOrderResponse} from '../../AmbiguousOrderError.js';
-import {simplifyError} from '../../../util/simplifyError.js';
-import {SimplifiedHttpError} from '../../../util/SimplifiedHttpError.js';
 import {SnapshotsResponseSchema} from './schema/SnapshotSchema.js';
 import {z} from 'zod';
+import {SimplifiedHttpError, simplifyError} from '@typedtrader/market-data/http';
 
 function hasResponseCode(error: AxiosError): error is AxiosError<{code: number}> {
   const data = error.response?.data;

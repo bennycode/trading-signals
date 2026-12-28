@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {TradingPair} from '../TradingPair.js';
+import {TradingPair} from '@typedtrader/market-data';
 import {Trading212Symbols} from './Trading212Symbols.js';
 
 const listing = (ticker: string, shortName: string, currencyCode: string) => ({

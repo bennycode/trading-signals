@@ -1,6 +1,6 @@
 import {ms} from 'ms';
 import {afterEach, beforeEach, describe, expect, it, vi, type MockInstance} from 'vitest';
-import {TradingPair} from '../../broker/TradingPair.js';
+import {TradingPair} from '../TradingPair.js';
 import {AlphaVantageAPI, AlphaVantageMessageError} from './api/AlphaVantageAPI.js';
 import {AlphaVantageMarketData} from './AlphaVantageMarketData.js';
 

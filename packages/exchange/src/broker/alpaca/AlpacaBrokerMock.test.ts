@@ -1,9 +1,7 @@
 import Big from 'big.js';
 import {describe, expect, it} from 'vitest';
-import type {Candle} from '../Broker.js';
+import {type Candle, type MarketDataSource, TradingPair} from '@typedtrader/market-data';
 import {OrderSide, OrderType} from '../Broker.js';
-import type {MarketDataSource} from '../MarketDataSource.js';
-import {TradingPair} from '../TradingPair.js';
 import {AlpacaBrokerMock} from './AlpacaBrokerMock.js';
 
 const pair = new TradingPair('BTC', 'USD');

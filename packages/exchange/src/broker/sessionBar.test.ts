@@ -1,6 +1,6 @@
 import {ms} from 'ms';
 import {describe, expect, it} from 'vitest';
-import type {Candle} from './Broker.js';
+import type {Candle} from '@typedtrader/market-data';
 import {closesOnItsOpeningDate, isSessionBarForming} from './sessionBar.js';
 
 /** Alpaca stamps a US daily bar at midnight New York, which is 05:00Z outside summer time. */

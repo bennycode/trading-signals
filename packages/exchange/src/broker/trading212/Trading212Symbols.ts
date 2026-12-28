@@ -1,4 +1,4 @@
-import {TradingPair} from '../TradingPair.js';
+import {TradingPair} from '@typedtrader/market-data';
 import type {Instrument} from './api/schema/InstrumentSchema.js';
 
 const keyOf = (symbol: string, currency: string) => `${symbol}/${currency}`;

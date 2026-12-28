@@ -1,15 +1,14 @@
 import Big from 'big.js';
+import type {Candle, TradingPair} from '@typedtrader/market-data';
 import {
   OrderPosition,
   OrderSide,
   OrderType,
   type Balance,
-  type Candle,
   type Fill,
   type Holding,
   type PendingOrder,
 } from '../Broker.js';
-import type {TradingPair} from '../TradingPair.js';
 import {IBKR_LEDGER_BASE_KEY, type IbkrLedger, type IbkrPosition} from './api/schema/AccountSchema.js';
 import type {IbkrBar} from './api/schema/BarSchema.js';
 import {IBKR_LIVE_ORDER_STATUSES, IbkrOrderType, type IbkrLiveOrder} from './api/schema/OrderSchema.js';

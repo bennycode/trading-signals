@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
+import {TradingPair} from '@typedtrader/market-data';
 import {OrderPosition, OrderSide, type Fill} from '../Broker.js';
-import {TradingPair} from '../TradingPair.js';
 import {mergeFills, toExecutionKey} from './IbkrFillWatcher.js';
 
 describe('toExecutionKey', () => {

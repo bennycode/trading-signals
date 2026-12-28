@@ -1,5 +1,6 @@
 import Big from 'big.js';
 import {describe, expect, it, vi} from 'vitest';
+import {TradingPair} from '@typedtrader/market-data';
 import {AmbiguousOrderError} from './AmbiguousOrderError.js';
 import {BrokerMock} from './BrokerMock.js';
 import {
@@ -11,7 +12,6 @@ import {
   type PendingStopOrder,
   type TradingRules,
 } from './Broker.js';
-import {TradingPair} from './TradingPair.js';
 
 const PAIR = new TradingPair('AAPL', 'USD');
 

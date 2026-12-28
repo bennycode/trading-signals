@@ -1,8 +1,7 @@
 import {ms} from 'ms';
+import type {MarketDataSource, TradingPair} from '@typedtrader/market-data';
 import type {FeeRate, TradingRules} from '../Broker.js';
-import type {TradingPair} from '../TradingPair.js';
 import {BrokerMock, type BrokerMockSlippageConfig, type ExchangeMockBalance} from '../BrokerMock.js';
-import type {MarketDataSource} from '../MarketDataSource.js';
 import {AlpacaBroker} from './AlpacaBroker.js';
 
 export class AlpacaBrokerMock extends BrokerMock {

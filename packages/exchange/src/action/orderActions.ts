@@ -1,7 +1,6 @@
 import Big from 'big.js';
+import type {CandleFeed, TradingPair} from '@typedtrader/market-data';
 import {OrderType, type Broker, type OrderSide} from '../broker/Broker.js';
-import type {CandleFeed} from '../broker/MarketDataSource.js';
-import type {TradingPair} from '../broker/TradingPair.js';
 
 export interface OrderRequest {
   /** Left out for a market order. */

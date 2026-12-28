@@ -1,5 +1,6 @@
 import Big from 'big.js';
 import {describe, expect, it} from 'vitest';
+import {TradingPair} from '@typedtrader/market-data';
 import type {Fill} from './Broker.js';
 import {OrderPosition, OrderSide, OrderType} from './orderEnums.js';
 import {
@@ -9,7 +10,6 @@ import {
   solveExitPrice,
   type ExitPriceBroker,
 } from './profitableExitPrice.js';
-import {TradingPair} from './TradingPair.js';
 
 const F_USD = new TradingPair('F', 'USD');
 const CENT = new Big('0.01');

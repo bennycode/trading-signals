@@ -1,10 +1,10 @@
 import assert from 'node:assert';
 import {randomUUID} from 'node:crypto';
 import Big from 'big.js';
+import {type Candle, getCandlesUntil, type MarketDataSource, type TradingPair} from '@typedtrader/market-data';
 import {
   Broker,
   chargedAs,
-  type Candle,
   type ClientOrderState,
   type FeeRate,
   type Fill,
@@ -23,8 +23,6 @@ import {
   type PendingOrder,
   type TradingRules,
 } from './Broker.js';
-import {getCandlesUntil, type MarketDataSource} from './MarketDataSource.js';
-import type {TradingPair} from './TradingPair.js';
 import {MockBalances, type ExchangeMockBalance} from './MockBalances.js';
 import {
   applyNotionalTradingRules,

@@ -1,6 +1,6 @@
 import Big from 'big.js';
+import type {TradingPair} from '@typedtrader/market-data';
 import {AmbiguousOrderError} from '../AmbiguousOrderError.js';
-import type {TradingPair} from '../TradingPair.js';
 import {
   OrderPosition,
   OrderSide,

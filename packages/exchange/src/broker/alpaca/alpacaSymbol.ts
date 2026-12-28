@@ -1,6 +1,6 @@
-import {SimplifiedHttpError} from '../../util/SimplifiedHttpError.js';
+import type {TradingPair} from '@typedtrader/market-data';
+import {SimplifiedHttpError} from '@typedtrader/market-data/http';
 import type {AlpacaAPI} from './api/AlpacaAPI.js';
-import type {TradingPair} from '../TradingPair.js';
 
 /** Alpaca renders crypto pairs as `BASE/COUNTER` and stocks as the bare ticker. */
 export function createAlpacaSymbol(pair: TradingPair, isCrypto: boolean) {

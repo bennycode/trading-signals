@@ -1,5 +1,5 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
-import {TradingPair} from '../TradingPair.js';
+import {TradingPair} from '@typedtrader/market-data';
 import {AlpacaNews} from './AlpacaNews.js';
 import {AlpacaAPI} from './api/AlpacaAPI.js';
 

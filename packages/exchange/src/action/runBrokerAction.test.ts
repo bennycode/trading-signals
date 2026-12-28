@@ -1,8 +1,8 @@
 import Big from 'big.js';
 import {describe, expect, it, vi} from 'vitest';
+import {TradingPair} from '@typedtrader/market-data';
 import {AlpacaBrokerMock} from '../broker/alpaca/AlpacaBrokerMock.js';
 import {OrderSide} from '../broker/Broker.js';
-import {TradingPair} from '../broker/TradingPair.js';
 import {BrokerActionSchema, type BrokerActionJSON} from './BrokerAction.js';
 import {runBrokerAction} from './runBrokerAction.js';
 

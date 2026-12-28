@@ -1,7 +1,7 @@
 import axios, {AxiosError, type AxiosAdapter, type InternalAxiosRequestConfig} from 'axios';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {z} from 'zod';
-import {SimplifiedHttpError} from '../util/SimplifiedHttpError.js';
+import {SimplifiedHttpError} from '@typedtrader/market-data/http';
 import {AmbiguousOrderError} from './AmbiguousOrderError.js';
 import {AlpacaAPI} from './alpaca/api/AlpacaAPI.js';
 import {IbkrAPI} from './ibkr/api/IbkrAPI.js';

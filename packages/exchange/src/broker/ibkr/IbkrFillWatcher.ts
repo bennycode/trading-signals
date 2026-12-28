@@ -1,7 +1,7 @@
 import Big from 'big.js';
 import {randomUUID} from 'node:crypto';
+import {TradingPair} from '@typedtrader/market-data';
 import type {Fill} from '../Broker.js';
-import {TradingPair} from '../TradingPair.js';
 import type {IbkrAPI} from './api/IbkrAPI.js';
 import type {IbkrTrade} from './api/schema/TradeSchema.js';
 import {IbkrBrokerMapper} from './IbkrBrokerMapper.js';

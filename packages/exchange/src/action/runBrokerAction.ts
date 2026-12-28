@@ -1,6 +1,5 @@
+import type {CandleFeed, TradingPair} from '@typedtrader/market-data';
 import type {Broker} from '../broker/Broker.js';
-import type {CandleFeed} from '../broker/MarketDataSource.js';
-import type {TradingPair} from '../broker/TradingPair.js';
 import type {BrokerAction} from './BrokerAction.js';
 import {previewOrder, submitOrder} from './orderActions.js';
 

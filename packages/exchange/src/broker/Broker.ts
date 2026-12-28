@@ -1,8 +1,8 @@
 import Big from 'big.js';
 import {EventEmitter} from 'node:events';
+import type {TradingPair} from '@typedtrader/market-data';
 import {AmbiguousOrderError} from './AmbiguousOrderError.js';
 import {OrderPosition, OrderSide, OrderType} from './orderEnums.js';
-import type {TradingPair} from './TradingPair.js';
 import {
   resolveProfitableExitPrice,
   type ExitPriceEntry,
@@ -10,9 +10,7 @@ import {
   type ProfitableExitPrice,
 } from './profitableExitPrice.js';
 
-export {CandleBaseSchema, CandleSchema} from '../schemas.js';
 export {OrderPosition, OrderSide, OrderType} from './orderEnums.js';
-export type {Candle, CandleBase} from '../schemas.js';
 
 interface OrderBase {
   /**
@@ -33,15 +31,6 @@ interface OrderBase {
  */
 export function chargedAs(orderType: OrderType): 'LIMIT' | 'MARKET' {
   return orderType === OrderType.LIMIT || orderType === OrderType.STOP_LIMIT ? OrderType.LIMIT : OrderType.MARKET;
-}
-
-export interface CandleImportRequest {
-  /** Candle size in milliseconds, i.e. 60000 for 1 minute */
-  intervalInMillis: number;
-  /** Opening time of first candle (start) in ISO 8601 UTC timezone: '2021-01-15T01:00:00.000Z' */
-  startTimeFirstCandle: string;
-  /** Opening time of last candle (stop) in ISO 8601 UTC timezone: '2021-01-15T01:59:00.000Z' */
-  startTimeLastCandle: string;
 }
 
 /**
