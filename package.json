@@ -40,6 +40,7 @@
     "conventional-changelog-conventionalcommits": "^10.4.0",
     "esbuild": "^0.28.2",
     "fta-cli": "^3.1.0",
+    "init-package-json": "file:stubs/init-package-json",
     "jsdom": "^31.0.0",
     "knip": "^6.37.0",
     "lefthook": "^2.2.2",
@@ -59,6 +60,7 @@
   },
   "overrides": {
     "lerna": {
+      "init-package-json": "$init-package-json",
       "npm-packlist@11.3.0": "^11.3.2",
       "semver@7.8.5": "^7.8.6",
       "tar@7": "^8.1.9"
