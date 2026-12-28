@@ -59,6 +59,16 @@ export class ZigZag extends IndicatorSeries<HighLow, ZigZagState> {
     return 1;
   }
 
+  /**
+   * The deviation is a share of the last extreme's own price, not of the swing that led to it. A share
+   * of the swing would confirm a pivot on any pullback, however small it is compared to the price.
+   */
+  #isReversal(extreme: number, price: number) {
+    const distance = Math.abs(price - extreme);
+    // A price that never left the extreme has not reversed, even when the extreme is zero
+    return distance > 0 && distance >= (Math.abs(extreme) * this.#deviation) / 100;
+  }
+
   update(candle: HighLow<number>, replace: boolean): number | null {
     const low = candle.low;
     const high = candle.high;
@@ -84,28 +94,21 @@ export class ZigZag extends IndicatorSeries<HighLow, ZigZagState> {
 
     // Any pivot from this candle has already been withdrawn, so each reversal emits a fresh result.
     if (state.isUp) {
-      const uptrendReversal =
-        state.lowestExtreme + ((state.highestExtreme - state.lowestExtreme) * (100 - this.#deviation)) / 100;
-
       if (high > state.highestExtreme) {
         state.highestExtreme = high;
-      } else if (low < uptrendReversal) {
+      } else if (this.#isReversal(state.highestExtreme, low)) {
         state.isUp = false;
         state.lowestExtreme = low;
         state.lastCandleReversedTrend = true;
         return this.setResult(state.highestExtreme, false);
       }
-    } else {
-      const downtrendReversal = low + ((state.highestExtreme - low) * this.#deviation) / 100;
-
-      if (low < state.lowestExtreme) {
-        state.lowestExtreme = low;
-      } else if (high > downtrendReversal) {
-        state.isUp = true;
-        state.highestExtreme = high;
-        state.lastCandleReversedTrend = true;
-        return this.setResult(state.lowestExtreme, false);
-      }
+    } else if (low < state.lowestExtreme) {
+      state.lowestExtreme = low;
+    } else if (this.#isReversal(state.lowestExtreme, high)) {
+      state.isUp = true;
+      state.highestExtreme = high;
+      state.lastCandleReversedTrend = true;
+      return this.setResult(state.lowestExtreme, false);
     }
 
     return null;
