@@ -333,12 +333,11 @@ describe('runCli', () => {
     });
   });
 
-  it('reports an indicator that stays silent although the input is long enough', () => {
-    const result = run(['stochasticoscillator', '{"dPeriod":3,"kPeriod":4}'], CANDLES);
+  it('rejects a config that leaves out a setting the warm-up depends on', () => {
     expect(
-      JSON.stringify(result),
-      'an incomplete config cannot be told apart from a complete one, so without kSlowingPeriod the smoothing never produces a value however much data arrives'
-    ).toContain('one of its settings is missing');
+      () => run(['stochasticoscillator', '{"dPeriod":3,"kPeriod":4}'], CANDLES),
+      'without kSlowingPeriod the number of required inputs cannot be computed'
+    ).toThrow('Check the arguments this indicator expects');
   });
 
   it('names the harmless cause of an empty reading as well', () => {
