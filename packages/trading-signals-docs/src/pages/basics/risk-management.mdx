@@ -5,7 +5,16 @@ description: 'Calculate drawdowns, size a position from a stop price, and estima
 
 # Risk Management
 
-Use [`trading-signals`](https://www.npmjs.com/package/trading-signals) to measure how far your account fell during a backtest and [calculate how many shares to buy](#position-sizing) for a given risk budget.
+In [When to Hold or Sell](/strategy-building/when-to-exit), you bought a share at $100 in a $200 practice account. Suppose you plan to risk $2 on the entire trade. That $2 is your **risk budget**.
+
+| Initial stop | Planned loss per share | Shares that fit a $2 budget |
+| -----------: | ---------------------: | --------------------------: |
+|          $99 |                     $1 |                    2 shares |
+|          $98 |                     $2 |                     1 share |
+
+Moving the stop down by $1 doubles the planned loss per share. To keep the same risk budget, you halve the number of shares. Both examples assume you sell at the stop price. Fees or a [lower sale price](#getting-out-limit-or-market) can push the loss above $2.
+
+Use [`trading-signals`](https://www.npmjs.com/package/trading-signals) to [calculate the position size](#position-sizing) or measure how far your account fell during a backtest.
 
 ```bash
 npm install trading-signals
@@ -173,3 +182,5 @@ A [stop price triggers an order](https://www.finra.org/investors/insights/stop-o
 - A **stop-limit order** becomes a limit order. With the same trigger and a $47 sell limit, the broker can sell at $47 or higher. If the price stays at $46, the shares remain in the account.
 
 A take-profit limit order works the same way once it's on the market. A $55 sell limit allows a sale at $55 or higher, but the order may never fill.
+
+Next, [build and test a strategy in TypeScript](/guides/strategies). You'll use a moving average to decide when to buy and sell, then replay historical prices to see what the rules would have done.

@@ -15,21 +15,26 @@ export default defineConfig({
       text: 'Getting Started',
     },
     {
-      link: '/guides/strategies',
-      text: 'Build and Test a Strategy',
-    },
-    {
-      link: '/guides/brokers',
-      text: 'Connect a Broker',
-    },
-    {
       collapsed: true,
       items: [
         {link: '/basics/glossary', text: 'Trading Glossary'},
         {link: '/basics/indicator-types', text: 'Indicator Types'},
-        {link: '/basics/risk-management', text: 'Risk Management'},
       ],
       text: 'Trading Basics',
+    },
+    {
+      collapsed: false,
+      items: [
+        {link: '/strategy-building/wins-and-losses', text: 'Wins and Losses'},
+        {link: '/strategy-building/when-to-exit', text: 'When to Hold or Sell'},
+        {link: '/basics/risk-management', text: 'Risk Management'},
+        {link: '/guides/strategies', text: 'Build and Test a Strategy'},
+      ],
+      text: 'Strategy Building',
+    },
+    {
+      link: '/guides/brokers',
+      text: 'Connect a Broker',
     },
     ...indicatorSidebar.map(section => ({
       collapsed: true,
