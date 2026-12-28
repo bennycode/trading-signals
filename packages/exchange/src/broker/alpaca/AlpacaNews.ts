@@ -1,7 +1,5 @@
-import type {TradingPair} from '@typedtrader/market-data';
+import {AlpacaDataAPI, type AlpacaMarketDataOptions, type TradingPair} from '@typedtrader/market-data';
 import type {NewsArticle, NewsRequest, NewsSource} from '../NewsSource.js';
-import type {AlpacaMarketDataOptions} from './AlpacaMarketData.js';
-import {AlpacaAPI} from './api/AlpacaAPI.js';
 
 /** Alpaca answers for a listing it does not cover with an empty list, which would pass for no news. */
 function toUSEquitySymbol({base, counter}: TradingPair): string | undefined {
@@ -16,10 +14,10 @@ function toUSEquitySymbol({base, counter}: TradingPair): string | undefined {
  * @see https://docs.alpaca.markets/reference/news-3
  */
 export class AlpacaNews implements NewsSource {
-  readonly #alpacaAPI: AlpacaAPI;
+  readonly #alpacaAPI: AlpacaDataAPI;
 
   constructor(options: AlpacaMarketDataOptions) {
-    this.#alpacaAPI = new AlpacaAPI(options);
+    this.#alpacaAPI = new AlpacaDataAPI(options);
   }
 
   async getNews(pair: TradingPair, {limit, startTimeInISO}: NewsRequest): Promise<NewsArticle[] | undefined> {

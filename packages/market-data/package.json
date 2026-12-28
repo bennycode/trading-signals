@@ -32,6 +32,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./alpaca": {
+      "types": "./dist/alpaca/connection.d.ts",
+      "default": "./dist/alpaca/connection.js"
+    },
     "./http": {
       "types": "./dist/http/index.d.ts",
       "default": "./dist/http/index.js"

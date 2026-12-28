@@ -25,10 +25,9 @@ import {
   type PendingOrder,
   type TradingRules,
 } from '../Broker.js';
-import {createAlpacaSymbol, isAlpacaCryptoSymbol} from './alpacaSymbol.js';
 import {AlpacaAssetClass, AlpacaOrderSide, AlpacaOrderStatus, type OrderCommitment} from './api/schema/OrderSchema.js';
 import {AlpacaAPI} from './api/AlpacaAPI.js';
-import {AlpacaTopics} from './AlpacaTopics.js';
+import {AlpacaTopics, createAlpacaSymbol, isAlpacaCryptoSymbol} from '@typedtrader/market-data/alpaca';
 import {subscribeToTradeUpdates} from './AlpacaTradingWebSocket.js';
 import type {AlpacaTradingStreamCredentials} from './api/AlpacaTradingStream.js';
 import {TradeUpdateEvent} from './api/schema/TradingStreamSchema.js';

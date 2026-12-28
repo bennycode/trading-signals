@@ -1,7 +1,7 @@
 import Big from 'big.js';
 import {describe, expect, it, vi, beforeEach} from 'vitest';
 import {z} from 'zod';
-import {TradingPair} from '@typedtrader/market-data';
+import {AlpacaMarketData, TradingPair} from '@typedtrader/market-data';
 import {OrderPosition, OrderSide, OrderType} from '../Broker.js';
 import {
   AlpacaAssetClass,
@@ -22,14 +22,11 @@ const mockMethods = {
   getAccount: vi.fn(),
   getAssets: vi.fn(),
   getClock: vi.fn(),
-  getCryptoBars: vi.fn(),
   getCryptoBarsLatest: vi.fn().mockResolvedValue({bars: {}}),
   getOpenOrderCommitments: vi.fn<AlpacaAPI['getOpenOrderCommitments']>(),
   getOrderByClientOrderId: vi.fn<AlpacaAPI['getOrderByClientOrderId']>(),
   getOrders: vi.fn(),
   getPositions: vi.fn(),
-  getStockBars: vi.fn(),
-  getStockBarsLatest: vi.fn(),
   patchOrder: vi.fn(),
   postOrder: vi.fn(),
 };
@@ -40,20 +37,15 @@ vi.mock(import('./api/AlpacaAPI.js'), () => ({
     getAccount = mockMethods.getAccount;
     getAssets = mockMethods.getAssets;
     getClock = mockMethods.getClock;
-    getCryptoBars = mockMethods.getCryptoBars;
     getCryptoBarsLatest = mockMethods.getCryptoBarsLatest;
     getOrders = mockMethods.getOrders;
     getPositions = mockMethods.getPositions;
     patchOrder = mockMethods.patchOrder;
-    getStockBars = mockMethods.getStockBars;
-    getStockBarsLatest = mockMethods.getStockBarsLatest;
     postOrder = mockMethods.postOrder;
     getOrderByClientOrderId = mockMethods.getOrderByClientOrderId;
     getOpenOrderCommitments = mockMethods.getOpenOrderCommitments;
   } as unknown as typeof AlpacaAPI,
 }));
-
-vi.mock(import('./AlpacaWebSocket.js'));
 
 const unsubscribe = vi.fn();
 const subscribe = vi
@@ -64,7 +56,6 @@ vi.mock(import('./AlpacaTradingWebSocket.js'), () => ({subscribeToTradeUpdates: 
 
 // Import after mocking
 const {AlpacaBroker} = await import('./AlpacaBroker.js');
-const {AlpacaMarketData} = await import('./AlpacaMarketData.js');
 const {SimplifiedHttpError} = await import('@typedtrader/market-data/http');
 
 describe('AlpacaBroker', {concurrent: false}, () => {

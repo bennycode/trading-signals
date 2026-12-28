@@ -1,23 +1,20 @@
 import {randomUUID} from 'node:crypto';
 import {ms} from 'ms';
-import {
-  type Candle,
-  CandleBatcher,
-  type CandleImportRequest,
-  MarketDataSource,
-  type TradingPair,
-} from '@typedtrader/market-data';
-import {isSessionBarForming} from '../sessionBar.js';
-import {AlpacaBrokerMapper} from './AlpacaBrokerMapper.js';
+import {CandleBatcher} from '../candle/CandleBatcher.js';
+import type {Candle} from '../schemas.js';
+import type {CandleImportRequest} from '../source/CandleImportRequest.js';
+import {MarketDataSource} from '../source/MarketDataSource.js';
+import {isSessionBarForming} from '../source/sessionBar.js';
+import type {TradingPair} from '../TradingPair.js';
+import {AlpacaMapper} from './AlpacaMapper.js';
 import {AlpacaTopics} from './AlpacaTopics.js';
 import {subscribeToBars} from './AlpacaWebSocket.js';
-import {AlpacaAPI} from './api/AlpacaAPI.js';
+import {AlpacaDataAPI, type AlpacaDataAPIOptions} from './api/AlpacaDataAPI.js';
 import {createAlpacaSymbol, isAlpacaCryptoSymbol} from './alpacaSymbol.js';
 
-export interface AlpacaMarketDataOptions {
-  apiKey: string;
-  apiSecret: string;
-  usePaperTrading: boolean;
+export interface AlpacaMarketDataOptions extends AlpacaDataAPIOptions {
+  /** Has no effect, since paper and live keys read the same data. Accepted so a broker's credentials fit as they are. */
+  usePaperTrading?: boolean | undefined;
 }
 
 /**
@@ -26,7 +23,7 @@ export interface AlpacaMarketDataOptions {
  * and aggregates the always-1-minute Alpaca bars into the requested interval via
  * `CandleBatcher`.
  *
- * Decoupled from `AlpacaBroker` (the brokerage class) so the same provider can feed any
+ * Decoupled from `AlpacaBroker` (the brokerage class in `@typedtrader/exchange`) so the same provider can feed any
  * broker — e.g. Trading212 paired with Alpaca data for US instruments.
  *
  * @see https://docs.alpaca.markets/docs/real-time-stock-pricing-data
@@ -45,14 +42,14 @@ export class AlpacaMarketData extends MarketDataSource {
    */
   static readonly #CALENDAR_SPAN_PER_BAR = 1.7;
 
-  readonly #alpacaAPI: AlpacaAPI;
+  readonly #alpacaAPI: AlpacaDataAPI;
   readonly #credentials: AlpacaMarketDataOptions;
   readonly #candleTopics = new AlpacaTopics(this);
   #stockFeed: Promise<'iex' | 'sip'> | undefined;
 
   constructor(options: AlpacaMarketDataOptions) {
     super();
-    this.#alpacaAPI = new AlpacaAPI(options);
+    this.#alpacaAPI = new AlpacaDataAPI(options);
     this.#credentials = options;
   }
 
@@ -67,7 +64,7 @@ export class AlpacaMarketData extends MarketDataSource {
       const {bars, next_page_token} = await fetchBars(pair, request, pageToken);
       for (const symbolBars of Object.values(bars)) {
         symbolBars.forEach(bar => {
-          candles.push(AlpacaBrokerMapper.toCandle(bar, pair, request.intervalInMillis));
+          candles.push(AlpacaMapper.toCandle(bar, pair, request.intervalInMillis));
         });
       }
       pageToken = next_page_token;
@@ -154,14 +151,14 @@ export class AlpacaMarketData extends MarketDataSource {
 
     do {
       const response = await this.#alpacaAPI.getStockBars({
-        adjustment: AlpacaAPI.CONTINUOUS_PRICE_ADJUSTMENT,
+        adjustment: AlpacaDataAPI.CONTINUOUS_PRICE_ADJUSTMENT,
         end: end.toISOString(),
         feed,
         limit: 10_000,
         ...(pageToken === undefined ? {} : {page_token: pageToken}),
         start: start.toISOString(),
         symbols: symbols.join(','),
-        timeframe: AlpacaBrokerMapper.mapInterval(intervalInMillis),
+        timeframe: AlpacaMapper.mapInterval(intervalInMillis),
       });
 
       for (const [symbol, bars] of Object.entries(response.bars)) {
@@ -170,7 +167,7 @@ export class AlpacaMarketData extends MarketDataSource {
           const key = pair.asString('/');
           bySymbol.set(key, [
             ...(bySymbol.get(key) ?? []),
-            ...bars.map(bar => AlpacaBrokerMapper.toCandle(bar, pair, intervalInMillis)),
+            ...bars.map(bar => AlpacaMapper.toCandle(bar, pair, intervalInMillis)),
           ]);
         }
       }
@@ -216,7 +213,7 @@ export class AlpacaMarketData extends MarketDataSource {
       if (!isNewer) {
         return;
       }
-      const candle = AlpacaBrokerMapper.toCandle(message, pair, smallestInterval);
+      const candle = AlpacaMapper.toCandle(message, pair, smallestInterval);
       if (intervalInMillis === smallestInterval) {
         this.emit(topicId, candle);
         return;
@@ -271,7 +268,7 @@ export class AlpacaMarketData extends MarketDataSource {
       page_token: pageToken,
       start: request.startTimeFirstCandle,
       symbols: createAlpacaSymbol(pair, true),
-      timeframe: AlpacaBrokerMapper.mapInterval(request.intervalInMillis),
+      timeframe: AlpacaMapper.mapInterval(request.intervalInMillis),
     });
   }
 
@@ -281,14 +278,14 @@ export class AlpacaMarketData extends MarketDataSource {
     }
     const symbol = createAlpacaSymbol(pair, false);
     return this.#alpacaAPI.getStockBars({
-      adjustment: AlpacaAPI.CONTINUOUS_PRICE_ADJUSTMENT,
+      adjustment: AlpacaDataAPI.CONTINUOUS_PRICE_ADJUSTMENT,
       end: request.startTimeLastCandle,
       feed: await this.#resolveStockFeed(symbol),
       limit: 10_000,
       page_token: pageToken,
       start: request.startTimeFirstCandle,
       symbols: symbol,
-      timeframe: AlpacaBrokerMapper.mapInterval(request.intervalInMillis),
+      timeframe: AlpacaMapper.mapInterval(request.intervalInMillis),
     });
   }
 }

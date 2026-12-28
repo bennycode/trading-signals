@@ -33,7 +33,7 @@ const PACKAGES: PackageInfo[] = [
   },
   {
     blurb:
-      'Typed candles, candle batching, and one contract for every price source. Ships with Alpha Vantage and EODHD, and you can add your own provider.',
+      'Typed candles, candle batching, and one contract for every price source. Ships with Alpaca, Alpha Vantage and EODHD, and you can add your own provider.',
     href: 'https://github.com/bennycode/trading-signals/tree/main/packages/market-data',
     linkLabel: 'GitHub',
     name: '@typedtrader/market-data',

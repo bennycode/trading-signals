@@ -32,6 +32,7 @@ function consumerSource(name: string) {
   if (name === '@typedtrader/market-data') {
     return `
       export * from '@typedtrader/market-data';
+      export * as alpaca from '@typedtrader/market-data/alpaca';
       export * as http from '@typedtrader/market-data/http';
       export * as schemas from '@typedtrader/market-data/schemas';
     `;

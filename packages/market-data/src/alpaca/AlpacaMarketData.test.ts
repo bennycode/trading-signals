@@ -1,25 +1,24 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {TradingPair} from '@typedtrader/market-data';
-import {FakeAlpacaSocket as FakeSocket} from '../../fixtures/FakeAlpacaSocket.js';
-import {getAlpacaClient} from './getAlpacaClient.js';
+import {TradingPair} from '../TradingPair.js';
+import {FakeAlpacaSocket as FakeSocket} from '../fixtures/FakeAlpacaSocket.js';
 import {getAlpacaMarketData} from './getAlpacaMarketData.js';
-import type {AlpacaAPI} from './api/AlpacaAPI.js';
+import type {AlpacaDataAPI} from './api/AlpacaDataAPI.js';
 
 const mockMethods = {
   // An empty response means "not a crypto symbol", so the pairs below are treated as stocks.
-  getCryptoBarsLatest: vi.fn<AlpacaAPI['getCryptoBarsLatest']>().mockResolvedValue({bars: {}}),
-  getStockBars: vi.fn<AlpacaAPI['getStockBars']>().mockResolvedValue({bars: {}, next_page_token: null}),
-  getStockBarsLatest: vi.fn<AlpacaAPI['getStockBarsLatest']>(),
+  getCryptoBarsLatest: vi.fn<AlpacaDataAPI['getCryptoBarsLatest']>().mockResolvedValue({bars: {}}),
+  getStockBars: vi.fn<AlpacaDataAPI['getStockBars']>().mockResolvedValue({bars: {}, next_page_token: null}),
+  getStockBarsLatest: vi.fn<AlpacaDataAPI['getStockBarsLatest']>(),
 };
 
-vi.mock(import('./api/AlpacaAPI.js'), () => ({
-  AlpacaAPI: class {
+vi.mock(import('./api/AlpacaDataAPI.js'), () => ({
+  AlpacaDataAPI: class {
     // The mock replaces the real class, so the static the candle request reads has to come along.
     static CONTINUOUS_PRICE_ADJUSTMENT = 'split,spin-off' as const;
     getCryptoBarsLatest = mockMethods.getCryptoBarsLatest;
     getStockBars = mockMethods.getStockBars;
     getStockBarsLatest = mockMethods.getStockBarsLatest;
-  } as unknown as typeof AlpacaAPI,
+  } as unknown as typeof AlpacaDataAPI,
 }));
 
 const {AlpacaMarketData} = await import('./AlpacaMarketData.js');
@@ -205,38 +204,8 @@ describe('AlpacaMarketData', () => {
       expect(FakeSocket.opened.map(s => s.closed)).toEqual([true, true]);
     });
 
-    it('leaves other users of an injected feed alone, including during login', async () => {
-      mockMethods.getStockBarsLatest.mockResolvedValue({bars: {}});
-      FakeSocket.holdLogins = true;
-      const feed = getAlpacaMarketData(credentials);
-      const broker = getAlpacaClient({...credentials, marketData: feed});
-      const cancelled = broker.watchCandles(pair, 60_000, start);
-      const active = feed.watchCandles(new TradingPair('MSFT', 'USD'), 60_000, start);
-      await vi.waitFor(() => expect(FakeSocket.opened).toHaveLength(1));
-      broker.disconnect();
-      await expect(cancelled).rejects.toThrow('cancelled');
-      const socket = FakeSocket.opened[0]!;
-      socket.authorize();
-      const topic = await active;
-      expect(socket.requests).toEqual([{action: 'subscribe', bars: ['MSFT']}]);
-      const brokerTopic = await broker.watchCandles(pair, 60_000, start);
-      broker.on(brokerTopic, vi.fn());
-      broker.disconnect();
-      broker.disconnect();
-      expect(broker.listenerCount(brokerTopic)).toBe(0);
-      expect(socket.requests.at(-1)).toEqual({action: 'unsubscribe', bars: ['AAPL']});
-      expect(socket.closed).toBe(false);
-      const heard = vi.fn();
-      feed.on(topic, heard);
-      socket.bar('MSFT');
-      expect(heard).toHaveBeenCalledOnce();
-      feed.disconnect();
-      expect(socket.closed).toBe(true);
-    });
-
     it('keeps process shutdown under application control', () => {
       const signals = process.listenerCount('SIGINT');
-      getAlpacaClient(credentials);
       getAlpacaMarketData(credentials);
       expect(process.listenerCount('SIGINT')).toBe(signals);
     });

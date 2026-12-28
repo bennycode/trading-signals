@@ -1,6 +1,5 @@
-import {describe, expect, it, vi} from 'vitest';
+import {describe, expect, it} from 'vitest';
 import {AlpacaBrokerMapper} from './AlpacaBrokerMapper.js';
-import minutes5 from '../../../fixtures/alpaca/bars/minutes-5.json' with {type: 'json'};
 import {
   AlpacaAssetClass,
   AlpacaOrderSide,
@@ -8,43 +7,10 @@ import {
   AlpacaOrderType,
   TimeInForce,
 } from './api/schema/OrderSchema.js';
-import {ms} from 'ms';
-import {type BatchedCandle, CandleBatcher, TradingPair} from '@typedtrader/market-data';
+import {TradingPair} from '@typedtrader/market-data';
 import {OrderPosition, OrderSide, OrderType} from '../Broker.js';
 
 describe('AlpacaBrokerMapper', () => {
-  describe('mapInterval', () => {
-    it('maps milliseconds into Alpaca-specific bar aggregation timeframes', () => {
-      expect(() => AlpacaBrokerMapper.mapInterval(ms('1s'))).toThrowError();
-      expect(AlpacaBrokerMapper.mapInterval(ms('1m'))).toBe('1Min');
-      expect(AlpacaBrokerMapper.mapInterval(ms('7m'))).toBe('7Min');
-      expect(AlpacaBrokerMapper.mapInterval(ms('59m'))).toBe('59Min');
-      expect(AlpacaBrokerMapper.mapInterval(ms('1h'))).toBe('1Hour');
-      expect(AlpacaBrokerMapper.mapInterval(ms('23h'))).toBe('23Hour');
-      expect(AlpacaBrokerMapper.mapInterval(ms('1d'))).toBe('1Day');
-      expect(() => AlpacaBrokerMapper.mapInterval(ms('2d'))).toThrowError();
-    });
-  });
-
-  describe('toCandle', () => {
-    it('can batch candles', () => {
-      const candleSize = ms('5m');
-      const onBatchedCandle = vi.fn().mockImplementation((candle: BatchedCandle) => {
-        expect(candle.open.toString()).toBe('178.56');
-        expect(candle.close.toString()).toBe('178.635');
-        expect(candle.volume.toString()).toBe('102248');
-        expect(candle.sizeInMillis).toBe(candleSize);
-      });
-      const cb = new CandleBatcher(candleSize);
-      cb.on('batchedCandle', onBatchedCandle);
-
-      const pair = new TradingPair('AAPL', 'USD');
-      const candles = minutes5.map(bar => AlpacaBrokerMapper.toCandle(bar, pair, ms('1m')));
-      candles.forEach(candle => cb.addToBatch(candle));
-      expect(onBatchedCandle).toBeCalledTimes(1);
-    });
-  });
-
   describe('symbolToPair', () => {
     it('maps a stock symbol to a TradingPair with USD counter', () => {
       const pair = AlpacaBrokerMapper.symbolToPair('AAPL', 'us_equity');

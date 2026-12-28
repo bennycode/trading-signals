@@ -1,6 +1,5 @@
-import type {MarketDataSource} from '@typedtrader/market-data';
+import {AlpacaMarketData, type MarketDataSource} from '@typedtrader/market-data';
 import {AlpacaBroker} from './AlpacaBroker.js';
-import {AlpacaMarketData} from './AlpacaMarketData.js';
 
 export function getAlpacaClient(options: {
   apiKey: string;

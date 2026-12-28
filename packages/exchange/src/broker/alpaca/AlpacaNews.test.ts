@@ -1,7 +1,6 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
-import {TradingPair} from '@typedtrader/market-data';
+import {AlpacaDataAPI, TradingPair} from '@typedtrader/market-data';
 import {AlpacaNews} from './AlpacaNews.js';
-import {AlpacaAPI} from './api/AlpacaAPI.js';
 
 const article = {
   author: 'Benzinga Newsdesk',
@@ -20,7 +19,7 @@ describe('AlpacaNews', {concurrent: false}, () => {
   const request = {limit: 5, startTimeInISO: '2026-10-27T15:00:00.000Z'};
 
   beforeEach(() => {
-    vi.spyOn(AlpacaAPI.prototype, 'getNews').mockResolvedValue({news: [article], next_page_token: null});
+    vi.spyOn(AlpacaDataAPI.prototype, 'getNews').mockResolvedValue({news: [article], next_page_token: null});
   });
 
   it.each([
@@ -32,7 +31,7 @@ describe('AlpacaNews', {concurrent: false}, () => {
     expect(await news.getNews(new TradingPair(base, 'USD'), request)).toEqual([
       {headline: article.headline, publishedAtInISO: article.created_at, source: 'benzinga', url: undefined},
     ]);
-    expect(AlpacaAPI.prototype.getNews).toHaveBeenCalledWith({
+    expect(AlpacaDataAPI.prototype.getNews).toHaveBeenCalledWith({
       exclude_contentless: true,
       limit: 5,
       sort: 'desc',
@@ -46,6 +45,6 @@ describe('AlpacaNews', {concurrent: false}, () => {
     ['CYBRl_EQ', 'USD'],
   ])('does not cover %s in %s, and does not ask Alpaca for it', async (base, counter) => {
     expect(await news.getNews(new TradingPair(base, counter), request)).toBeUndefined();
-    expect(AlpacaAPI.prototype.getNews).not.toHaveBeenCalled();
+    expect(AlpacaDataAPI.prototype.getNews).not.toHaveBeenCalled();
   });
 });

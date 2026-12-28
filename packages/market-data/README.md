@@ -16,20 +16,21 @@ The package is ESM-only and targets the latest Node.js LTS.
 | --- | --- |
 | Describe or validate a candle | `Candle`, `CandleSchema` |
 | Name an instrument and its currency | `TradingPair` |
-| Fetch candles from a provider | `AlphaVantageMarketData`, `EODHDMarketData` |
+| Fetch candles from a provider | `AlpacaMarketData`, `AlphaVantageMarketData`, `EODHDMarketData` |
+| Stream live candles | `AlpacaMarketData` |
 | Add my own provider | `MarketDataSource` |
 | Turn one-minute candles into larger ones | `CandleBatcher` |
 | Validate candles in the browser | `@typedtrader/market-data/schemas` |
 | Get sample candles for tests | [@typedtrader/candles](../candles) |
-| Stream live candles from Alpaca or Interactive Brokers | [@typedtrader/exchange](../exchange), because those feeds share the broker's API client or session |
+| Get candles from Interactive Brokers | [@typedtrader/exchange](../exchange), because that feed needs the broker's login session |
 
 ## Fetch candles
 
 ```ts
-import {EODHDMarketData, TradingPair} from '@typedtrader/market-data';
+import {AlpacaMarketData, TradingPair} from '@typedtrader/market-data';
 
-const marketData = new EODHDMarketData({apiKey: 'EODHD_API_KEY'});
-const pair = new TradingPair('AAPL.US', 'USD');
+const marketData = new AlpacaMarketData({apiKey: 'ALPACA_API_KEY', apiSecret: 'ALPACA_API_SECRET'});
+const pair = new TradingPair('AAPL', 'USD');
 const oneDay = 24 * 60 * 60 * 1000;
 
 // The 50 most recent finished daily candles, oldest first
@@ -37,12 +38,27 @@ const candles = await marketData.getRecentCandles(pair, 50, oneDay);
 console.log(candles.at(-1)?.close);
 ```
 
-| Provider | Candle sizes | Symbols |
-| --- | --- | --- |
-| [Alpha Vantage](https://www.alphavantage.co/documentation/) | Daily, weekly | Xetra listings end in `.DEX`, e.g. `ALV.DEX` |
-| [EODHD](https://eodhd.com/financial-apis/api-for-historical-data-and-volumes) | Daily, weekly, monthly | Always with the exchange, e.g. `ALV.XETRA` or `AAPL.US` |
+| Provider | Candle sizes | Live stream | Symbols |
+| --- | --- | :-: | --- |
+| [Alpaca](https://docs.alpaca.markets/us/docs/about-market-data-api) | One minute to one day | ✅ | US stocks, ETFs and crypto, e.g. `AAPL` or `BTC` |
+| [Alpha Vantage](https://www.alphavantage.co/documentation/) | Daily, weekly | ❌ | Xetra listings end in `.DEX`, e.g. `ALV.DEX` |
+| [EODHD](https://eodhd.com/financial-apis/api-for-historical-data-and-volumes) | Daily, weekly, monthly | ❌ | Always with the exchange, e.g. `ALV.XETRA` or `AAPL.US` |
 
-Neither provider streams candles, so `watchCandles` rejects. Poll `getLatestCandle` instead.
+`watchCandles` rejects for a provider without a live stream. Poll `getLatestCandle` instead.
+
+## Stream live candles
+
+```ts
+import {AlpacaMarketData, type Candle, TradingPair} from '@typedtrader/market-data';
+
+const marketData = new AlpacaMarketData({apiKey: 'ALPACA_API_KEY', apiSecret: 'ALPACA_API_SECRET'});
+
+const topic = await marketData.watchCandles(new TradingPair('AAPL', 'USD'), 60_000, new Date().toISOString());
+marketData.on(topic, (candle: Candle) => console.log(candle.close));
+
+// Closes the stream when you are done
+process.once('SIGINT', () => marketData.disconnect());
+```
 
 ## Batch candles
 

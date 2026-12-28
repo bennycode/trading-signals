@@ -67,54 +67,12 @@ describe('AlpacaAPI hosts', () => {
 
   it('trades on the paper host but reads market data from the regular data host in paper mode', () => {
     expect(createdBaseURLs(true), 'the sandbox data host is for Broker API partners and rejects paper keys').toEqual([
-      'https://paper-api.alpaca.markets',
       'https://data.alpaca.markets',
+      'https://paper-api.alpaca.markets',
     ]);
   });
 
   it('uses the live hosts in live mode', () => {
-    expect(createdBaseURLs(false)).toEqual(['https://api.alpaca.markets', 'https://data.alpaca.markets']);
-  });
-});
-
-describe('CONTINUOUS_PRICE_ADJUSTMENT', () => {
-  it('corrects the corporate actions that break a price series', () => {
-    expect(
-      AlpacaAPI.CONTINUOUS_PRICE_ADJUSTMENT.split(','),
-      'splits and spin-offs restate the share count, so an unadjusted series shows a cliff that was never traded'
-    ).toEqual(['split', 'spin-off']);
-  });
-
-  it('leaves cash dividends in place', () => {
-    expect(
-      AlpacaAPI.CONTINUOUS_PRICE_ADJUSTMENT,
-      'adjusting for dividends invents prices that never traded and rewrites history on every payout'
-    ).not.toContain('dividend');
-  });
-});
-
-describe('getNews', {concurrent: false}, () => {
-  it('asks the market-data host for the news and accepts an article without a link', async () => {
-    const article = {
-      author: 'Benzinga Newsdesk',
-      created_at: '2026-10-30T14:02:11Z',
-      headline: 'Cloudflare Announces Partner Award',
-      id: 41234567,
-      source: 'benzinga',
-      summary: '',
-      symbols: ['NET'],
-      updated_at: '2026-10-30T14:05:00Z',
-      url: null,
-    };
-    const request = vi
-      .spyOn(axios.Axios.prototype, 'request')
-      .mockResolvedValue({data: {news: [article], next_page_token: null}});
-    const params = {exclude_contentless: true, limit: 5, start: '2026-10-27T14:02:11.000Z', symbols: 'NET'};
-
-    const {news} = await new AlpacaAPI({apiKey: 'test', apiSecret: 'test', usePaperTrading: true}).getNews(params);
-
-    expect(news).toEqual([article]);
-    expect(request).toHaveBeenCalledWith(expect.objectContaining({params, url: '/v1beta1/news'}));
-    expect(request.mock.contexts[0]).toMatchObject({defaults: {baseURL: 'https://data.alpaca.markets'}});
+    expect(createdBaseURLs(false)).toEqual(['https://data.alpaca.markets', 'https://api.alpaca.markets']);
   });
 });

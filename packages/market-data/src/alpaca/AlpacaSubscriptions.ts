@@ -1,8 +1,8 @@
 import {ms} from 'ms';
-import type {AlpacaStream} from './api/AlpacaStream.js';
-import type {AlpacaTradingStream} from './api/AlpacaTradingStream.js';
+import type {EventEmitter} from 'node:events';
 
-type Stream = AlpacaStream | AlpacaTradingStream;
+/** Either of Alpaca's sockets: market data here, order updates in `@typedtrader/exchange`. */
+type Stream = EventEmitter & {close(): void};
 type Listener<Message> = (message: Message) => void;
 type Subscriber<Message> = {listener: Listener<Message>; pending?: PromiseWithResolvers<void>};
 

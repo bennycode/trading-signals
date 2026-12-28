@@ -1,4 +1,4 @@
-import {shareAlpacaStream} from './AlpacaSubscriptions.js';
+import {shareAlpacaStream} from '@typedtrader/market-data/alpaca';
 import {AlpacaTradingStream, type AlpacaTradingStreamCredentials} from './api/AlpacaTradingStream.js';
 import {TradeUpdateMessageSchema, type TradeUpdateMessage} from './api/schema/TradingStreamSchema.js';
 
