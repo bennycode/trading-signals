@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 370" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" fill="#fff">
+  <title id="title">Brokers plug into the same trading strategy</title>
+  <desc id="desc">Alpaca, Trading 212 and Interactive Brokers are plugged into one trading strategy. A fourth piece for your own broker is ready to be added.</desc>
+  <g transform="translate(20 70)">
+    <path d="M0 0L270 0L270 130L151 130C143 130 143 136 147 142C158 157 150 171 135 171C120 171 112 157 123 142C127 136 127 130 119 130L0 130L0 0Z" fill="#b4235a" stroke="#fff" stroke-opacity=".55" stroke-width="2.5" stroke-linejoin="round"/>
+    <text x="135" y="62" font-size="24" font-weight="700" text-anchor="middle">Alpaca</text>
+    <text x="135" y="92" font-size="19" text-anchor="middle">Stocks and crypto</text>
+  </g>
+  <g transform="translate(290 70)">
+    <path d="M0 0L270 0L270 130L151 130C143 130 143 136 147 142C158 157 150 171 135 171C120 171 112 157 123 142C127 136 127 130 119 130L0 130L0 0Z" fill="#b02c3c" stroke="#fff" stroke-opacity=".55" stroke-width="2.5" stroke-linejoin="round"/>
+    <text x="135" y="62" font-size="24" font-weight="700" text-anchor="middle">Trading 212</text>
+    <text x="135" y="92" font-size="19" text-anchor="middle">Stocks and ETFs</text>
+  </g>
+  <g transform="translate(560 70)">
+    <path d="M0 0L270 0L270 130L151 130C143 130 143 136 147 142C158 157 150 171 135 171C120 171 112 157 123 142C127 136 127 130 119 130L0 130L0 0Z" fill="#a83a12" stroke="#fff" stroke-opacity=".55" stroke-width="2.5" stroke-linejoin="round"/>
+    <text x="135" y="62" font-size="24" font-weight="700" text-anchor="middle">Interactive Brokers</text>
+    <text x="135" y="92" font-size="19" text-anchor="middle">US stocks and ETFs</text>
+  </g>
+  <g transform="translate(852 14) rotate(4)">
+    <path d="M0 0L270 0L270 130L151 130C143 130 143 136 147 142C158 157 150 171 135 171C120 171 112 157 123 142C127 136 127 130 119 130L0 130L0 0Z" fill="#5b6472" stroke="#fff" stroke-opacity=".55" stroke-width="2.5" stroke-linejoin="round"/>
+    <text x="135" y="62" font-size="24" font-weight="700" text-anchor="middle">Your own broker</text>
+    <text x="135" y="92" font-size="19" text-anchor="middle">Extend one class</text>
+  </g>
+  <g transform="translate(20 200)">
+    <path d="M0 0L119 0C127 0 127 6 123 12C112 27 120 41 135 41C150 41 158 27 147 12C143 6 143 0 151 0L270 0L389 0C397 0 397 6 393 12C382 27 390 41 405 41C420 41 428 27 417 12C413 6 413 0 421 0L540 0L659 0C667 0 667 6 663 12C652 27 660 41 675 41C690 41 698 27 687 12C683 6 683 0 691 0L810 0L929 0C937 0 937 6 933 12C922 27 930 41 945 41C960 41 968 27 957 12C953 6 953 0 961 0L1080 0L1080 150L0 150Z" fill="#4a3ab5" stroke="#fff" stroke-opacity=".55" stroke-width="2.5" stroke-linejoin="round"/>
+    <text x="540" y="92" font-size="28" font-weight="700" text-anchor="middle">Your trading strategy</text>
+    <text x="540" y="122" font-size="19" text-anchor="middle">Written once against the common Broker interface</text>
+  </g>
+</svg>
