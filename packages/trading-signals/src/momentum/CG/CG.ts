@@ -39,7 +39,8 @@ export class CG extends TrendIndicatorSeries {
   }
 
   override getRequiredInputs() {
-    return this.signal.getRequiredInputs();
+    // The price that fills the window yields the first CG reading, which is also the signal line's first input.
+    return this.interval + this.signal.getRequiredInputs() - 1;
   }
 
   protected calculateSignalState(result?: number | null | undefined) {
@@ -63,6 +64,11 @@ export class CG extends TrendIndicatorSeries {
 
   update(price: number, replace: boolean) {
     pushUpdate({array: this.prices, item: price, maxLength: this.interval, replace: replace});
+
+    // The center of a partly filled window shifts with every added price, even when the price itself stands still
+    if (this.prices.length < this.interval) {
+      return null;
+    }
 
     let nominator = 0;
     let denominator = 0;

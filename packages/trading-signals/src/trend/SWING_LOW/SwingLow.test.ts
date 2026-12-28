@@ -153,4 +153,5 @@ testIndicatorContract({
     {high: 8, low: 7},
     {high: 10, low: 9},
   ],
+  isEventBased: true,
 });
