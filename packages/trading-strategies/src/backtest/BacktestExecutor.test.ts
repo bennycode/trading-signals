@@ -633,6 +633,48 @@ describe('BacktestExecutor', () => {
       expect(result.profitOrLoss.gt(0)).toBe(true);
     });
 
+    it('reports no win for a round trip that lost money to the fees', async () => {
+      const strategy = new BuyBelowSellAbove({
+        buyBelow: '100.05',
+        sellAbove: '100.05',
+      });
+
+      const candles = [
+        createCandle({close: '100', high: '100', low: '100', open: '100', openTimeInISO: '2025-01-01T00:00:00.000Z'}),
+        createCandle({
+          close: '100.1',
+          high: '100.1',
+          low: '100',
+          open: '100',
+          openTimeInISO: '2025-01-02T00:00:00.000Z',
+        }),
+        createCandle({
+          close: '100.1',
+          high: '100.1',
+          low: '100.1',
+          open: '100.1',
+          openTimeInISO: '2025-01-03T00:00:00.000Z',
+        }),
+      ];
+
+      const config: BacktestConfig = {
+        broker: createMockExchange(),
+        candles,
+        strategy,
+        tradingPair,
+      };
+
+      const {performance, profitOrLoss, trades} = await new BacktestExecutor(config).execute();
+
+      expect(
+        trades.map(trade => trade.price.toFixed()),
+        'sold at a higher price than bought'
+      ).toEqual(['100', '100.1']);
+      expect(profitOrLoss.lt(0)).toBe(true);
+      expect(performance.winRate.toFixed()).toBe('0');
+      expect(performance.maxLossStreak).toBe(1);
+    });
+
     it('reports return percentage and portfolio values correctly', async () => {
       class BuyOnce extends Strategy {
         static override NAME = 'BuyOnce';
