@@ -240,7 +240,7 @@ Keep the encryption key safe across restarts. The bot needs the same key to read
 npm run start:bot
 ```
 
-The bot's [environment loader](./loadEnv.ts) reads `.env` first, then [`.env.flags`](./.env.flags) for shared defaults. Values already set in the environment take precedence. Keep secrets out of the tracked `.env.flags` file.
+The bot reads `.env` at startup. Values already set in the environment take precedence.
 
 For the [broker example](#4-broker-connectivity), put the four paper API variables from the example in `.env`. If you saved the code as `prices.ts`, run `npx tsx --env-file=.env prices.ts` from the repository root.
 

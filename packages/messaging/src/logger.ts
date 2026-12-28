@@ -1,7 +1,8 @@
 import pino from 'pino';
 import path from 'node:path';
+import {databaseDirectory} from './database/databaseDirectory.js';
 
-const logDirectory = process.env.TYPEDTRADER_LOG_DIRECTORY?.trim() || process.env.TYPEDTRADER_DB_DIRECTORY?.trim();
+const logDirectory = process.env.TYPEDTRADER_LOG_DIRECTORY?.trim() || databaseDirectory;
 
 const targets: pino.TransportTargetOptions[] = [
   {

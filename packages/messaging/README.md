@@ -27,6 +27,16 @@ Set `TELEGRAM_BOT_TOKEN` to enable. Message the bot from Telegram. Create a bot 
 
 You must also set `TELEGRAM_OWNER_IDS` to a comma-separated list of Telegram user IDs (e.g. `TELEGRAM_OWNER_IDS=111111,222222`). The bot is **fail-closed**: if no owner IDs are configured, it refuses to start instead of accepting messages from anyone. Look up your numeric user ID via [@userinfobot](https://t.me/userinfobot).
 
+### Settings
+
+| Variable | Description |
+| --- | --- |
+| `TYPEDTRADER_DB_DIRECTORY` | Where the bot keeps its database and logs. Defaults to `.database` in this package. |
+| `TYPEDTRADER_LOG_DIRECTORY` | Moves the logs out of the database directory. |
+| `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD`, `GMAIL_OWNER_ID` | With all three set, every filled stop of that owner is mailed from the address to itself. |
+
+`GMAIL_OWNER_ID` names the owner with their platform, e.g. `telegram:111111`. `GMAIL_APP_PASSWORD` is a [Google app password](https://support.google.com/accounts/answer/185833), which needs 2-Step Verification.
+
 ### Commands
 
 Command names are case-insensitive — `/reportAdd`, `/reportadd`, and `/REPORTADD` all work. The camelCase form is just for readability.
