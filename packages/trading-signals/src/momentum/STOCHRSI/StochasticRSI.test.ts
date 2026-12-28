@@ -17,6 +17,21 @@ describe('StochasticRSI', () => {
 
       expect(stochRSI.getResultOrThrow()).toBe(stochRSIWithReplace.getResultOrThrow());
     });
+
+    it('replaces a value when the new one leads to an RSI of zero', () => {
+      const interval = 2;
+      const stochRSI = new StochasticRSI(interval);
+      const stochRSIWithReplace = new StochasticRSI(interval);
+
+      // Without a single gain the RSI is 0
+      stochRSI.updates([5, 4, 3, 2, 4], false);
+      stochRSIWithReplace.updates([5, 4, 3, 9], false);
+      stochRSIWithReplace.replace(2);
+      stochRSIWithReplace.add(4);
+
+      expect(stochRSIWithReplace.getResultOrThrow()).toBe(stochRSI.getResultOrThrow());
+      expect(stochRSIWithReplace.getResultOrThrow()).toBe(1);
+    });
   });
 
   describe('getResultOrThrow', () => {
@@ -100,6 +115,26 @@ describe('StochasticRSI', () => {
       });
 
       expect(callCount).toHaveBeenCalledTimes(expectations.length);
+    });
+
+    it('keeps smoothing the %D line while the %K line is zero', () => {
+      const stochRSI = new StochasticRSI(3);
+
+      // Every price after the peak brings the RSI to a new low, so the Stochastic RSI and its lines have to end at 0
+      stochRSI.updates([10, 11, 10, 12, 11, 13, 12, 14, 15, 16, 14, 12, 10, 8, 6], false);
+
+      expect(stochRSI.getResultOrThrow()).toBe(0);
+      expect(stochRSI.smoothing.k.getResultOrThrow()).toBe(0);
+      expect(stochRSI.smoothing.d.getResultOrThrow()).toBe(0);
+    });
+
+    it('returns 0 when prices only fall', () => {
+      const stochRSI = new StochasticRSI(2);
+      stochRSI.updates([9, 8, 7, 6, 5, 4, 3, 2], false);
+
+      expect(stochRSI.getResultOrThrow()).toBe(0);
+      expect(stochRSI.smoothing.d.getResultOrThrow()).toBe(0);
+      expect(stochRSI.getSignal().state).toBe(TradingSignal.BEARISH);
     });
 
     it('catches division by zero errors', () => {
