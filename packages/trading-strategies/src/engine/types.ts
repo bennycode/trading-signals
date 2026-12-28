@@ -1,6 +1,6 @@
 import type Big from 'big.js';
 import type {StringValue} from 'ms';
-import type {Candle, OneMinuteBatchedCandle} from '@typedtrader/exchange';
+import type {Candle, FeeRate, OneMinuteBatchedCandle} from '@typedtrader/exchange';
 import type {MarketType} from '../strategy/MarketType.js';
 
 /** A size written on a rule. `'all'` means the whole balance or the whole position. */
@@ -13,7 +13,7 @@ export type ExplicitAmount = Big | string | number;
 export type Sizing<F, A = Amount> = A | ((facts: F) => A);
 
 export interface PositionFacts {
-  /** Average price paid across every entry fill, weighted by size. */
+  /** Average price paid across every entry fill, weighted by size. Fees billed on top of the price are not in it. */
   readonly entryPrice: Big;
   /**
    * The most favourable price seen since the position opened, which is the running high for a
@@ -52,6 +52,8 @@ export type Facts<Config, Indicators> = {
   readonly entries: number;
   /** How many positions this strategy has closed. */
   readonly exits: number;
+  /** What the broker charges, for a rule whose price has to leave a profit after fees. */
+  readonly feeRates: FeeRate;
   readonly high: number;
   /** The exit this strategy made most recently, or `null` until it has closed a position. */
   readonly lastExit: ExitFacts | null;

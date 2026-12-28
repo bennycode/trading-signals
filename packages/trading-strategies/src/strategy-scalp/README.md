@@ -1,13 +1,13 @@
 # Scalp
 
-A scalping strategy that enters on short-term EMA momentum and then ping-pongs limit orders at a fixed offset above and below each fill price.
+A scalping strategy that enters on short-term EMA momentum and then ping-pongs limit orders around each fill price, so that every round trip earns a fixed offset after fees.
 
 ## How it works
 
 | Rule            | Action                                                                                        |
 | --------------- | --------------------------------------------------------------------------------------------- |
 | **first entry** | Feeds 1-minute candles into a short EMA. Buys at market the first time price closes above it. |
-| **exit**        | Offers the position as a limit sell at what it cost per unit, plus the offset.                |
+| **exit**        | Offers a limit sell at what it cost per unit, plus the offset and the fees of both legs.      |
 | **re-entry**    | Offers a limit buy at the last exit's fill minus the offset, which starts the loop again.     |
 
 Each leg is priced off a traded price rather than a timer, so the strategy only ever has one order working at a time.
@@ -16,7 +16,7 @@ Each leg is priced off a traded price rather than a timer, so the strategy only 
 
 | Parameter | Required | Default | Description |
 | --- | --- | --- | --- |
-| `offset` | No | Auto-computed | Price offset per leg (e.g. `"2.00"` means sell at fill+2, re-buy at fill-2). When omitted, computed from daily ATR during `init()`. |
+| `offset` | No | Auto-computed | What a round trip earns per unit after fees (e.g. `"2.00"` means sell at fill+2 plus fees, re-buy at fill-2). When omitted, computed from daily ATR during `init()`. |
 | `emaPeriod` | No | `5` | EMA period for the initial entry filter. |
 
 ### Auto-offset
@@ -112,4 +112,4 @@ npm run backtest -- \
 
 - **Market hours:** Stocks only trade 9:30 AM - 4:00 PM ET. No candles flow outside these hours.
 - **PDT rule:** Accounts under $25k are limited to 3 day trades in 5 rolling business days. A $1 offset can burn through these quickly.
-- **Commissions:** Alpaca is commission-free for US stocks, so the offset only needs to exceed the bid-ask spread. On exchanges with fees, the offset must also cover round-trip commission costs.
+- **Commissions:** Alpaca is commission-free for US stocks, so the sell sits exactly one offset above the fill. On brokers with fees, the sell price also covers the broker's fee rates for both legs, including currency conversion. A minimum fee per order, as IBKR charges, is not part of those rates, so on small positions the offset has to cover it.
