@@ -1,6 +1,7 @@
 import {IndicatorInputShape, TradingSignal, TrendIndicator} from '../../base/Indicator.js';
 import {EMA} from '../../trend/EMA/EMA.js';
 import {RSI} from '../RSI/RSI.js';
+import {type QQEBands, trailBands} from './trailBands.js';
 
 export type QQEConfig = {
   /**
@@ -19,12 +20,6 @@ export type QQEResult = {
   rsiMa: number;
   /** Volatility-based stop the smoothed RSI trails against: support below it in bullish phases, resistance above it in bearish phases */
   trailingStop: number;
-};
-
-type QQEBands = {
-  isUp: boolean;
-  longband: number;
-  shortband: number;
 };
 
 type QQEState = {
@@ -129,48 +124,14 @@ export class QQE extends TrendIndicator<QQEResult, number, QQEState> {
       return null;
     }
 
-    const bandOffset = twiceSmoothed * this.fastFactor;
-    const newLongband = rsiMa - bandOffset;
-    const newShortband = rsiMa + bandOffset;
-
     const previousBands = this.state.bands;
-    const penultimateBands = this.state.previousBands;
-
-    let bands: QQEBands;
-
-    if (previousBands === undefined) {
-      // The very first pair of bands has no history to trail against, and the reference formulation starts long
-      bands = {isUp: true, longband: newLongband, shortband: newShortband};
-    } else {
-      // Each band only ratchets toward the smoothed RSI while the line stays on its side; any break resets it
-      const longband =
-        previousRsiMa > previousBands.longband && rsiMa > previousBands.longband
-          ? Math.max(previousBands.longband, newLongband)
-          : newLongband;
-      const shortband =
-        previousRsiMa < previousBands.shortband && rsiMa < previousBands.shortband
-          ? Math.min(previousBands.shortband, newShortband)
-          : newShortband;
-
-      /*
-       * The trend flips when the smoothed RSI crosses the band of the bar before, which compares
-       * the current reading against the band values of the two preceding bars. A cross of the
-       * upper band flips long before a cross of the lower band is considered, matching the
-       * precedence of the reference formulation.
-       */
-      const hasCrossedShortband =
-        penultimateBands !== undefined &&
-        ((rsiMa > previousBands.shortband && previousRsiMa <= penultimateBands.shortband) ||
-          (rsiMa < previousBands.shortband && previousRsiMa >= penultimateBands.shortband));
-      const hasCrossedLongband =
-        penultimateBands !== undefined &&
-        ((rsiMa > previousBands.longband && previousRsiMa <= penultimateBands.longband) ||
-          (rsiMa < previousBands.longband && previousRsiMa >= penultimateBands.longband));
-
-      const isUp = hasCrossedShortband ? true : hasCrossedLongband ? false : previousBands.isUp;
-
-      bands = {isUp, longband, shortband};
-    }
+    const bands = trailBands({
+      offset: twiceSmoothed * this.fastFactor,
+      penultimateBands: this.state.previousBands,
+      previousBands,
+      previousRsiMa,
+      rsiMa,
+    });
 
     this.state.previousBands = previousBands;
     this.state.bands = bands;
@@ -185,19 +146,18 @@ export class QQE extends TrendIndicator<QQEResult, number, QQEState> {
   }
 
   protected calculateSignalState(result?: QQEResult | null | undefined) {
-    const hasResult = result !== null && result !== undefined;
-    const isBullish = hasResult && result.rsiMa > result.trailingStop;
-    const isBearish = hasResult && result.rsiMa < result.trailingStop;
-
-    switch (true) {
-      case !hasResult:
-        return TradingSignal.UNKNOWN;
-      case isBullish:
-        return TradingSignal.BULLISH;
-      case isBearish:
-        return TradingSignal.BEARISH;
-      default:
-        return TradingSignal.SIDEWAYS;
+    if (result === null || result === undefined) {
+      return TradingSignal.UNKNOWN;
     }
+
+    if (result.rsiMa > result.trailingStop) {
+      return TradingSignal.BULLISH;
+    }
+
+    if (result.rsiMa < result.trailingStop) {
+      return TradingSignal.BEARISH;
+    }
+
+    return TradingSignal.SIDEWAYS;
   }
 }

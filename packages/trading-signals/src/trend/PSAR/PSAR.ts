@@ -121,23 +121,12 @@ export class PSAR extends TrendIndicatorSeries<HighLow<number>, TradingSignals, 
        * In an uptrend the stop trails below the price, so it may never rise into the range of
        * either of the two preceding candles.
        */
-      if (state.previousCandle.low < sar) {
-        sar = state.previousCandle.low;
-      }
-
-      if (state.prePreviousCandle !== null && state.prePreviousCandle.low < sar) {
-        sar = state.prePreviousCandle.low;
-      }
+      sar = Math.min(sar, state.previousCandle.low, state.prePreviousCandle?.low ?? sar);
 
       // Update acceleration factor and extreme point if price makes new high
       if (high > state.extreme!) {
         state.extreme = high;
-        if (state.acceleration < this.accelerationMax) {
-          state.acceleration += this.accelerationStep;
-          if (state.acceleration > this.accelerationMax) {
-            state.acceleration = this.accelerationMax;
-          }
-        }
+        state.acceleration = Math.min(state.acceleration + this.accelerationStep, this.accelerationMax);
       }
 
       // Check if trend reverses (price falls below SAR)
@@ -153,21 +142,12 @@ export class PSAR extends TrendIndicatorSeries<HighLow<number>, TradingSignals, 
        * In a downtrend the stop trails above the price, so it may never drop into the range of
        * either of the two preceding candles.
        */
-      if (state.previousCandle.high > sar) {
-        sar = state.previousCandle.high;
-      }
-
-      if (state.prePreviousCandle !== null && state.prePreviousCandle.high > sar) {
-        sar = state.prePreviousCandle.high;
-      }
+      sar = Math.max(sar, state.previousCandle.high, state.prePreviousCandle?.high ?? sar);
 
       // Update acceleration factor and extreme point if price makes new low
       if (low < state.extreme!) {
         state.extreme = low;
-        state.acceleration += this.accelerationStep;
-        if (state.acceleration > this.accelerationMax) {
-          state.acceleration = this.accelerationMax;
-        }
+        state.acceleration = Math.min(state.acceleration + this.accelerationStep, this.accelerationMax);
       }
 
       // Check if trend reverses (price rises above SAR)
@@ -185,10 +165,6 @@ export class PSAR extends TrendIndicatorSeries<HighLow<number>, TradingSignals, 
     state.previousCandle = candle;
 
     return this.setResult(sar, replace);
-  }
-
-  override getResultOrThrow() {
-    return super.getResultOrThrow();
   }
 
   protected calculateSignalState(result?: number | null) {

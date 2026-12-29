@@ -1,4 +1,5 @@
-import {expectReplacementMatchesReplay, testIndicatorContract} from '../../fixtures/testIndicatorContract.js';
+import {expectReplacementMatchesReplay} from '../../fixtures/expectReplacementMatchesReplay.js';
+import {testIndicatorContract} from '../../fixtures/testIndicatorContract.js';
 import {ZigZag} from './ZigZag.js';
 
 describe('ZigZag', () => {

@@ -1,5 +1,6 @@
 import {TradingSignal} from '../../base/Indicator.js';
-import {expectReplacementMatchesReplay, testIndicatorContract} from '../../fixtures/testIndicatorContract.js';
+import {expectReplacementMatchesReplay} from '../../fixtures/expectReplacementMatchesReplay.js';
+import {testIndicatorContract} from '../../fixtures/testIndicatorContract.js';
 import {VWAP} from './VWAP.js';
 
 // @see https://github.com/cinar/indicatorts/blob/main/src/indicator/volume/volumeWeightedAveragePrice.test.ts
