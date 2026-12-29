@@ -6,7 +6,7 @@ import {Account} from '../../database/models/Account.js';
 import {Watch} from '../../database/models/Watch.js';
 import {logger} from '../../logger.js';
 import {assertInterval} from '../../validation/assertInterval.js';
-import type {parseThreshold} from '../../validation/parseThreshold.js';
+import type {ParsedThreshold} from '../../validation/parseThreshold.js';
 
 type NewWatch = {
   accountId: number;
@@ -14,7 +14,7 @@ type NewWatch = {
   interval: string;
   pair: TradingPair;
   pairStr: string;
-  threshold: NonNullable<ReturnType<typeof parseThreshold>>;
+  threshold: ParsedThreshold;
   userId: string;
 };
 
