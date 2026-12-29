@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import {ensureGateway, maintainGatewaySession, startGateway, stopGateway} from './startIbkrGateway.js';
+import {ensureGateway, startGateway, stopGateway} from './startIbkrGateway.js';
+import {maintainGatewaySession} from './maintainGatewaySession.js';
 
 /**
  * Runs the IBKR Client Portal Gateway and keeps it logged in.

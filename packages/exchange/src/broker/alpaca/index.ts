@@ -7,6 +7,7 @@ export * from './getAlpacaClient.js';
 export * from './getAlpacaMarketData.js';
 export * from './getAlpacaRules.js';
 export * from './api/AlpacaAPI.js';
+export * from './api/shouldRetryAlpacaRequest.js';
 export * from './api/schema/AccountSchema.js';
 export * from './api/schema/AssetSchema.js';
 export * from './api/schema/BarSchema.js';

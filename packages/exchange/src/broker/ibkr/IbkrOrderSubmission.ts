@@ -3,15 +3,12 @@ import {AmbiguousOrderError} from '../AmbiguousOrderError.js';
 import {OrderType, type OrderOptions, type PendingOrder} from '../Broker.js';
 import type {TradingPair} from '../TradingPair.js';
 import type {IbkrAPI} from './api/IbkrAPI.js';
+import {IbkrOrderSide, IbkrOrderType, IbkrTimeInForce, type IbkrOrderRequest} from './api/schema/OrderSchema.js';
 import {
-  IbkrOrderSide,
-  IbkrOrderType,
-  IbkrTimeInForce,
   isIbkrOrderReplyMessage,
   isIbkrOrderSubmitError,
   isIbkrOrderSubmitSuccess,
-  type IbkrOrderRequest,
-} from './api/schema/OrderSchema.js';
+} from './api/schema/OrderSubmitSchema.js';
 
 /** IBKR's wire spelling for each neutral order type. */
 const ORDER_TYPES = {

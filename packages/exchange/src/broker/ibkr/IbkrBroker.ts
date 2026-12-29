@@ -33,7 +33,8 @@ import {IbkrGatewayStage, type IbkrGatewayState} from './gateway/IbkrGatewayStat
 import {resolveIbkrAccountId} from './IbkrAccountSelection.js';
 import {toAvailableCash} from './IbkrCashConversion.js';
 import {IbkrCurrencyResolver} from './IbkrCurrencyResolver.js';
-import {createFillTopicId, mergeFills, startIbkrFillWatcher, type IbkrFillWatcher} from './IbkrFillWatcher.js';
+import {createFillTopicId, startIbkrFillWatcher, type IbkrFillWatcher} from './IbkrFillWatcher.js';
+import {mergeFills} from './ibkrFills.js';
 import {getCompleteIbkrLiveOrders, isIbkrOrderWorking} from './IbkrLiveOrders.js';
 import {getAllIbkrPositions} from './IbkrPortfolio.js';
 import {estimateIbkrFee} from './IbkrFeeEstimate.js';

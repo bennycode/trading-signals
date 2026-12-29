@@ -1,7 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {OrderPosition, OrderSide, type Fill} from '../Broker.js';
 import {TradingPair} from '../TradingPair.js';
-import {mergeFills, toExecutionKey} from './IbkrFillWatcher.js';
+import {mergeFills, toExecutionKey} from './ibkrFills.js';
 
 describe('toExecutionKey', () => {
   it('prefers IBKR’s own execution id', () => {

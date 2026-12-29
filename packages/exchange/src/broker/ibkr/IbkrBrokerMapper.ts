@@ -1,101 +1,19 @@
 import Big from 'big.js';
-import {
-  OrderPosition,
-  OrderSide,
-  OrderType,
-  type Balance,
-  type Candle,
-  type Fill,
-  type Holding,
-  type PendingOrder,
-} from '../Broker.js';
+import {OrderPosition, OrderSide, OrderType, type Candle, type Fill, type PendingOrder} from '../Broker.js';
+import {toBalances, toHoldings} from './ibkrHoldings.js';
 import type {TradingPair} from '../TradingPair.js';
-import {IBKR_LEDGER_BASE_KEY, type IbkrLedger, type IbkrPosition} from './api/schema/AccountSchema.js';
 import type {IbkrBar} from './api/schema/BarSchema.js';
 import {IBKR_LIVE_ORDER_STATUSES, IbkrOrderType, type IbkrLiveOrder} from './api/schema/OrderSchema.js';
 import {IBKR_FX_SEC_TYPE, type IbkrTrade} from './api/schema/TradeSchema.js';
-
-/** IBKR sends most numbers as strings, and omits them rather than sending zero. */
-function toBig(value: string | number | null | undefined, fallback = '0'): Big {
-  if (value === null || value === undefined || value === '') {
-    return new Big(fallback);
-  }
-  return new Big(value);
-}
+import {toBig} from './ibkrNumbers.js';
 
 /**
  * Translates IBKR's wire format into the package's broker-neutral types.
  */
 export class IbkrBrokerMapper {
-  /**
-   * Cash per currency plus one entry per held instrument.
-   *
-   * `available` comes from `settledcash` rather than `cashbalance`: on a cash account
-   * (`STKCASH`) unsettled sale proceeds show up in the balance but cannot fund a purchase, so
-   * quoting them as available gets orders rejected at submission. The difference between the two
-   * is money in transit, which is what `hold` means.
-   */
-  static toBalances(ledger: IbkrLedger, positions: IbkrPosition[]): Balance[] {
-    const balances: Balance[] = [];
+  static readonly toBalances = toBalances;
 
-    for (const [key, entry] of Object.entries(ledger)) {
-      // `BASE` restates every other entry in the account currency, so counting it double-counts.
-      if (key === IBKR_LEDGER_BASE_KEY) {
-        continue;
-      }
-
-      const cashBalance = toBig(entry.cashbalance);
-      const settledCash =
-        entry.settledcash === null || entry.settledcash === undefined ? cashBalance : toBig(entry.settledcash);
-      const unsettled = cashBalance.minus(settledCash);
-
-      balances.push({
-        available: settledCash.toString(),
-        currency: entry.currency ?? key,
-        // Unsettled proceeds can go negative on a margin account; a negative hold would be noise.
-        hold: unsettled.gt(0) ? unsettled.toString() : '0',
-        position: OrderPosition.LONG,
-      });
-    }
-
-    for (const position of positions) {
-      const size = new Big(position.position);
-      if (size.eq(0)) {
-        continue;
-      }
-      const currency = position.ticker ?? position.contractDesc;
-      if (!currency) {
-        continue;
-      }
-      balances.push({
-        available: size.abs().toString(),
-        currency,
-        hold: '0',
-        // IBKR encodes a short as a negative quantity; the neutral type keeps size unsigned.
-        position: size.lt(0) ? OrderPosition.SHORT : OrderPosition.LONG,
-      });
-    }
-
-    return balances;
-  }
-
-  static toHoldings(positions: IbkrPosition[]): Holding[] {
-    return positions.flatMap(({avgCost, contractDesc, currency, mktValue, position, ticker}) => {
-      const symbol = ticker ?? contractDesc;
-      if (position === 0 || !symbol) {
-        return [];
-      }
-      return {
-        // `avgCost` already counts a contract's multiplier, as `mktValue` does; `avgPrice` does not.
-        costBasis: typeof avgCost === 'number' ? new Big(avgCost).times(position).toFixed() : undefined,
-        currency: currency ?? '?',
-        position: position < 0 ? OrderPosition.SHORT : OrderPosition.LONG,
-        size: new Big(position).abs().toFixed(),
-        symbol,
-        value: typeof mktValue === 'number' ? new Big(mktValue).toFixed() : undefined,
-      };
-    });
-  }
+  static readonly toHoldings = toHoldings;
 
   /**
    * IBKR reports the side as `B`/`S` on trades and `BUY`/`SELL` on orders.

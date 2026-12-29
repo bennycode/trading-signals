@@ -6,6 +6,7 @@ import {MarketDataSource} from '../MarketDataSource.js';
 import {isSessionBarForming} from '../sessionBar.js';
 import type {TradingPair} from '../TradingPair.js';
 import {AlpacaBrokerMapper} from './AlpacaBrokerMapper.js';
+import {AlpacaBars} from './AlpacaBars.js';
 import {AlpacaTopics} from './AlpacaTopics.js';
 import {subscribeToBars} from './AlpacaWebSocket.js';
 import {AlpacaAPI} from './api/AlpacaAPI.js';
@@ -34,22 +35,16 @@ export class AlpacaMarketData extends MarketDataSource {
   static readonly STOCK_STREAM_SOURCE_IEX = 'v2/iex';
   static readonly STOCK_STREAM_SOURCE_SIP = 'v2/sip';
   static readonly CRYPTO_STREAM_SOURCE = 'v1beta3/crypto/us';
-  /**
-   * Calendar time the window spans per bar asked for, since the endpoint takes a window and not a
-   * number of bars. A daily bar costs about 1.45 calendar days (252 trading days in 365), and the
-   * surplus covers holiday clusters; the extra bars are trimmed off. Calibrated for daily bars: an
-   * intraday interval has a session sitting inside a whole day, so its window comes back short.
-   */
-  static readonly #CALENDAR_SPAN_PER_BAR = 1.7;
 
   readonly #alpacaAPI: AlpacaAPI;
+  readonly #bars: AlpacaBars;
   readonly #credentials: AlpacaMarketDataOptions;
   readonly #candleTopics = new AlpacaTopics(this);
-  #stockFeed: Promise<'iex' | 'sip'> | undefined;
 
   constructor(options: AlpacaMarketDataOptions) {
     super();
     this.#alpacaAPI = new AlpacaAPI(options);
+    this.#bars = new AlpacaBars(this.#alpacaAPI);
     this.#credentials = options;
   }
 
@@ -58,10 +53,9 @@ export class AlpacaMarketData extends MarketDataSource {
     let pageToken: string | null | undefined = undefined;
 
     const isCrypto = await isAlpacaCryptoSymbol(this.#alpacaAPI, pair);
-    const fetchBars = isCrypto ? this.#fetchCryptoBars.bind(this) : this.#fetchStockBars.bind(this);
 
     do {
-      const {bars, next_page_token} = await fetchBars(pair, request, pageToken);
+      const {bars, next_page_token} = await this.#bars.getPage(pair, {isCrypto, pageToken, request});
       for (const symbolBars of Object.values(bars)) {
         symbolBars.forEach(bar => {
           candles.push(AlpacaBrokerMapper.toCandle(bar, pair, request.intervalInMillis));
@@ -88,8 +82,7 @@ export class AlpacaMarketData extends MarketDataSource {
   protected override async getNewestCandles(pair: TradingPair, intervalInMillis: number): Promise<Candle[]> {
     const isCrypto = await isAlpacaCryptoSymbol(this.#alpacaAPI, pair);
     const symbol = createAlpacaSymbol(pair, isCrypto);
-    const fetchMethod = isCrypto ? this.#fetchLatestCryptoBars.bind(this) : this.#fetchLatestStockBars.bind(this);
-    const {bars} = await fetchMethod(pair);
+    const {bars} = await this.#bars.getLatest(symbol, isCrypto);
 
     const latestBar = bars[symbol];
     if (!latestBar) {
@@ -138,41 +131,7 @@ export class AlpacaMarketData extends MarketDataSource {
       return super.getRecentCandlesForPairs(pairs, count, intervalInMillis);
     }
 
-    const feed = await this.#resolveStockFeed(firstSymbol);
-    const end = new Date();
-    /*
-     * A window rather than a bar count, because `limit` caps a page across all symbols and cannot
-     * mean "the newest `count` of each". Every symbol goes in one request: there is no symbol cap,
-     * so splitting the list only wastes a partial page at each seam.
-     */
-    const start = new Date(end.getTime() - count * intervalInMillis * AlpacaMarketData.#CALENDAR_SPAN_PER_BAR);
-    const bySymbol = new Map<string, Candle[]>();
-    let pageToken: string | undefined;
-
-    do {
-      const response = await this.#alpacaAPI.getStockBars({
-        adjustment: AlpacaAPI.CONTINUOUS_PRICE_ADJUSTMENT,
-        end: end.toISOString(),
-        feed,
-        limit: 10_000,
-        ...(pageToken === undefined ? {} : {page_token: pageToken}),
-        start: start.toISOString(),
-        symbols: symbols.join(','),
-        timeframe: AlpacaBrokerMapper.mapInterval(intervalInMillis),
-      });
-
-      for (const [symbol, bars] of Object.entries(response.bars)) {
-        const pair = byPair.get(symbol);
-        if (pair) {
-          const key = pair.asString('/');
-          bySymbol.set(key, [
-            ...(bySymbol.get(key) ?? []),
-            ...bars.map(bar => AlpacaBrokerMapper.toCandle(bar, pair, intervalInMillis)),
-          ]);
-        }
-      }
-      pageToken = response.next_page_token ?? undefined;
-    } while (pageToken);
+    const bySymbol = await this.#bars.getForPairs(byPair, {count, feedSymbol: firstSymbol, intervalInMillis});
 
     const nowInMillis = Date.now();
     for (const [key, candles] of bySymbol) {
@@ -201,7 +160,7 @@ export class AlpacaMarketData extends MarketDataSource {
     const symbol = createAlpacaSymbol(pair, isCrypto);
     const source = isCrypto
       ? AlpacaMarketData.CRYPTO_STREAM_SOURCE
-      : (await this.#resolveStockFeed(symbol)) === 'sip'
+      : (await this.#bars.resolveStockFeed(symbol)) === 'sip'
         ? AlpacaMarketData.STOCK_STREAM_SOURCE_SIP
         : AlpacaMarketData.STOCK_STREAM_SOURCE_IEX;
     signal.throwIfAborted();
@@ -233,59 +192,5 @@ export class AlpacaMarketData extends MarketDataSource {
 
   disconnect(): void {
     this.#candleTopics.disconnect();
-  }
-
-  /*
-   * Latest endpoints fall back to IEX without a SIP subscription, but historical bars default to SIP
-   * for every account and refuse its last 15 minutes to a free plan, and a stream URL has to name a
-   * feed anyway. So the entitlement is probed once: asking a latest endpoint for SIP fails without
-   * the subscription. Anything else going wrong also falls back to IEX, which every account can use.
-   */
-  async #resolveStockFeed(symbol: string) {
-    this.#stockFeed ??= this.#alpacaAPI
-      .getStockBarsLatest({feed: 'sip', symbols: symbol})
-      .then((): 'sip' => 'sip')
-      .catch((): 'iex' => 'iex');
-    return this.#stockFeed;
-  }
-
-  #fetchLatestStockBars(pair: TradingPair) {
-    return this.#alpacaAPI.getStockBarsLatest({
-      symbols: createAlpacaSymbol(pair, false),
-    });
-  }
-
-  #fetchLatestCryptoBars(pair: TradingPair) {
-    return this.#alpacaAPI.getCryptoBarsLatest({
-      symbols: createAlpacaSymbol(pair, true),
-    });
-  }
-
-  #fetchCryptoBars(pair: TradingPair, request: CandleImportRequest, pageToken: string | undefined) {
-    return this.#alpacaAPI.getCryptoBars({
-      end: request.startTimeLastCandle,
-      limit: 10_000,
-      page_token: pageToken,
-      start: request.startTimeFirstCandle,
-      symbols: createAlpacaSymbol(pair, true),
-      timeframe: AlpacaBrokerMapper.mapInterval(request.intervalInMillis),
-    });
-  }
-
-  async #fetchStockBars(pair: TradingPair, request: CandleImportRequest, pageToken: string | undefined) {
-    if (pair.counter !== 'USD') {
-      throw new Error(`Cannot use "${pair.counter}". Stock "${pair.base}" can only be traded in USD on Alpaca.`);
-    }
-    const symbol = createAlpacaSymbol(pair, false);
-    return this.#alpacaAPI.getStockBars({
-      adjustment: AlpacaAPI.CONTINUOUS_PRICE_ADJUSTMENT,
-      end: request.startTimeLastCandle,
-      feed: await this.#resolveStockFeed(symbol),
-      limit: 10_000,
-      page_token: pageToken,
-      start: request.startTimeFirstCandle,
-      symbols: symbol,
-      timeframe: AlpacaBrokerMapper.mapInterval(request.intervalInMillis),
-    });
   }
 }

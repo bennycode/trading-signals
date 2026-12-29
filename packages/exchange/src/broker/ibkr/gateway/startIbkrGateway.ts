@@ -1,12 +1,12 @@
 import {spawn, type ChildProcess} from 'node:child_process';
-import {createHash, randomBytes, X509Certificate} from 'node:crypto';
 import {existsSync} from 'node:fs';
-import {chmod, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
+import {mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {Readable} from 'node:stream';
 import {IbkrAPI} from '../api/IbkrAPI.js';
 import {SimplifiedHttpError} from '../../../util/SimplifiedHttpError.js';
-import {isAuthenticated, loginToIbkrGateway} from './loginToIbkrGateway.js';
+import {configureManagedCertificate} from './gatewayCertificate.js';
+import {run} from './runCommand.js';
 
 /**
  * Runs IBKR's Client Portal Gateway and keeps a session on it.
@@ -31,9 +31,6 @@ export const GATEWAY_DIR = join(import.meta.dirname, '..', '..', '..', '..', '.c
 
 /** The gateway's address; {@link setGatewayPort} makes `root/conf.yaml` listen on its port. */
 export const GATEWAY_URL = IbkrAPI.URL_GATEWAY;
-
-/** Re-checked this often; a lapsed session is logged in again. */
-const MAINTENANCE_INTERVAL_MS = 60_000;
 
 /** A spawned gateway plus the certificate identity its login browser is allowed to trust. */
 export interface StartedGateway extends ChildProcess {
@@ -126,78 +123,6 @@ export async function startGateway(dir: string = GATEWAY_DIR): Promise<StartedGa
 }
 
 /**
- * Gives this launch a private certificate and returns Chromium's SHA-256 SPKI allow-list value.
- *
- * The downloaded certificate cannot identify our process: every installation receives the same
- * keystore and its password is in conf.yaml. A fresh key makes a process that wins the port race
- * fail Chromium's TLS check before the login DOM receives credentials. The directory is private
- * before key generation, so another local principal cannot copy the generated private key.
- */
-async function configureManagedCertificate(dir: string): Promise<string> {
-  const rootDir = join(dir, 'root');
-  const certificateFileName = '.managed-gateway.jks';
-  const certificatePath = join(rootDir, certificateFileName);
-  const password = randomBytes(24).toString('base64url');
-
-  await chmod(rootDir, 0o700);
-  await rm(certificatePath, {force: true});
-  await run('keytool', [
-    '-genkeypair',
-    '-alias',
-    'managed-gateway',
-    '-keyalg',
-    'RSA',
-    '-keysize',
-    '2048',
-    '-validity',
-    '2',
-    '-dname',
-    'CN=localhost',
-    '-ext',
-    'SAN=DNS:localhost,IP:127.0.0.1',
-    '-storetype',
-    'JKS',
-    '-keystore',
-    certificatePath,
-    '-storepass',
-    password,
-    '-keypass',
-    password,
-    '-noprompt',
-  ]);
-  await chmod(certificatePath, 0o600);
-
-  const certificatePem = await runWithOutput('keytool', [
-    '-exportcert',
-    '-rfc',
-    '-alias',
-    'managed-gateway',
-    '-keystore',
-    certificatePath,
-    '-storepass',
-    password,
-  ]);
-  const publicKey = new X509Certificate(certificatePem).publicKey.export({format: 'der', type: 'spki'});
-  const certificateSpki = createHash('sha256').update(publicKey).digest('base64');
-
-  const configPath = join(rootDir, 'conf.yaml');
-  const current = await readFile(configPath, 'utf8');
-  const withCertificate = replaceRequiredConfig(current, 'sslCert', certificateFileName, configPath);
-  const updated = replaceRequiredConfig(withCertificate, 'sslPwd', password, configPath);
-  await writeFile(configPath, updated);
-
-  return certificateSpki;
-}
-
-function replaceRequiredConfig(config: string, key: string, value: string, configPath: string): string {
-  const pattern = new RegExp(`^(\\s*${key}:\\s*).*$`, 'm');
-  if (!pattern.test(config)) {
-    throw new Error(`"${configPath}" has no \`${key}\` to configure the managed gateway certificate.`);
-  }
-  return config.replace(pattern, `$1${value}`);
-}
-
-/**
  * Whether anything is answering on the gateway's port yet.
  *
  * A 401 counts: the port being open is the question here, and the gateway answers every
@@ -234,83 +159,4 @@ export function stopGateway(child: ChildProcess): void {
   }
 }
 
-const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
-
-async function run(command: string, args: string[]): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn(command, args, {stdio: 'inherit'});
-    child.on('error', reject);
-    child.on('exit', code => (code === 0 ? resolve() : reject(new Error(`${command} exited with ${code}.`))));
-  });
-}
-
-async function runWithOutput(command: string, args: string[]): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {stdio: ['ignore', 'pipe', 'inherit']});
-    const output: Buffer[] = [];
-    child.stdout.on('data', (chunk: Buffer) => output.push(chunk));
-    child.on('error', reject);
-    child.on('exit', code =>
-      code === 0
-        ? resolve(Buffer.concat(output).toString('utf8'))
-        : reject(new Error(`${command} exited with ${code}.`))
-    );
-  });
-}
-
-/**
- * Logs in to the running gateway and keeps the session alive until interrupted.
- *
- * The session lapses roughly daily and IBKR then sends a fresh push, so this stays in the
- * foreground: it is a thing a human is expected to be near, not a daemon.
- */
-export async function maintainGatewaySession(options: {
-  account: string;
-  certificateSpki: string;
-  paper?: boolean | undefined;
-  password: string;
-  twoFactorMethod?: string | undefined;
-}) {
-  const logIn = async () => {
-    /*
-     * A paper login carries no second factor, so telling somebody to wait for a push would have
-     * them watching a phone that never buzzes while the login has already finished.
-     */
-    console.info(
-      options.paper
-        ? 'No session, logging in.'
-        : 'No session, logging in. Approve the push on your phone when it arrives.'
-    );
-    await loginToIbkrGateway({
-      account: options.account,
-      certificateSpki: options.certificateSpki,
-      gatewayUrl: GATEWAY_URL,
-      paper: options.paper,
-      password: options.password,
-      screenshotPath: join(GATEWAY_DIR, '..', '.gateway-outputs', `login-failed-${Date.now()}.png`),
-      twoFactorMethod: options.twoFactorMethod,
-    });
-    console.info('Authenticated.');
-  };
-
-  /*
-   * Only when there is no session. A gateway left running from earlier is often still logged in,
-   * and logging in again would send a push for nothing.
-   */
-  if (await isAuthenticated(GATEWAY_URL)) {
-    console.info('Already authenticated, keeping the existing session.');
-  } else {
-    await logIn();
-  }
-
-  // Nothing here is a retry loop against IBKR: a lapsed session is logged in again, a live one is left alone.
-  for (;;) {
-    await delay(MAINTENANCE_INTERVAL_MS);
-
-    if (!(await isAuthenticated(GATEWAY_URL))) {
-      await logIn().catch((error: unknown) => {
-        console.error('Login failed, retrying at the next check:', error instanceof Error ? error.message : error);
-      });
-    }
-  }
-}
+export const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
