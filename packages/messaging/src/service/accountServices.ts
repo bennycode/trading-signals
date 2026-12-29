@@ -3,7 +3,8 @@ import {AccountLedger, AccountRuntime, OrderRouter} from 'trading-strategies';
 import {getAccountBrokerClient} from '../broker/getAccountBrokerClient.js';
 import {db} from '../database/initializeDatabase.js';
 import type {AccountAttributes} from '../database/models/Account.js';
-import {SqliteOrderJournal, SqliteOwnershipStore} from '../database/models/AccountLedgerStores.js';
+import {SqliteOrderJournal} from '../database/models/AccountLedgerStores.js';
+import {SqliteOwnershipStore} from '../database/models/SqliteOwnershipStore.js';
 import {Strategy} from '../database/models/Strategy.js';
 
 /** Everything the strategies on one account share: one reader and one writer of the broker. */

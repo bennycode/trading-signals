@@ -1,40 +1,9 @@
 import {and, eq} from 'drizzle-orm';
 import type {NodeSQLiteDatabase} from 'drizzle-orm/node-sqlite';
-import type {JournalEntry, OrderJournal, OwnershipStore} from 'trading-strategies';
-import {instrumentOwners, orderJournal} from '../schema.js';
+import type {JournalEntry, OrderJournal} from 'trading-strategies';
+import {orderJournal} from '../schema.js';
 
-type Db = NodeSQLiteDatabase;
-
-/** Which strategy owns which instrument on one account, kept in the database across restarts. */
-export class SqliteOwnershipStore implements OwnershipStore {
-  readonly #db: Db;
-  readonly #accountId: number;
-
-  constructor(db: Db, accountId: number) {
-    this.#db = db;
-    this.#accountId = accountId;
-  }
-
-  async owners(): Promise<ReadonlyMap<string, string>> {
-    const rows = this.#db.select().from(instrumentOwners).where(eq(instrumentOwners.accountId, this.#accountId)).all();
-    return new Map(rows.map(row => [row.instrument, row.strategyId]));
-  }
-
-  async setOwner(instrument: string, strategyId: string): Promise<void> {
-    this.#db
-      .insert(instrumentOwners)
-      .values({accountId: this.#accountId, instrument, strategyId})
-      .onConflictDoUpdate({set: {strategyId}, target: [instrumentOwners.accountId, instrumentOwners.instrument]})
-      .run();
-  }
-
-  async removeOwner(instrument: string): Promise<void> {
-    this.#db
-      .delete(instrumentOwners)
-      .where(and(eq(instrumentOwners.accountId, this.#accountId), eq(instrumentOwners.instrument, instrument)))
-      .run();
-  }
-}
+export type Db = NodeSQLiteDatabase;
 
 /** The order journal of one account, kept in the database so a crash mid-placement is found again. */
 export class SqliteOrderJournal implements OrderJournal {

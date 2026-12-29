@@ -3,7 +3,9 @@ import type {Context} from 'grammy';
 import {autoRetry} from '@grammyjs/auto-retry';
 import {conversations, createConversation} from '@grammyjs/conversations';
 import type {CommandHandler, MessageContext, MessagingPlatform, PlatformInfo} from './MessagingPlatform.js';
-import {markdownToTelegramHtml, replyWithMarkdown, splitForTelegram} from './telegramMarkdown.js';
+import {markdownToTelegramHtml} from './telegramMarkdown.js';
+import {replyWithMarkdown} from './replyWithMarkdown.js';
+import {splitForTelegram} from './splitForTelegram.js';
 import {registerReportAddFlow} from './reportAddFlow.js';
 import {lowercaseCommandMiddleware} from './lowercaseCommandMiddleware.js';
 import type {AccountLifecycle} from '../service/index.js';
@@ -19,13 +21,8 @@ import {makeAccountAddWizard} from './wizards/accountAddWizard.js';
 import {makeAccountEditWizard} from './wizards/accountEditWizard.js';
 import {makeWatchAddWizard} from './wizards/watchAddWizard.js';
 import {makeStrategyAddWizard} from './wizards/strategyAddWizard.js';
-import {
-  TRADE_COMMAND_NAMES,
-  TRADE_WIZARD_ID,
-  parseTradeCommandInput,
-  tradeWizard,
-  type TradeCommandName,
-} from './wizards/tradeWizard.js';
+import {TRADE_WIZARD_ID, tradeWizard} from './wizards/tradeWizard.js';
+import {TRADE_COMMAND_NAMES, parseTradeCommandInput, type TradeCommandName} from './wizards/tradeCommand.js';
 
 const PLATFORM_PREFIX = 'telegram:';
 
