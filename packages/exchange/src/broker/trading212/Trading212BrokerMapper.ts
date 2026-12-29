@@ -9,7 +9,8 @@ import {
   type RealisedProfitLoss,
   type TradingRules,
 } from '../Broker.js';
-import {toOpenOrder, toPendingOrder} from './trading212Orders.js';
+import {toPendingOrder} from './toPendingOrder.js';
+import {toOpenOrder} from './trading212Orders.js';
 import type {Instrument} from './api/schema/InstrumentSchema.js';
 import type {EquityPosition, Position} from './api/schema/PositionSchema.js';
 import type {HistoryOrder, WalletImpact} from './api/schema/HistoryOrderSchema.js';

@@ -1,6 +1,7 @@
 import type {ChildProcess} from 'node:child_process';
 import {IbkrAPI} from '../api/IbkrAPI.js';
 import {IbkrGatewayStage, type IbkrGatewayState} from './IbkrGatewayState.js';
+import {assertAuthenticatedAccount, isListening, isSamePrincipal} from './gatewayPrincipal.js';
 import {isAuthenticated, loginToIbkrGateway} from './loginToIbkrGateway.js';
 import {ensureGateway, startGateway, stopGateway} from './startIbkrGateway.js';
 import type {IbkrGatewayLauncherOptions} from './IbkrGatewayLauncherOptions.js';
@@ -53,7 +54,7 @@ export class IbkrGatewayLauncher {
     const url = options.gatewayUrl ?? IbkrAPI.URL_GATEWAY;
     const existing = IbkrGatewayLauncher.#byUrl.get(url);
     if (existing) {
-      if (existing.#isSamePrincipal(options)) {
+      if (isSamePrincipal({...existing.#options, accountId: existing.#accountId}, options)) {
         return existing;
       }
 
@@ -82,21 +83,6 @@ export class IbkrGatewayLauncher {
     this.#accountId = accountId;
   }
 
-  #isSamePrincipal(options: IbkrGatewayLauncherOptions): boolean {
-    const sameLogin =
-      this.#options.account === options.account && Boolean(this.#options.paper) === Boolean(options.paper);
-
-    if (this.#accountId || options.accountId) {
-      return Boolean(this.#accountId) && this.#accountId === options.accountId && sameLogin;
-    }
-
-    /*
-     * Before enrollment has produced an account id, only the exact credential pair may share the
-     * in-flight login. In particular, a guessed username must not bypass password verification.
-     */
-    return sameLogin && this.#options.password === options.password;
-  }
-
   /** Resolves once the gateway reports a session, rejects with the reason it could not get one. */
   get ready(): Promise<void> {
     this.#ready ??= this.#bringUp();
@@ -111,7 +97,7 @@ export class IbkrGatewayLauncher {
   async #bringUp(): Promise<void> {
     try {
       if (await isAuthenticated(this.gatewayUrl)) {
-        await this.#assertAuthenticatedAccount();
+        await assertAuthenticatedAccount(this.#api, this.#accountId);
         this.#advance(IbkrGatewayStage.AUTHENTICATED);
         return;
       }
@@ -122,7 +108,7 @@ export class IbkrGatewayLauncher {
        * probe, and serve a lookalike login form. An authenticated gateway is safe to reuse because
        * no credentials are sent to it, but an unauthenticated listener must be handled manually.
        */
-      if (await this.#isListening()) {
+      if (await isListening(this.#api)) {
         throw new Error(
           `Refusing to send IBKR credentials to the pre-existing listener at "${this.gatewayUrl}". Stop it so this launcher can start its own gateway, or omit account/password to use a gateway you manage.`
         );
@@ -145,7 +131,7 @@ export class IbkrGatewayLauncher {
       });
 
       if (this.#accountId) {
-        await this.#assertAuthenticatedAccount();
+        await assertAuthenticatedAccount(this.#api, this.#accountId);
       }
 
       this.#advance(IbkrGatewayStage.AUTHENTICATED);
@@ -158,30 +144,6 @@ export class IbkrGatewayLauncher {
       }
       throw failure;
     }
-  }
-
-  /** Reuses a session only when enrollment previously bound these credentials to its exact account. */
-  async #assertAuthenticatedAccount(): Promise<void> {
-    if (!this.#accountId) {
-      throw new Error(
-        'An authenticated IBKR gateway is already running, but these credentials have no verified IBKR account ID. Log that gateway out before adding or reconnecting the account so its credentials can be verified independently.'
-      );
-    }
-
-    const accounts = await this.#api.getAccounts();
-    if (!accounts.accounts.includes(this.#accountId)) {
-      throw new Error(
-        "The authenticated IBKR gateway does not serve the account previously verified for these credentials. Refusing to reuse another principal's session."
-      );
-    }
-  }
-
-  /** Whether something already answers on the port, so an existing gateway is not started twice. */
-  async #isListening(): Promise<boolean> {
-    return this.#api
-      .getAuthStatus()
-      .then(() => true)
-      .catch(() => false);
   }
 
   /**
@@ -202,29 +164,4 @@ export class IbkrGatewayLauncher {
     this.#ready = undefined;
     this.#advance(IbkrGatewayStage.IDLE);
   }
-}
-
-/**
- * A launcher for a broker that was given credentials, or nothing for one that was not.
- *
- * Kept out of {@link IbkrBroker} so the broker holds only the handle, not the decision.
- */
-export function toIbkrGatewayLauncher(options?: {
-  account?: string | undefined;
-  gatewayUrl?: string | undefined;
-  onGatewayStateChange?: ((state: IbkrGatewayState) => void) | undefined;
-  password?: string | undefined;
-  twoFactorMethod?: string | undefined;
-}): IbkrGatewayLauncher | undefined {
-  if (!options?.account || !options.password) {
-    return undefined;
-  }
-
-  return IbkrGatewayLauncher.for({
-    account: options.account,
-    gatewayUrl: options.gatewayUrl,
-    onStateChange: options.onGatewayStateChange,
-    password: options.password,
-    twoFactorMethod: options.twoFactorMethod,
-  });
 }

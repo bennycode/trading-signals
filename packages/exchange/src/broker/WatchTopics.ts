@@ -1,7 +1,7 @@
 import type {EventEmitter} from 'node:events';
 
 /** Local ownership of pending and active watches. A topic can leave while its socket is still opening. */
-export class AlpacaTopics {
+export class WatchTopics {
   readonly #owner: EventEmitter;
   readonly #releases = new Map<string, () => void>();
   #pending = new AbortController();

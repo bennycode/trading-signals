@@ -1,3 +1,5 @@
+import type {PendingOrder} from '../Broker.js';
+import type {TradingPair} from '../TradingPair.js';
 import type {IbkrAPI} from './api/IbkrAPI.js';
 import type {IbkrLiveOrder} from './api/schema/OrderSchema.js';
 import {IbkrBrokerMapper} from './IbkrBrokerMapper.js';
@@ -44,4 +46,12 @@ export async function isIbkrOrderWorking(api: IbkrAPI, orderId: string): Promise
   const orders = await getCompleteIbkrLiveOrders(api);
 
   return orders.some(order => String(order.orderId) === orderId && IbkrBrokerMapper.isLiveOrder(order));
+}
+
+/** One contract's orders that are still working. */
+export function toOpenIbkrOrders(orders: readonly IbkrLiveOrder[], conid: number, pair: TradingPair): PendingOrder[] {
+  return orders
+    .filter(order => Number(order.conid) === conid && IbkrBrokerMapper.isLiveOrder(order))
+    .map(order => IbkrBrokerMapper.toPendingOrder(order, pair))
+    .filter((order): order is PendingOrder => order !== undefined);
 }

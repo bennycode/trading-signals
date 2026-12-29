@@ -1,15 +1,15 @@
 import {randomUUID} from 'node:crypto';
-import {ms} from 'ms';
-import {CandleBatcher} from '../../candle/CandleBatcher.js';
 import type {Candle, CandleImportRequest} from '../Broker.js';
 import {MarketDataSource} from '../MarketDataSource.js';
 import {isSessionBarForming} from '../sessionBar.js';
 import type {TradingPair} from '../TradingPair.js';
-import {AlpacaBrokerMapper} from './AlpacaBrokerMapper.js';
 import {AlpacaBars} from './AlpacaBars.js';
-import {AlpacaTopics} from './AlpacaTopics.js';
+import {WatchTopics} from '../WatchTopics.js';
 import {subscribeToBars} from './AlpacaWebSocket.js';
 import {AlpacaAPI} from './api/AlpacaAPI.js';
+import {readAlpacaCandles, readNewestAlpacaCandles, readRecentStockCandles} from './readAlpacaCandles.js';
+import {resolveStreamSource, StreamSource} from './resolveStreamSource.js';
+import {createBarForwarder} from './createBarForwarder.js';
 import {createAlpacaSymbol, isAlpacaCryptoSymbol} from './alpacaSymbol.js';
 
 export interface AlpacaMarketDataOptions {
@@ -31,15 +31,14 @@ export interface AlpacaMarketDataOptions {
  * @see https://docs.alpaca.markets/docs/real-time-crypto-pricing-data
  */
 export class AlpacaMarketData extends MarketDataSource {
-  /** The free plan streams the IEX exchange; Algo Trader Plus streams the consolidated SIP feed. */
-  static readonly STOCK_STREAM_SOURCE_IEX = 'v2/iex';
-  static readonly STOCK_STREAM_SOURCE_SIP = 'v2/sip';
-  static readonly CRYPTO_STREAM_SOURCE = 'v1beta3/crypto/us';
+  static readonly STOCK_STREAM_SOURCE_IEX = StreamSource.STOCK_IEX;
+  static readonly STOCK_STREAM_SOURCE_SIP = StreamSource.STOCK_SIP;
+  static readonly CRYPTO_STREAM_SOURCE = StreamSource.CRYPTO;
 
   readonly #alpacaAPI: AlpacaAPI;
   readonly #bars: AlpacaBars;
   readonly #credentials: AlpacaMarketDataOptions;
-  readonly #candleTopics = new AlpacaTopics(this);
+  readonly #candleTopics = new WatchTopics(this);
 
   constructor(options: AlpacaMarketDataOptions) {
     super();
@@ -49,22 +48,8 @@ export class AlpacaMarketData extends MarketDataSource {
   }
 
   async getCandles(pair: TradingPair, request: CandleImportRequest): Promise<Candle[]> {
-    const candles: Candle[] = [];
-    let pageToken: string | null | undefined = undefined;
-
     const isCrypto = await isAlpacaCryptoSymbol(this.#alpacaAPI, pair);
-
-    do {
-      const {bars, next_page_token} = await this.#bars.getPage(pair, {isCrypto, pageToken, request});
-      for (const symbolBars of Object.values(bars)) {
-        symbolBars.forEach(bar => {
-          candles.push(AlpacaBrokerMapper.toCandle(bar, pair, request.intervalInMillis));
-        });
-      }
-      pageToken = next_page_token;
-    } while (pageToken);
-
-    return candles;
+    return readAlpacaCandles(this.#bars, pair, isCrypto, request);
   }
 
   /**
@@ -81,32 +66,7 @@ export class AlpacaMarketData extends MarketDataSource {
 
   protected override async getNewestCandles(pair: TradingPair, intervalInMillis: number): Promise<Candle[]> {
     const isCrypto = await isAlpacaCryptoSymbol(this.#alpacaAPI, pair);
-    const symbol = createAlpacaSymbol(pair, isCrypto);
-    const {bars} = await this.#bars.getLatest(symbol, isCrypto);
-
-    const latestBar = bars[symbol];
-    if (!latestBar) {
-      throw new Error(`Alpaca returned no latest bar for "${symbol}"`);
-    }
-
-    /*
-     * The bars/latest endpoint only dates the newest 1-minute bar, so the window is aligned to the
-     * requested interval here. Two intervals of it rather than one: Alpaca serves the bar that is
-     * still forming, and a window holding only that bar would send the caller back for another
-     * request to reach the newest closed one.
-     */
-    const latestBarStart = new Date(latestBar.t).getTime();
-    const candles = await this.getCandles(pair, {
-      intervalInMillis,
-      startTimeFirstCandle: new Date(latestBarStart - intervalInMillis * 2).toISOString(),
-      startTimeLastCandle: new Date(latestBarStart).toISOString(),
-    });
-
-    if (candles.length === 0) {
-      throw new Error(`Alpaca returned no candles for ${pair.asString('/')}.`);
-    }
-
-    return [...candles].sort((a, b) => a.openTimeInMillis - b.openTimeInMillis);
+    return readNewestAlpacaCandles(this.#bars, pair, isCrypto, intervalInMillis);
   }
 
   /**
@@ -122,32 +82,10 @@ export class AlpacaMarketData extends MarketDataSource {
     count: number,
     intervalInMillis: number
   ): Promise<Map<string, Candle[]>> {
-    const byPair = new Map(
-      pairs.filter(pair => pair.counter === 'USD').map(pair => [createAlpacaSymbol(pair, false), pair])
-    );
-    const symbols = [...byPair.keys()];
-    const [firstSymbol] = symbols;
-    if (count <= 0 || firstSymbol === undefined) {
-      return super.getRecentCandlesForPairs(pairs, count, intervalInMillis);
-    }
-
-    const bySymbol = await this.#bars.getForPairs(byPair, {count, feedSymbol: firstSymbol, intervalInMillis});
-
-    const nowInMillis = Date.now();
-    for (const [key, candles] of bySymbol) {
-      const sorted = [...candles].sort((a, b) => a.openTimeInMillis - b.openTimeInMillis);
-      const newest = sorted.at(-1);
-      /* The endpoint serves the bar that is still being built, which no public accessor may return. */
-      const closed = newest && this.isForming(newest, intervalInMillis, nowInMillis) ? sorted.slice(0, -1) : sorted;
-      bySymbol.set(key, closed.slice(-count));
-    }
-
-    const missed = pairs.filter(pair => !bySymbol.has(pair.asString('/')));
-    for (const [key, candles] of await super.getRecentCandlesForPairs(missed, count, intervalInMillis)) {
-      bySymbol.set(key, candles);
-    }
-
-    return bySymbol;
+    const isForming = (candle: Candle, nowInMillis: number) => this.isForming(candle, intervalInMillis, nowInMillis);
+    const found = await readRecentStockCandles(this.#bars, pairs, {count, intervalInMillis, isForming});
+    const missed = pairs.filter(pair => !found.has(pair.asString('/')));
+    return new Map([...found, ...(await super.getRecentCandlesForPairs(missed, count, intervalInMillis))]);
   }
 
   /**
@@ -158,30 +96,15 @@ export class AlpacaMarketData extends MarketDataSource {
     const topicId = randomUUID();
     const isCrypto = await isAlpacaCryptoSymbol(this.#alpacaAPI, pair);
     const symbol = createAlpacaSymbol(pair, isCrypto);
-    const source = isCrypto
-      ? AlpacaMarketData.CRYPTO_STREAM_SOURCE
-      : (await this.#bars.resolveStockFeed(symbol)) === 'sip'
-        ? AlpacaMarketData.STOCK_STREAM_SOURCE_SIP
-        : AlpacaMarketData.STOCK_STREAM_SOURCE_IEX;
+    const source = await resolveStreamSource(this.#bars, symbol, isCrypto);
     signal.throwIfAborted();
-    const cb = new CandleBatcher(intervalInMillis);
-    const smallestInterval = ms('1m');
-
-    const subscription = subscribeToBars(this.#credentials, source, symbol, message => {
-      const isNewer = new Date(message.t).getTime() > new Date(openTimeInISO).getTime();
-      if (!isNewer) {
-        return;
-      }
-      const candle = AlpacaBrokerMapper.toCandle(message, pair, smallestInterval);
-      if (intervalInMillis === smallestInterval) {
-        this.emit(topicId, candle);
-        return;
-      }
-      const batchedCandle = cb.addToBatch(candle);
-      if (batchedCandle) {
-        this.emit(topicId, batchedCandle);
-      }
+    const forward = createBarForwarder({
+      emit: candle => this.emit(topicId, candle),
+      intervalInMillis,
+      openTimeInISO,
+      pair,
     });
+    const subscription = subscribeToBars(this.#credentials, source, symbol, forward);
 
     return this.#candleTopics.watch(topicId, subscription, signal);
   }

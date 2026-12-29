@@ -14,7 +14,3 @@ export const IbkrGatewayLauncher = {
     throw new Error('The IBKR gateway cannot be launched in a browser.');
   },
 };
-
-export function toIbkrGatewayLauncher(): undefined {
-  return undefined;
-}

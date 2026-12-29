@@ -1,6 +1,3 @@
-import axios from 'axios';
-import axiosRetry from 'axios-retry';
-import {ms} from 'ms';
 import {AccountSchema} from './schema/AccountSchema.js';
 import {AssetSchema} from './schema/AssetSchema.js';
 import {BarsResponseSchema, LatestBarsResponseSchema} from './schema/BarSchema.js';
@@ -9,11 +6,9 @@ import {NewsResponseSchema} from './schema/NewsSchema.js';
 import {OrderCommitmentSchema, OrderSchema, type AlpacaAssetClass} from './schema/OrderSchema.js';
 import {PositionSchema} from './schema/PositionSchema.js';
 import {readOrderResponse} from '../../AmbiguousOrderError.js';
-import {simplifyError} from '../../../util/simplifyError.js';
-import {SimplifiedHttpError} from '../../../util/SimplifiedHttpError.js';
 import {SnapshotsResponseSchema} from './schema/SnapshotSchema.js';
 import {z} from 'zod';
-import {shouldRetryAlpacaRequest} from './shouldRetryAlpacaRequest.js';
+import {createAlpacaClient, undefinedWhenMissing} from './alpacaHttp.js';
 
 export class AlpacaAPI {
   /**
@@ -27,37 +22,14 @@ export class AlpacaAPI {
   readonly #dataClient;
 
   constructor(options: {apiKey: string; apiSecret: string; usePaperTrading: boolean}) {
-    const headers = {
-      'APCA-API-KEY-ID': options.apiKey,
-      'APCA-API-SECRET-KEY': options.apiSecret,
-    };
-
-    const retryConfig: Parameters<typeof axiosRetry>[1] = {
-      retries: 20,
-      retryCondition: shouldRetryAlpacaRequest,
-      retryDelay: retryCount => {
-        return retryCount * ms('1s');
-      },
-    };
-
-    this.#tradingClient = axios.create({
-      baseURL: options.usePaperTrading ? 'https://paper-api.alpaca.markets' : 'https://api.alpaca.markets',
-      headers,
-    });
-    axiosRetry(this.#tradingClient, retryConfig);
-    simplifyError(this.#tradingClient);
-
+    const host = options.usePaperTrading ? 'https://paper-api.alpaca.markets' : 'https://api.alpaca.markets';
+    this.#tradingClient = createAlpacaClient(host, options);
     /*
      * Paper and live accounts read market data from the same host. The sandbox data host is for
      * Broker API partners and rejects Trading API keys with a 401.
      * @see https://docs.alpaca.markets/us/docs/historical-api
      */
-    this.#dataClient = axios.create({
-      baseURL: 'https://data.alpaca.markets',
-      headers,
-    });
-    axiosRetry(this.#dataClient, retryConfig);
-    simplifyError(this.#dataClient);
+    this.#dataClient = createAlpacaClient('https://data.alpaca.markets', options);
   }
 
   /** @see https://docs.alpaca.markets/reference/get-v2-clock */
@@ -166,17 +138,11 @@ export class AlpacaAPI {
    * @see https://docs.alpaca.markets/us/reference/getorderbyclientorderid
    */
   async getOrderByClientOrderId(clientOrderId: string) {
-    try {
-      const response = await this.#tradingClient.get('/v2/orders:by_client_order_id', {
-        params: {client_order_id: clientOrderId},
-      });
-      return OrderSchema.parse(response.data);
-    } catch (error) {
-      if (error instanceof SimplifiedHttpError && error.status === 404) {
-        return undefined;
-      }
-      throw error;
-    }
+    return undefinedWhenMissing(
+      this.#tradingClient
+        .get('/v2/orders:by_client_order_id', {params: {client_order_id: clientOrderId}})
+        .then(response => OrderSchema.parse(response.data))
+    );
   }
 
   /** @see https://docs.alpaca.markets/reference/deleteorderbyorderid */

@@ -1,8 +1,8 @@
 import axios, {type AxiosDefaults, type AxiosInstance} from 'axios';
 import {z} from 'zod';
 import {retry} from '../../../util/retry.js';
-import {readOrderResponse} from '../../AmbiguousOrderError.js';
-import {nextQuantityPrecision, truncateToPrecision} from './quantityPrecision.js';
+import {collectPages, pageRequest} from './pages.js';
+import {Trading212OrderSender} from './Trading212OrderSender.js';
 import {simplifyError} from '../../../util/simplifyError.js';
 import {AccountCashSchema, AccountInfoSchema} from './schema/AccountSchema.js';
 import {TransactionPageSchema, type Transaction} from './schema/TransactionSchema.js';
@@ -22,8 +22,6 @@ import {
 } from './schema/OrderSchema.js';
 import {EquityPositionSchema, PositionSchema} from './schema/PositionSchema.js';
 
-/** Trading212 throttles order placement to one request every two seconds, 429 beyond it. */
-const ORDER_THROTTLE_MS = 2_000;
 const URL = {
   ACCOUNT_CASH: '/api/v0/equity/account/cash',
   ACCOUNT_INFO: '/api/v0/equity/account/info',
@@ -53,8 +51,7 @@ export class Trading212API {
   static readonly URL_DEMO = 'https://demo.trading212.com';
 
   readonly #httpClient: AxiosInstance;
-  /** When each order endpoint last refused an order: a refusal uses up the throttle like a placement does. */
-  readonly #refusedAt = new Map<string, number>();
+  readonly #orders: Trading212OrderSender;
 
   constructor(options: {apiKey: string; apiSecret: string; usePaperTrading: boolean}) {
     this.#httpClient = axios.create({
@@ -69,6 +66,7 @@ export class Trading212API {
     });
 
     simplifyError(this.#httpClient);
+    this.#orders = new Trading212OrderSender(this.#httpClient);
   }
 
   get defaults(): AxiosDefaults {
@@ -138,52 +136,14 @@ export class Trading212API {
     await this.#httpClient.delete(`${URL.ORDERS}/${id}`);
   }
 
-  /** Trading212 has no client order id to deduplicate a second POST. */
-  async #postOrder(
-    url: string,
-    order: PlaceMarketOrderRequest | PlaceLimitOrderRequest | PlaceStopOrderRequest | PlaceStopLimitOrderRequest
-  ) {
-    const context = {operation: `Trading212 order for ${order.ticker}`};
-    let attempt = order;
-
-    for (;;) {
-      const wait = (this.#refusedAt.get(url) ?? 0) + ORDER_THROTTLE_MS - Date.now();
-      if (wait > 0) {
-        await new Promise(resolve => setTimeout(resolve, wait));
-      }
-      try {
-        return await readOrderResponse(this.#httpClient.post(url, attempt), OrderSchema, context);
-      } catch (error) {
-        this.#refusedAt.set(url, Date.now());
-        /*
-         * The quantity carried more decimals than this instrument allows. Sending it again is safe
-         * because `readOrderResponse` rethrows only the venue's own refusal, which it answered
-         * without acting; every other outcome arrives as an `AmbiguousOrderError` instead.
-         */
-        const precision = nextQuantityPrecision(error, attempt.quantity);
-        if (precision === undefined) {
-          throw error;
-        }
-
-        const quantity = truncateToPrecision(attempt.quantity, precision);
-        // An unchanged quantity would only be refused again, and an empty one would guard nothing.
-        if (quantity === attempt.quantity || quantity === 0) {
-          throw error;
-        }
-
-        attempt = {...attempt, quantity};
-      }
-    }
-  }
-
   /** @see https://t212public-api-docs.redoc.ly/#operation/placeMarketOrder */
   async placeMarketOrder(request: PlaceMarketOrderRequest) {
-    return this.#postOrder(URL.ORDERS_MARKET, PlaceMarketOrderRequestSchema.parse(request));
+    return this.#orders.post(URL.ORDERS_MARKET, PlaceMarketOrderRequestSchema.parse(request));
   }
 
   /** @see https://t212public-api-docs.redoc.ly/#operation/placeLimitOrder */
   async placeLimitOrder(request: PlaceLimitOrderRequest) {
-    return this.#postOrder(URL.ORDERS_LIMIT, PlaceLimitOrderRequestSchema.parse(request));
+    return this.#orders.post(URL.ORDERS_LIMIT, PlaceLimitOrderRequestSchema.parse(request));
   }
 
   /**
@@ -193,7 +153,7 @@ export class Trading212API {
    * @see https://docs.trading212.com/api/orders/placestoporder_1
    */
   async placeStopOrder(request: PlaceStopOrderRequest) {
-    return this.#postOrder(URL.ORDERS_STOP, PlaceStopOrderRequestSchema.parse(request));
+    return this.#orders.post(URL.ORDERS_STOP, PlaceStopOrderRequestSchema.parse(request));
   }
 
   /**
@@ -203,7 +163,7 @@ export class Trading212API {
    * @see https://docs.trading212.com/api/orders/placestoplimitorder
    */
   async placeStopLimitOrder(request: PlaceStopLimitOrderRequest) {
-    return this.#postOrder(URL.ORDERS_STOP_LIMIT, PlaceStopLimitOrderRequestSchema.parse(request));
+    return this.#orders.post(URL.ORDERS_STOP_LIMIT, PlaceStopLimitOrderRequestSchema.parse(request));
   }
 
   /**
@@ -234,15 +194,8 @@ export class Trading212API {
    */
   @retry({delayMs: 60_000})
   async getHistoryOrdersPage(options?: {nextPath?: string | undefined; ticker?: string | undefined}) {
-    if (options?.nextPath) {
-      const response = await this.#httpClient.get(options.nextPath);
-      return HistoryOrderPageSchema.parse(response.data);
-    }
-    const params: Record<string, string> = {limit: '50'};
-    if (options?.ticker) {
-      params.ticker = options.ticker;
-    }
-    const response = await this.#httpClient.get(URL.HISTORY_ORDERS, {params});
+    const params = {limit: '50', ticker: options?.ticker};
+    const response = await this.#httpClient.get(...pageRequest(URL.HISTORY_ORDERS, params, options?.nextPath));
     return HistoryOrderPageSchema.parse(response.data);
   }
 
@@ -254,11 +207,8 @@ export class Trading212API {
    */
   @retry({delayMs: 60_000})
   async getTransactionsPage(options?: {nextPath?: string | undefined}) {
-    if (options?.nextPath) {
-      const response = await this.#httpClient.get(options.nextPath);
-      return TransactionPageSchema.parse(response.data);
-    }
-    const response = await this.#httpClient.get(URL.HISTORY_TRANSACTIONS, {params: {limit: '50'}});
+    const request = pageRequest(URL.HISTORY_TRANSACTIONS, {limit: '50'}, options?.nextPath);
+    const response = await this.#httpClient.get(...request);
     return TransactionPageSchema.parse(response.data);
   }
 
@@ -273,19 +223,7 @@ export class Trading212API {
    * @see https://t212public-api-docs.redoc.ly/#operation/transactions
    */
   async getTransactions(options?: {maxPages?: number}): Promise<Transaction[]> {
-    const maxPages = options?.maxPages ?? 20;
-    const items: Transaction[] = [];
-    let nextPath: string | undefined = undefined;
-    let pages = 0;
-
-    do {
-      const page = await this.getTransactionsPage({nextPath});
-      items.push(...page.items);
-      nextPath = page.nextPagePath ?? undefined;
-      pages += 1;
-    } while (nextPath && pages < maxPages);
-
-    return items;
+    return collectPages(nextPath => this.getTransactionsPage({nextPath}), options?.maxPages ?? 20);
   }
 
   /**
@@ -296,15 +234,6 @@ export class Trading212API {
    * @see https://t212public-api-docs.redoc.ly/#operation/orders_1
    */
   async getHistoryOrders(ticker?: string): Promise<HistoryOrder[]> {
-    const items: HistoryOrder[] = [];
-    let nextPath: string | undefined = undefined;
-
-    do {
-      const page = await this.getHistoryOrdersPage({nextPath, ticker});
-      items.push(...page.items);
-      nextPath = page.nextPagePath ?? undefined;
-    } while (nextPath);
-
-    return items;
+    return collectPages(nextPath => this.getHistoryOrdersPage({nextPath, ticker}));
   }
 }

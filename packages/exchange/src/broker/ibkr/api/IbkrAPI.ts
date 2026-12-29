@@ -1,5 +1,4 @@
-import axios, {type AxiosDefaults, type AxiosInstance} from 'axios';
-import {Agent} from 'node:https';
+import type {AxiosDefaults, AxiosInstance} from 'axios';
 import {z} from 'zod';
 import {retry} from '../../../util/retry.js';
 import {readOrderResponse} from '../../AmbiguousOrderError.js';
@@ -17,6 +16,7 @@ import {IbkrLiveOrdersResponseSchema, IbkrOrderPreviewSchema, type IbkrOrderRequ
 import {IbkrOrderSubmitResponseSchema} from './schema/OrderSubmitSchema.js';
 import {IbkrAuthStatusSchema, IbkrTickleSchema} from './schema/SessionSchema.js';
 import {IbkrTradesResponseSchema} from './schema/TradeSchema.js';
+import {createIbkrHttpClient, isLoopback} from './createIbkrHttpClient.js';
 import {URL} from './ibkrEndpoints.js';
 
 /**
@@ -45,20 +45,7 @@ export class IbkrAPI {
 
   readonly #httpClient: AxiosInstance;
 
-  /**
-   * Whether a gateway address is this machine, and so reachable without crossing a network where
-   * a certificate would be the only thing proving who answered.
-   */
-  static isLoopback(gatewayUrl: string): boolean {
-    try {
-      // `globalThis.URL` because this module's own `URL` constant of endpoint paths shadows it.
-      const {hostname} = new globalThis.URL(gatewayUrl);
-      return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]' || hostname === '::1';
-    } catch {
-      // An address that will not parse is not one that can be shown to be local.
-      return false;
-    }
-  }
+  static readonly isLoopback = isLoopback;
 
   constructor(options?: {
     gatewayUrl?: string | undefined;
@@ -72,28 +59,7 @@ export class IbkrAPI {
      */
     waitForSession?: (() => Promise<void>) | undefined;
   }) {
-    const gatewayUrl = options?.gatewayUrl ?? IbkrAPI.URL_GATEWAY;
-
-    this.#httpClient = axios.create({
-      baseURL: gatewayUrl,
-      /*
-       * The gateway generates its own certificate for `localhost`, so a loopback connection has no
-       * chain to verify against and verification has to be off. Anywhere else it stays on: a
-       * remote gateway crosses a network, and skipping verification there would leave the session
-       * open to anyone able to answer in its place. Scoped to this client rather than set
-       * process-wide, which would disable verification for every other broker too.
-       */
-      httpsAgent: new Agent({rejectUnauthorized: !IbkrAPI.isLoopback(gatewayUrl)}),
-    });
-
-    const waitForSession = options?.waitForSession;
-    if (waitForSession) {
-      this.#httpClient.interceptors.request.use(async config => {
-        await waitForSession();
-        return config;
-      });
-    }
-
+    this.#httpClient = createIbkrHttpClient(options?.gatewayUrl ?? IbkrAPI.URL_GATEWAY, options?.waitForSession);
     const bridge = new BridgeRecovery(this.#httpClient, () => this.initSession());
 
     /*
@@ -207,9 +173,7 @@ export class IbkrAPI {
   /** @see https://www.interactivebrokers.com/docs/web-api/api-reference/trading/order-management */
   @retry()
   async getLiveOrders(filters?: string) {
-    const response = await this.#httpClient.get(URL.ORDERS, {
-      params: filters ? {filters} : undefined,
-    });
+    const response = await this.#httpClient.get(URL.ORDERS, {params: {filters}});
     return IbkrLiveOrdersResponseSchema.parse(response.data);
   }
 
@@ -287,7 +251,7 @@ export class IbkrAPI {
         conid: options.conid,
         outsideRth: options.outsideRth ?? false,
         period: options.period,
-        ...(options.startTime ? {startTime: options.startTime} : {}),
+        startTime: options.startTime,
       },
     });
     return IbkrHistoryResponseSchema.parse(response.data);

@@ -5,9 +5,11 @@ import {MarketDataSource} from '../MarketDataSource.js';
 import {MAX_SESSION_MS, closesOnItsOpeningDate, isSessionBarForming} from '../sessionBar.js';
 import type {TradingPair} from '../TradingPair.js';
 import {IbkrAPI} from './api/IbkrAPI.js';
+import {createIbkrCandlePoll} from './createIbkrCandlePoll.js';
+import {readIbkrBars, requireBars, withinWindow, type IbkrBarWindow} from './ibkrBars.js';
 import {BAR_SIZES, toBarSize, toPeriod, toStartTime} from './ibkrHistoryWindow.js';
-import {IbkrBrokerMapper} from './IbkrBrokerMapper.js';
 import {IbkrConidResolver} from './IbkrConidResolver.js';
+import {PollTimers} from './PollTimers.js';
 
 /**
  * Candles from IBKR's own history endpoint, so a strategy needs no second data provider.
@@ -38,7 +40,7 @@ export class IbkrMarketData extends MarketDataSource {
 
   readonly #api: IbkrAPI;
   readonly #conids: IbkrConidResolver;
-  readonly #watchers = new Map<string, NodeJS.Timeout[]>();
+  readonly #polls = new PollTimers();
 
   constructor(options?: {api?: IbkrAPI; conids?: IbkrConidResolver; gatewayUrl?: string | undefined}) {
     super();
@@ -73,7 +75,7 @@ export class IbkrMarketData extends MarketDataSource {
      * IBKR serves whole sessions, so a window that starts mid-session comes back with bars on
      * either side of it. The caller asked for a closed range of opening times.
      */
-    return bars.filter(candle => candle.openTimeInMillis >= fromInMillis && candle.openTimeInMillis <= toInMillis);
+    return withinWindow(bars, fromInMillis, toInMillis);
   }
 
   /** @see {@link MAX_SESSION_MS} */
@@ -121,11 +123,7 @@ export class IbkrMarketData extends MarketDataSource {
       period: IbkrMarketData.toPeriod(intervalInMillis * 3),
     });
 
-    if (bars.length === 0) {
-      throw new Error(`IBKR returned no ${intervalInMillis} ms candles for ${pair.asString('/')}.`);
-    }
-
-    return bars;
+    return requireBars(bars, pair, intervalInMillis);
   }
 
   /** @see {@link IbkrMarketData.isForming} */
@@ -141,104 +139,34 @@ export class IbkrMarketData extends MarketDataSource {
    */
   async watchCandles(pair: TradingPair, intervalInMillis: number, openTimeInISO: string): Promise<string> {
     const topicId = randomUUID();
-    const fromInMillis = new Date(openTimeInISO).getTime();
-    let lastEmittedInMillis = fromInMillis - 1;
-
-    const poll = async () => {
-      const bars = await this.#getBars(pair, intervalInMillis, {
-        period: IbkrMarketData.toPeriod(intervalInMillis * 2),
-      });
-
-      const now = Date.now();
-      const fresh = bars
-        .filter(candle => candle.openTimeInMillis > lastEmittedInMillis)
-        .filter(candle => !IbkrMarketData.isForming(candle, intervalInMillis, now))
-        .sort((left, right) => left.openTimeInMillis - right.openTimeInMillis);
-
-      for (const candle of fresh) {
-        lastEmittedInMillis = candle.openTimeInMillis;
-        this.emit(topicId, candle);
-      }
-    };
+    const poll = createIbkrCandlePoll({
+      emit: candle => this.emit(topicId, candle),
+      fromInMillis: new Date(openTimeInISO).getTime(),
+      intervalInMillis,
+      read: () => this.#getBars(pair, intervalInMillis, {period: IbkrMarketData.toPeriod(intervalInMillis * 2)}),
+    });
 
     const pollIntervalMs = Math.min(
       IbkrMarketData.MAX_POLL_INTERVAL_MS,
       Math.max(IbkrMarketData.MIN_POLL_INTERVAL_MS, intervalInMillis)
     );
 
-    /*
-     * Chained rather than `setInterval`, so a tick never begins while the previous poll is still
-     * awaiting `getHistory`. That call retries indefinitely by default, so with the gateway down
-     * every overlapping tick would add another retry loop that `unwatchCandles` cannot reach, and
-     * a transient error must not kill the timer or the feed stops silently.
-     */
-    const scheduleNext = () => {
-      if (!this.#watchers.has(topicId)) {
-        return;
-      }
-      this.#watchers.set(topicId, [
-        setTimeout(
-          () =>
-            void poll()
-              .catch(() => undefined)
-              .finally(scheduleNext),
-          pollIntervalMs
-        ),
-      ]);
-    };
-
-    /*
-     * The first poll is scheduled rather than awaited, because a caller can only attach a listener
-     * once it holds the topic id. Awaiting it here emitted the bars that had closed since
-     * `openTimeInISO` into an empty emitter, losing them on every subscription.
-     */
-    this.#watchers.set(topicId, [
-      setTimeout(
-        () =>
-          void poll()
-            .catch(() => undefined)
-            .finally(scheduleNext),
-        0
-      ),
-    ]);
+    this.#polls.start(topicId, poll, pollIntervalMs);
 
     return topicId;
   }
 
   unwatchCandles(topicId: string): void {
-    for (const timer of this.#watchers.get(topicId) ?? []) {
-      clearTimeout(timer);
-    }
-    this.#watchers.delete(topicId);
-
+    this.#polls.stop(topicId);
     this.removeAllListeners(topicId);
   }
 
   disconnect(): void {
-    for (const timers of this.#watchers.values()) {
-      for (const timer of timers) {
-        clearTimeout(timer);
-      }
-    }
-    this.#watchers.clear();
+    this.#polls.stopAll();
     this.removeAllListeners();
   }
 
-  async #getBars(
-    pair: TradingPair,
-    intervalInMillis: number,
-    window: {period: string; startTime?: Date}
-  ): Promise<Candle[]> {
-    const conid = await this.#conids.getConid(pair);
-    const history = await this.#api.getHistory({
-      bar: IbkrMarketData.toBarSize(intervalInMillis),
-      conid,
-      period: window.period,
-      ...(window.startTime ? {startTime: IbkrMarketData.toStartTime(window.startTime)} : {}),
-    });
-
-    return (history.data ?? []).map(bar =>
-      IbkrBrokerMapper.toCandle(bar, pair, intervalInMillis, history.volumeFactor ?? 1)
-    );
+  #getBars(pair: TradingPair, intervalInMillis: number, window: IbkrBarWindow): Promise<Candle[]> {
+    return readIbkrBars(this.#api, this.#conids, pair, intervalInMillis, window);
   }
 }

@@ -4,6 +4,9 @@ import {Trading212OrderStatus} from './api/schema/OrderSchema.js';
 
 export const isFill = (item: HistoryOrder) => item.order.status === Trading212OrderStatus.FILLED && item.fill;
 
+/** A fill that can be reported under the order it belongs to. */
+export const isIdentifiedFill = (item: HistoryOrder) => item.order.id != null && isFill(item);
+
 /** How many pages of an instrument's history are read for the outcome of an order that stopped working. */
 const HISTORY_PAGES = 3;
 

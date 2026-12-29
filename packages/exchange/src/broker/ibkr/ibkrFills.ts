@@ -1,6 +1,8 @@
 import Big from 'big.js';
 import type {Fill} from '../Broker.js';
+import type {TradingPair} from '../TradingPair.js';
 import type {IbkrTrade} from './api/schema/TradeSchema.js';
+import {IbkrBrokerMapper} from './IbkrBrokerMapper.js';
 
 /**
  * What makes one execution distinct from the next, so a re-poll of the same trade is not reported
@@ -71,4 +73,13 @@ export function mergeFills(fills: Fill[]): Fill | undefined {
     price: size.gt(0) ? notional.div(size).toString() : first.price,
     size: size.toString(),
   };
+}
+
+/** One contract's executions, newest first. */
+export function toIbkrFills(trades: readonly IbkrTrade[], conid: number, pair: TradingPair, feeAsset: string): Fill[] {
+  return trades
+    .filter(trade => Number(trade.conid) === conid)
+    .map(trade => IbkrBrokerMapper.toFill(trade, pair, feeAsset))
+    .filter((fill): fill is Fill => fill !== undefined)
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 }
