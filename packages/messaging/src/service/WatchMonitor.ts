@@ -5,6 +5,7 @@ import {Account} from '../database/models/Account.js';
 import type {WatchAttributes} from '../database/models/Watch.js';
 import {Watch} from '../database/models/Watch.js';
 import {logger} from '../logger.js';
+import {formatPriceAlert} from './formatPriceAlert.js';
 import type {PlatformDispatcher} from './PlatformDispatcher.js';
 
 interface Subscription {
@@ -172,21 +173,6 @@ export class WatchMonitor {
   }
 
   async #sendAlert(watch: WatchAttributes, currentPrice: number): Promise<void> {
-    const {counter} = TradingPair.fromString(watch.pair, ',');
-
-    const dirSymbol = watch.thresholdDirection === 'up' ? '+' : '-';
-    const thresholdDisplay =
-      watch.thresholdType === 'percent'
-        ? `${dirSymbol}${watch.thresholdValue}%`
-        : `${dirSymbol}${watch.thresholdValue} ${counter}`;
-
-    const baselinePrice = parseFloat(watch.baselinePrice);
-    const diff = currentPrice - baselinePrice;
-    const diffPercent = ((diff / baselinePrice) * 100).toFixed(2);
-    const diffDisplay = `${diff >= 0 ? '+' : ''}${diff.toFixed(2)} ${counter} (${diff >= 0 ? '+' : ''}${diffPercent}%)`;
-
-    const message = `Price Alert Triggered!\n\nPair: ${watch.pair}\nBaseline: ${watch.baselinePrice} ${counter}\nAlert price: ${watch.alertPrice} ${counter}\nCurrent: ${currentPrice} ${counter}\nDiff: ${diffDisplay}\nThreshold: ${thresholdDisplay}\n\nThis watch has been automatically removed.`;
-
-    await this.#dispatcher.sendToAccount(watch.accountId, message);
+    await this.#dispatcher.sendToAccount(watch.accountId, formatPriceAlert(watch, currentPrice));
   }
 }

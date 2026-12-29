@@ -1,23 +1,15 @@
-import {IbkrBroker, OrderSide, OrderType, type Broker, type Fill} from '@typedtrader/exchange';
+import {IbkrBroker, type Fill} from '@typedtrader/exchange';
 import {getAccountBrokerClient} from '../broker/getAccountBrokerClient.js';
 import {Account, type AccountAttributes} from '../database/models/Account.js';
 import {logger} from '../logger.js';
+import {type FillBroker, listenForStopFills} from './listenForStopFills.js';
 import type {Notifier} from './Notifier.js';
-
-/** What the reporter needs of a broker: its fills, and the errors of watching them. */
-type FillBroker = Pick<Broker, 'unwatchOrders' | 'watchOrders'> & {
-  off(event: string, listener: Parameters<Broker['off']>[1]): unknown;
-  on(event: string, listener: Parameters<Broker['on']>[1]): unknown;
-};
 
 /** How often the accounts are read again, so one added, removed or given new keys is followed. */
 const SYNC_INTERVAL_MS = 5 * 60_000;
 
 /** An edit may change the key, the secret or both, and either means watching under the new ones. */
 const credentialsOf = (account: AccountAttributes) => `${account.apiKey}:${account.apiSecret}`;
-
-const isStopSale = (fill: Fill) =>
-  fill.side === OrderSide.SELL && (fill.orderType === OrderType.STOP || fill.orderType === OrderType.STOP_LIMIT);
 
 /**
  * Watches the fills of every account, whoever placed the order, a strategy or its owner by hand, and
@@ -109,7 +101,10 @@ export class StopFillReporter {
       try {
         const current = this.#starting.get(id) === pending && this.#accounts().find(each => each.id === id);
         if (current && credentialsOf(current) === pending.credentials) {
-          this.#watching.set(id, {...pending, stop: this.#listen(account, broker, topic)});
+          this.#watching.set(id, {
+            ...pending,
+            stop: listenForStopFills(account, {broker, onStopFill: fill => this.#report(account, fill), topic}),
+          });
         }
       } finally {
         if (this.#starting.get(id) !== pending || !this.#watching.has(id)) {
@@ -123,25 +118,6 @@ export class StopFillReporter {
         this.#starting.delete(id);
       }
     }
-  }
-
-  #listen(account: AccountAttributes, broker: FillBroker, topic: string): () => void {
-    const heard = (fill: Fill) => {
-      if (isStopSale(fill)) {
-        this.#report(account, fill).catch((error: unknown) =>
-          logger.error({accountId: account.id, err: error}, 'Reporting a stop fill failed')
-        );
-      }
-    };
-    // A poll that failed is retried by the broker; heard here, it does not end the process.
-    const failed = (error: unknown) => logger.warn({accountId: account.id, err: error}, 'Watching fills failed');
-    broker.on(topic, heard);
-    broker.on('error', failed);
-    return () => {
-      broker.unwatchOrders(topic);
-      broker.off(topic, heard);
-      broker.off('error', failed);
-    };
   }
 
   async #report(watched: AccountAttributes, fill: Fill): Promise<void> {

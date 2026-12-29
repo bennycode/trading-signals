@@ -1,20 +1,10 @@
-import Big from 'big.js';
-import {ms} from 'ms';
 import {TradingPair} from '@typedtrader/exchange';
-import {getAccountBrokerClient} from '../../broker/getAccountBrokerClient.js';
-import {Account} from '../../database/models/Account.js';
-import {Watch} from '../../database/models/Watch.js';
-import {assertInterval} from '../../validation/assertInterval.js';
 import {parseThreshold} from '../../validation/parseThreshold.js';
 import {logger} from '../../logger.js';
 import type {WatchMonitor} from '../../service/index.js';
-import {
-  inlineKeyboard,
-  waitForTextOrCancel,
-  type InlineButton,
-  type WizardContext,
-  type WizardConversation,
-} from './shared.js';
+import {accountChoices, accountKeyboard, pickedValue} from './accountPicker.js';
+import {createWatch} from './createWatch.js';
+import {inlineKeyboard, waitForTextOrCancel, type WizardContext, type WizardConversation} from './shared.js';
 
 export interface WatchAddWizardArgs {
   userId: string;
@@ -28,25 +18,17 @@ export function makeWatchAddWizard(deps: {watchMonitor: () => WatchMonitor | und
     ctx: WizardContext,
     args: WatchAddWizardArgs
   ): Promise<void> {
-    const accounts = await conversation.external(() =>
-      Account.findByUserId(args.userId).map(a => ({exchange: a.exchange, id: a.id, isPaper: a.isPaper, name: a.name}))
-    );
+    const accounts = await conversation.external(() => accountChoices(args.userId));
     if (accounts.length === 0) {
       await ctx.reply('No account found. Use /accountAdd first.');
       return;
     }
 
-    const accountButtons: InlineButton[][] = accounts.map(a => [
-      {callback_data: `watchadd:acc:${a.id}`, text: `${a.name} (${a.exchange}${a.isPaper ? ' paper' : ''})`},
-    ]);
-    await ctx.reply('Pick an account:', inlineKeyboard(accountButtons));
+    await ctx.reply('Pick an account:', accountKeyboard(accounts, 'watchadd:acc:'));
 
     const accountCb = await conversation.waitForCallbackQuery(accounts.map(a => `watchadd:acc:${a.id}`));
     await accountCb.answerCallbackQuery();
-    const accountId = Number.parseInt(
-      typeof accountCb.match === 'string' ? (accountCb.match.split(':')[2] ?? '') : '',
-      10
-    );
+    const accountId = Number.parseInt(pickedValue(accountCb.match), 10);
 
     await accountCb.editMessageText('Send a trading pair (e.g. SHOP,USD):');
     const pairResp = await waitForTextOrCancel(conversation, ctx);
@@ -116,49 +98,9 @@ export function makeWatchAddWizard(deps: {watchMonitor: () => WatchMonitor | und
 
     await ctx.reply('Creating watch…');
 
-    const result = await conversation.external(async () => {
-      try {
-        const account = Account.findByPk(accountId);
-        if (!account || account.userId !== args.userId) {
-          return {error: 'Account not found.', ok: false as const};
-        }
-        const client = getAccountBrokerClient(account);
-        const smallestInterval = client.getSmallestInterval();
-        const intervalMs = assertInterval(interval ?? '');
-        if (intervalMs < smallestInterval) {
-          return {
-            error: `Minimum interval for ${account.exchange} is ${ms(smallestInterval, {long: true})}.`,
-            ok: false as const,
-          };
-        }
-        const candle = await client.getLatestCandle(pair, smallestInterval);
-        const baselinePrice = candle.close;
-        const multiplier = new Big(direction === 'up' ? 1 : -1);
-        const alertPrice =
-          threshold.type === 'percent'
-            ? new Big(baselinePrice).times(new Big(1).plus(multiplier.times(threshold.value).div(100)))
-            : new Big(baselinePrice).plus(multiplier.times(threshold.value));
-        const watch = Watch.create({
-          accountId,
-          alertPrice: alertPrice.toString(),
-          baselinePrice: baselinePrice.toString(),
-          intervalMs,
-          pair: pairStr,
-          thresholdDirection: threshold.direction,
-          thresholdType: threshold.type,
-          thresholdValue: threshold.value.toString(),
-        });
-        return {alertPrice: alertPrice.toString(), baselinePrice, counter: pair.counter, ok: true as const, watch};
-      } catch (error) {
-        /*
-         * Log ONLY the message — axios errors carry the API key and secret
-         * in their headers.
-         */
-        const message = error instanceof Error ? error.message : 'Unknown error';
-        logger.error({message}, 'watchAdd wizard failed');
-        return {error: message, ok: false as const};
-      }
-    });
+    const result = await conversation.external(() =>
+      createWatch({accountId, direction, interval: interval ?? '', pair, pairStr, threshold, userId: args.userId})
+    );
 
     if (!result.ok) {
       await ctx.reply(`Error creating watch: ${result.error}`);

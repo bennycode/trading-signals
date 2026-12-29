@@ -1,11 +1,11 @@
 import {Bot} from 'grammy';
 import type {Context} from 'grammy';
 import {autoRetry} from '@grammyjs/auto-retry';
-import {conversations, createConversation} from '@grammyjs/conversations';
 import type {CommandHandler, MessageContext, MessagingPlatform, PlatformInfo} from './MessagingPlatform.js';
 import {markdownToTelegramHtml} from './telegramMarkdown.js';
 import {replyWithMarkdown} from './replyWithMarkdown.js';
 import {splitForTelegram} from './splitForTelegram.js';
+import {installWizards} from './installWizards.js';
 import {registerReportAddFlow} from './reportAddFlow.js';
 import {lowercaseCommandMiddleware} from './lowercaseCommandMiddleware.js';
 import type {AccountLifecycle} from '../service/index.js';
@@ -17,11 +17,7 @@ import {
   WATCH_ADD_WIZARD_ID,
   type WizardContext,
 } from './wizards/shared.js';
-import {makeAccountAddWizard} from './wizards/accountAddWizard.js';
-import {makeAccountEditWizard} from './wizards/accountEditWizard.js';
-import {makeWatchAddWizard} from './wizards/watchAddWizard.js';
-import {makeStrategyAddWizard} from './wizards/strategyAddWizard.js';
-import {TRADE_WIZARD_ID, tradeWizard} from './wizards/tradeWizard.js';
+import {TRADE_WIZARD_ID} from './wizards/tradeWizard.js';
 import {TRADE_COMMAND_NAMES, parseTradeCommandInput, type TradeCommandName} from './wizards/tradeCommand.js';
 
 const PLATFORM_PREFIX = 'telegram:';
@@ -92,45 +88,7 @@ export class TelegramPlatform implements MessagingPlatform {
       await next();
     });
 
-    /*
-     * Install @grammyjs/conversations plugin BEFORE any command handlers are
-     * registered. The `conversations()` middleware must run for every update
-     * so it can resume active sessions on subsequent callback_query updates,
-     * and `createConversation(...)` has to be visible to the command handler
-     * that calls `ctx.conversation.enter(...)`.
-     */
-    this.#bot.use(conversations());
-    /*
-     * parallel: true lets non-matching updates fall through to downstream
-     * middleware (our command handlers). Without it, typing /watchAdd during
-     * an active /accountAdd exchange-picker would be dropped, and the global
-     * /cancel command could never fire while any wizard was active.
-     */
-    this.#bot.use(createConversation(tradeWizard, {id: TRADE_WIZARD_ID, parallel: true}));
-    this.#bot.use(
-      createConversation(
-        makeAccountAddWizard(() => this.#lifecycle),
-        {id: ACCOUNT_ADD_WIZARD_ID, parallel: true}
-      )
-    );
-    this.#bot.use(
-      createConversation(
-        makeAccountEditWizard(() => this.#lifecycle),
-        {id: ACCOUNT_EDIT_WIZARD_ID, parallel: true}
-      )
-    );
-    this.#bot.use(
-      createConversation(makeWatchAddWizard({watchMonitor: () => this.#lifecycle?.watchMonitor}), {
-        id: WATCH_ADD_WIZARD_ID,
-        parallel: true,
-      })
-    );
-    this.#bot.use(
-      createConversation(makeStrategyAddWizard({strategyMonitor: () => this.#lifecycle?.strategyMonitor}), {
-        id: STRATEGY_ADD_WIZARD_ID,
-        parallel: true,
-      })
-    );
+    installWizards(this.#bot, () => this.#lifecycle);
 
     /*
      * Trade commands are Telegram-specific: they need inline keyboards and
