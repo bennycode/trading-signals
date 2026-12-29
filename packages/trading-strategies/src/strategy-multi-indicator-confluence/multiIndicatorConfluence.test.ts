@@ -1,6 +1,8 @@
 import {describe, expect, it} from 'vitest';
 import {OrderSide} from '@typedtrader/exchange';
-import {backtest, candlesAt, flatWithCash, holdingFromTheStart} from '../engine/testing.js';
+import {backtest} from '../engine/testing.js';
+import {flatWithCash, holdingFromTheStart} from '../engine/testBroker.js';
+import {candlesAt} from '../engine/testCandles.js';
 import {MultiIndicatorConfluence, MultiIndicatorConfluenceSchema} from './multiIndicatorConfluence.js';
 import type {MultiIndicatorConfluenceConfig} from './multiIndicatorConfluence.js';
 

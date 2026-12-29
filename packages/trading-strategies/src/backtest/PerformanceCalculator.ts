@@ -1,7 +1,7 @@
 import Big from 'big.js';
 import type {Candle} from '@typedtrader/exchange';
-import {OrderSide} from '@typedtrader/exchange';
 import type {BacktestTrade} from './BacktestResult.js';
+import {buildCycles} from './tradeCycles.js';
 
 export class PerformanceCalculator {
   /**
@@ -69,7 +69,7 @@ export class PerformanceCalculator {
    * both after fees.
    */
   static calculateWinRate(trades: BacktestTrade[]): Big {
-    const cycles = PerformanceCalculator.#buildCycles(trades);
+    const cycles = buildCycles(trades);
 
     if (cycles.length === 0) {
       return new Big(0);
@@ -106,7 +106,7 @@ export class PerformanceCalculator {
    * Calculates the longest consecutive win and loss streaks based on round-trip cycles.
    */
   static calculateStreaks(trades: BacktestTrade[]): {maxWinStreak: number; maxLossStreak: number} {
-    const cycles = PerformanceCalculator.#buildCycles(trades);
+    const cycles = buildCycles(trades);
 
     let maxWinStreak = 0;
     let maxLossStreak = 0;
@@ -126,48 +126,6 @@ export class PerformanceCalculator {
     }
 
     return {maxLossStreak, maxWinStreak};
-  }
-
-  static #buildCycles(trades: BacktestTrade[]): {buyAvgPrice: Big; sellAvgPrice: Big}[] {
-    const cycles: {buyAvgPrice: Big; sellAvgPrice: Big}[] = [];
-    let pendingBuys: BacktestTrade[] = [];
-    let pendingSells: BacktestTrade[] = [];
-
-    const closeCycle = () => {
-      if (pendingSells.length > 0) {
-        cycles.push({
-          buyAvgPrice: PerformanceCalculator.#averagePrice(pendingBuys),
-          sellAvgPrice: PerformanceCalculator.#averagePrice(pendingSells),
-        });
-      }
-      pendingBuys = [];
-      pendingSells = [];
-    };
-
-    for (const trade of trades) {
-      if (trade.side === OrderSide.BUY) {
-        // A buy after the position was sold down starts the next cycle.
-        if (pendingSells.length > 0) {
-          closeCycle();
-        }
-        pendingBuys.push(trade);
-      } else if (pendingBuys.length > 0) {
-        pendingSells.push(trade);
-      }
-    }
-    closeCycle();
-
-    return cycles;
-  }
-
-  /** What a unit cost, or brought in, on average: a fee raises the price of a buy and lowers that of a sell. */
-  static #averagePrice(trades: readonly BacktestTrade[]): Big {
-    const totalSize = trades.reduce((sum, trade) => sum.plus(trade.size), new Big(0));
-    const totalValue = trades.reduce((sum, trade) => {
-      const value = sum.plus(trade.price.mul(trade.size));
-      return trade.side === OrderSide.BUY ? value.plus(trade.fee) : value.minus(trade.fee);
-    }, new Big(0));
-    return totalValue.div(totalSize);
   }
 
   static #calculateReturns(equityCurve: readonly Big[]): Big[] {

@@ -4,12 +4,14 @@ import {z} from 'zod';
 import {AlpacaBrokerMock} from '@typedtrader/exchange';
 import type {Candle} from '@typedtrader/exchange';
 import {defineStrategy, fromHistory} from '../engine/index.js';
-import {candlesAt, createBroker, flatWithCash, tradingPair} from '../engine/testing.js';
+import {createBroker, flatWithCash} from '../engine/testBroker.js';
+import {candlesAt, tradingPair} from '../engine/testCandles.js';
 import {BuyBelowSellAbove, type BuyBelowSellAboveConfig} from '../strategy-buy-below-sell-above/buyBelowSellAbove.js';
 import {MarketType} from '../strategy/MarketType.js';
 import {SmaCrossover} from '../strategy-sma-crossover/smaCrossover.js';
 import {marketDataFrom} from './marketDataFrom.js';
-import {optimizeStrategy, splitCandles, type OptimizeOptions} from './optimizeStrategy.js';
+import {optimizeStrategy, splitCandles} from './optimizeStrategy.js';
+import type {OptimizeOptions} from './OptimizeOptions.js';
 
 /**
  * Bought at 88 in training, the best exit is the ceiling at 117, which sells near the top at 120.

@@ -1,46 +1,13 @@
-import {CandleBatcher, ONE_MINUTE_IN_MS} from '@typedtrader/exchange';
-import type {Candle, Fill, OneMinuteBatchedCandle, TradingPair} from '@typedtrader/exchange';
+import {ONE_MINUTE_IN_MS} from '@typedtrader/exchange';
+import type {Candle, Fill, TradingPair} from '@typedtrader/exchange';
 import type {TradingSessionState} from '../trader/TradingSessionTypes.js';
-import type {AccountLedger, AccountSnapshot} from './AccountLedger.js';
-import type {CandleSource, CandleStrategy, Decision, DecisionOutcome, StrategyContext} from './AccountRuntime.js';
+import type {AccountSnapshot} from './AccountSnapshot.js';
+import type {CandleSource} from './AccountRuntime.js';
+import type {CandleStrategy, DecisionOutcome} from './AccountStrategy.js';
 import {OrdersAwaitingFill, sessionStateOf} from './fillGrace.js';
-import type {OrderRouter} from './OrderRouter.js';
-
-/** What a candle run needs from the runtime it runs on, already bound to the run's strategy. */
-export type RunHost = {
-  /** Decides in the strategy's turn and carries the decision out, without giving its pair up. */
-  decide(decide: (context: StrategyContext) => Promise<Decision>, stopped: () => boolean): Promise<DecisionOutcome>;
-  fail(error: unknown): void;
-  heard(fill: Fill): void;
-  inTurn(step: () => Promise<DecisionOutcome>): Promise<DecisionOutcome>;
-  ledger: AccountLedger;
-  market: StrategyContext['market'];
-  now: () => number;
-  /** Called once the run has stopped for good, which frees its id for another run. */
-  released(): void;
-  /** Called when a stop could not finish, e.g. because a cancel was not confirmed; it may be asked again. */
-  stopFailed(error: unknown): void;
-  router: OrderRouter;
-  settled(): Promise<void>;
-};
-
-type Turns = {getStore(): CandleRun | undefined; run<R>(run: CandleRun, step: () => R): R};
-
-let inTurnOf: Turns | undefined;
-
-/**
- * The run whose turn the code is in, so a stop asked for from inside that turn does not wait on it.
- * Loaded on first use, not imported: the docs site bundles this package for the browser, which has no
- * `node:async_hooks`. Its backtests stop a run only from outside its turns, so there no turn needs to be
- * known.
- */
-function turns(): Turns {
-  inTurnOf ??=
-    typeof process === 'undefined'
-      ? {getStore: () => undefined, run: (_run, step) => step()}
-      : new (process.getBuiltinModule('node:async_hooks').AsyncLocalStorage)<CandleRun>();
-  return inTurnOf;
-}
+import {turns} from './runTurns.js';
+import type {RunHost} from './RunHost.js';
+import {oneMinute, onlyOn} from './candleRunGuards.js';
 
 /** One candle strategy on one pair: warmed up, listening to the pair's minutes, and hearing its fills. */
 export class CandleRun {
@@ -267,24 +234,4 @@ export class CandleRun {
     this.#done = true;
     this.#host.released();
   }
-}
-
-/** Strategies decide on one-minute candles; a feed that sends anything else is a wiring mistake. */
-function oneMinute(raw: Candle): OneMinuteBatchedCandle {
-  const candle = CandleBatcher.isBatchedCandle(raw) ? raw : CandleBatcher.toBatchedCandle(raw);
-  if (!CandleBatcher.isOneMinuteCandle(candle)) {
-    throw new Error(`Strategies decide on 1-minute candles, but received one of ${candle.sizeInMillis} ms.`);
-  }
-  return candle;
-}
-
-/** A candle strategy trades the pair it was given, and nothing else. */
-function onlyOn(pair: TradingPair, decision: Decision): Decision {
-  const elsewhere = decision.filter(entry => entry.pair.asString('/') !== pair.asString('/'));
-  if (elsewhere.length > 0) {
-    throw new Error(
-      `A candle strategy on ${pair.asString('/')} decided about ${elsewhere.map(entry => entry.pair.asString('/')).join(', ')}.`
-    );
-  }
-  return decision;
 }

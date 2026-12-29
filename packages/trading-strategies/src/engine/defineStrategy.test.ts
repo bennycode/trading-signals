@@ -6,8 +6,9 @@ import {MarketType} from '../strategy/MarketType.js';
 import type {TradingSessionState} from '../trader/index.js';
 import {defineStrategy} from './defineStrategy.js';
 import {required} from './index.js';
-import {protection, ProtectionSchema} from './rules.js';
-import {batched, candlesAt, tradingPair} from './testing.js';
+import {protection} from './rules.js';
+import {ProtectionSchema} from './protectionSchema.js';
+import {batched, candlesAt, tradingPair} from './testCandles.js';
 
 type Settings = z.output<typeof ProtectionSchema>;
 

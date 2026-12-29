@@ -1,10 +1,12 @@
 import Big from 'big.js';
 import type {Broker, PendingOrder, TradingPair} from '@typedtrader/exchange';
-import type {AccountSnapshot} from './AccountLedger.js';
+import type {AccountSnapshot} from './AccountSnapshot.js';
 import type {CashPromises} from './CashPromises.js';
 import type {JournalEntry, OrderJournal} from './OrderJournal.js';
-import {FORGOTTEN_AFTER_MS} from './fillGrace.js';
+import {RecoveredOrders} from './RecoveredOrders.js';
 import {UNANSWERED_FOR_MS, workingOrder} from './routing.js';
+
+type ReconcilerBroker = Pick<Broker, 'cancelOrderById' | 'findOrderByClientId' | 'supportsClientOrderIds'>;
 
 export type Slot = {entry: JournalEntry; order?: PendingOrder};
 
@@ -23,22 +25,13 @@ export type Reconciled = {
  * has not been seen to land.
  */
 export class Reconciler {
-  readonly #broker: Pick<Broker, 'cancelOrderById' | 'findOrderByClientId' | 'supportsClientOrderIds'>;
+  readonly #broker: ReconcilerBroker;
   readonly #journal: OrderJournal;
   readonly #promises: CashPromises;
   readonly #now: () => number;
-  /**
-   * Broker ids of placements whose answer was lost and that turned out to have finished, by the strategy
-   * that placed them. Their journal entries are gone, but a fill of theirs may still be on its way.
-   */
-  readonly #recovered = new Map<string, {at: number; strategyId: string}>();
+  readonly #recovered = new RecoveredOrders();
 
-  constructor(options: {
-    broker: Pick<Broker, 'cancelOrderById' | 'findOrderByClientId' | 'supportsClientOrderIds'>;
-    journal: OrderJournal;
-    now: () => number;
-    promises: CashPromises;
-  }) {
+  constructor(options: {broker: ReconcilerBroker; journal: OrderJournal; now: () => number; promises: CashPromises}) {
     this.#broker = options.broker;
     this.#journal = options.journal;
     this.#now = options.now;
@@ -51,7 +44,7 @@ export class Reconciler {
     return (
       [...slots.values()].some(slot => slot.order?.id === orderId) ||
       [...ended.values()].includes(orderId) ||
-      this.#recovered.get(orderId)?.strategyId === strategyId
+      this.#recovered.has(orderId, strategyId)
     );
   }
 
@@ -125,7 +118,7 @@ export class Reconciler {
         state.slots.set(entry.slot, {entry, order: found.order});
       } else if (found?.kind === 'closed') {
         // Ended without an id, so the decision that never saw it counts as stale; its fills still match.
-        this.#remember(found.orderId, entry.strategyId);
+        this.#recovered.remember(found.orderId, entry.strategyId, this.#now());
         await this.#end(entry, state);
       } else if (expired) {
         // Not found in all that time: taken never to have arrived, and the strategy decides again.
@@ -182,16 +175,6 @@ export class Reconciler {
   /** Places one slot's order. `uncertain` is set when it may or may not have reached the broker. */
   write(entry: JournalEntry): Promise<void> {
     return this.#journal.write({...entry, writtenAt: this.#now()});
-  }
-
-  #remember(orderId: string, strategyId: string): void {
-    const now = this.#now();
-    for (const [id, {at}] of this.#recovered) {
-      if (now - at >= FORGOTTEN_AFTER_MS) {
-        this.#recovered.delete(id);
-      }
-    }
-    this.#recovered.set(orderId, {at: now, strategyId});
   }
 
   /** The slot's order ended since the last route. */

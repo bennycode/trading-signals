@@ -11,17 +11,10 @@ import {Protected} from '../strategy-protected/protected.js';
 import {Scalp} from '../strategy-scalp/scalp.js';
 import {SmaCrossover} from '../strategy-sma-crossover/smaCrossover.js';
 import {TrailingStop} from '../strategy-trailing-stop/trailingStop.js';
-import {
-  backtest,
-  dailyCandles,
-  flatCandles,
-  flatWithCash,
-  holdingFromTheStart,
-  loadCandles,
-  summary,
-  WEEK_LONG_TIMEOUT,
-} from './testing.js';
-import type {Balances} from './testing.js';
+import {backtest, summary} from './testing.js';
+import {flatWithCash, holdingFromTheStart} from './testBroker.js';
+import {dailyCandles, flatCandles, loadCandles, WEEK_LONG_TIMEOUT} from './testCandles.js';
+import type {Balances} from './testBroker.js';
 
 /**
  * What every strategy does on real prices, end to end: the trades it makes and what it holds at the

@@ -2,7 +2,9 @@ import Big from 'big.js';
 import {describe, expect, it} from 'vitest';
 import {OrderSide, OrderType} from '@typedtrader/exchange';
 import type {OrderAdvice} from '../trader/index.js';
-import {backtest, candlesAt, flatCandles, flatWithCash} from '../engine/testing.js';
+import {backtest} from '../engine/testing.js';
+import {flatWithCash} from '../engine/testBroker.js';
+import {candlesAt, flatCandles} from '../engine/testCandles.js';
 import {BuyOnce} from './buyOnce.js';
 
 /** The price an order was offered at, which is not the price it ended up filling at. */

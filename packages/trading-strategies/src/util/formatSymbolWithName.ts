@@ -51,3 +51,11 @@ export async function fetchUsEquityNames(api: AlpacaAPI): Promise<Map<string, st
     return new Map();
   }
 }
+
+/** Width of the stock column that fits every given ticker with its name. */
+export function stockColumnWidth(tickers: readonly string[], names: Map<string, string>) {
+  return Math.max(
+    'Stock'.length,
+    ...tickers.map(ticker => formatSymbolWithName(ticker, names, TELEGRAM_TABLE_NAME_MAX).length)
+  );
+}

@@ -1,7 +1,9 @@
 import {describe, expect, it} from 'vitest';
 import {AlpacaBrokerMock, OrderSide, OrderType, TradingPair} from '@typedtrader/exchange';
-import type {CandleStrategy} from '../account/AccountRuntime.js';
-import {backtest, createBroker, flatCandles, flatWithCash, tradingPair} from './testing.js';
+import type {CandleStrategy} from '../account/AccountStrategy.js';
+import {backtest} from './testing.js';
+import {createBroker, flatWithCash} from './testBroker.js';
+import {flatCandles, tradingPair} from './testCandles.js';
 import Big from 'big.js';
 import {BacktestExecutor} from '../backtest/BacktestExecutor.js';
 

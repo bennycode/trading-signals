@@ -1,35 +1,15 @@
-import {getAverage, getMaximum, getMinimum} from 'trading-signals';
+import {readDistribution} from './readDistribution.js';
+import {type Bar, compareHalves} from './chartHealthWindow.js';
+import {getMaximum, getMinimum} from 'trading-signals';
 import {
   BEAR_RANGE_CEILING,
   BEAR_RANGE_FLOOR,
-  DISTRIBUTION_MARGIN,
   FAST_AVERAGE_BREAK_IN_ATR,
   UNREAD,
   measure,
   type Reading,
-  type WeaknessCheckName,
-} from './chartHealthChecks.js';
-
-/** What the checks need to know about one bar, once every indicator behind them has a value. */
-export type Bar = {
-  atr: number;
-  close: number;
-  fastAverage: number;
-  high: number;
-  low: number;
-  obv: number;
-  openTimeInISO: string;
-  /** Close divided by the benchmark's close, or `null` while no benchmark has been fed. */
-  relative: number | null;
-  rsi: number;
-  volume: number;
-};
-
-/** The two halves of the window, which every check that compares "then" with "now" reads. */
-function olderAndRecentHalf(bars: readonly Bar[]) {
-  const middle = Math.floor(bars.length / 2);
-  return {older: bars.slice(0, middle), recent: bars.slice(middle)};
-}
+} from './checkReading.js';
+import type {WeaknessCheckName} from './HealthReport.js';
 
 /** The periods the card was built with, which name the indicator each reading comes off. */
 export type CheckPeriods = {
@@ -61,33 +41,17 @@ export function readChecks({
   const breakLine = latest.fastAverage - FAST_AVERAGE_BREAK_IN_ATR * latest.atr;
   const momentum = `RSI ${periods.rsi}`;
   const range = `ATR ${periods.trueRange}`;
-  const {older, recent} = olderAndRecentHalf(window);
   const indexValues = window.map(bar => bar.rsi);
-  const recentHigh = getMaximum(recent.map(bar => bar.high));
-  const olderHigh = getMaximum(older.map(bar => bar.high));
-  const recentLow = getMinimum(recent.map(bar => bar.low));
-  const olderLow = getMinimum(older.map(bar => bar.low));
-  const recentIndexPeak = getMaximum(recent.map(bar => bar.rsi));
-  const olderIndexPeak = getMaximum(older.map(bar => bar.rsi));
-  const recentVolumePeak = getMaximum(recent.map(bar => bar.obv));
-  const olderVolumePeak = getMaximum(older.map(bar => bar.obv));
-
-  const upVolumes: number[] = [];
-  const downVolumes: number[] = [];
-
-  window.forEach((bar, index) => {
-    const previous = window[index - 1];
-
-    if (!previous) {
-      return;
-    }
-
-    if (bar.close > previous.close) {
-      upVolumes.push(bar.volume);
-    } else if (bar.close < previous.close) {
-      downVolumes.push(bar.volume);
-    }
-  });
+  const {
+    olderHigh,
+    olderIndexPeak,
+    olderLow,
+    olderVolumePeak,
+    recentHigh,
+    recentIndexPeak,
+    recentLow,
+    recentVolumePeak,
+  } = compareHalves(window);
 
   return {
     // Range widening as price falls is what separates a breakdown from a slow drift lower.
@@ -125,26 +89,7 @@ export function readChecks({
         measure(fast, `close vs ${FAST_AVERAGE_BREAK_IN_ATR} ATR below average`, latest.close, breakLine),
       ],
     },
-    /*
-     * Heavier trade on down bars than on up bars, by {@link DISTRIBUTION_MARGIN} rather than by any
-     * margin at all. A rise in volume on its own says nothing about which side is in a hurry, which
-     * is the whole point of separating the two. A window with no bars of one kind has nothing to
-     * compare, which a relentless decline produces.
-     */
-    distribution:
-      upVolumes.length === 0 || downVolumes.length === 0
-        ? UNREAD
-        : {
-            fired: getAverage(downVolumes) > getAverage(upVolumes) * (1 + DISTRIBUTION_MARGIN),
-            measures: [
-              measure(
-                'Volume',
-                'down bars vs up bars',
-                getAverage(downVolumes),
-                getAverage(upVolumes) * (1 + DISTRIBUTION_MARGIN)
-              ),
-            ],
-          },
+    distribution: readDistribution(window),
     /*
      * Compared half-window against half-window rather than by pivot detection, so a single
      * outlying bar cannot decide it. Real swing-pivot detection would be stricter about what

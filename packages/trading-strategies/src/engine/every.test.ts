@@ -1,7 +1,9 @@
 import {IndicatorInputShape, VROC, ZScore} from 'trading-signals';
 import {describe, expect, it} from 'vitest';
-import {every, required} from './rules.js';
-import {batched, flatCandles, ONE_MINUTE_IN_MS} from './testing.js';
+import {required} from './rules.js';
+import {every} from './indicatorDeclarations.js';
+import {ONE_MINUTE_IN_MS} from './testing.js';
+import {batched, flatCandles} from './testCandles.js';
 
 function minute(index: number, close: string, volume: string) {
   const [candle] = flatCandles(1, close, index * ONE_MINUTE_IN_MS);

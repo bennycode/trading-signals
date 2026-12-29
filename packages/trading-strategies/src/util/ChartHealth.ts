@@ -1,42 +1,12 @@
 import {ms, type StringValue} from 'ms';
 import {CandleBatcher, type BatchedCandle, type Candle} from '@typedtrader/exchange';
 import {ATR, NotEnoughDataError, OBV, pushUpdate, RSI, SMA} from 'trading-signals';
-import {CHECKS, FULL_HEALTH, classifyChartHealth, soleCategory, type HealthReport} from './chartHealthChecks.js';
-import {readChecks, type Bar, type CheckPeriods} from './chartHealthReadings.js';
-
-export type ChartHealthOptions = {
-  fastAveragePeriod?: number;
-  /** Bar size the fast average is measured on. Defaults to {@link ChartHealthOptions.timeframe}. */
-  fastAverageTimeframe?: StringValue;
-  /**
-   * How many of the most recent bars the checks read, counted in bars of
-   * {@link ChartHealthOptions.timeframe}. It also sets the distance over which a moving average
-   * counts as falling and a range as expanding, so a shorter window makes the whole card quicker
-   * to fire and quicker to change its mind.
-   */
-  lookback?: number;
-  /** Bar size the volume line is measured on. Defaults to {@link ChartHealthOptions.timeframe}. */
-  obvTimeframe?: StringValue;
-  rsiPeriod?: number;
-  /** Bar size the momentum index is measured on. Defaults to {@link ChartHealthOptions.timeframe}. */
-  rsiTimeframe?: StringValue;
-  /**
-   * Bar size of the card itself: the clock the window advances on, and the default bar size for
-   * every indicator that does not name its own.
-   */
-  timeframe?: StringValue;
-  trueRangePeriod?: number;
-  /** Bar size the average range is measured on. Defaults to {@link ChartHealthOptions.timeframe}. */
-  trueRangeTimeframe?: StringValue;
-};
-
-/** One indicator with the bar size it reads, and the batcher that cuts the feed to that size. */
-type Part = {
-  batcher: CandleBatcher;
-  feed: (bar: BatchedCandle) => void;
-  intervalInMillis: number;
-  requiredInputs: number;
-};
+import {scoreReadings} from './scoreReadings.js';
+import type {HealthReport} from './HealthReport.js';
+import {readChecks, type CheckPeriods} from './chartHealthReadings.js';
+import {type Bar, toBar} from './chartHealthWindow.js';
+import type {ChartHealthOptions} from './ChartHealthOptions.js';
+import {type Part, part} from './timeframePart.js';
 
 /**
  * Scores the chart health of a single instrument from 100 down to 0, by reading eight checks
@@ -176,26 +146,7 @@ export class ChartHealth {
     }
 
     const readings = readChecks({latest, oldest, periods: this.#periods, window: this.#window});
-    const checks = CHECKS.map(entry => ({
-      category: entry.category,
-      fired: readings[entry.name].fired,
-      measures: readings[entry.name].measures,
-      name: entry.name,
-      question: entry.question,
-      weight: entry.weight,
-    }));
-    const deducted = checks.reduce((sum, check) => (check.fired === true ? sum + check.weight : sum), 0);
-    const health = Math.max(0, FULL_HEALTH - deducted);
-
-    return {
-      asOf: latest.openTimeInISO,
-      checks,
-      health,
-      soleCategory: soleCategory(checks),
-      timeframe: this.#timeframe,
-      unreadWeight: checks.reduce((sum, check) => (check.fired === null ? sum + check.weight : sum), 0),
-      verdict: classifyChartHealth(health),
-    };
+    return scoreReadings(readings, {asOf: latest.openTimeInISO, timeframe: this.#timeframe});
   }
 
   getReportOrThrow(): HealthReport {
@@ -225,35 +176,9 @@ export class ChartHealth {
 
     pushUpdate({
       array: this.#window,
-      item: {
-        atr,
-        close: bar.close.toNumber(),
-        fastAverage,
-        high: bar.high.toNumber(),
-        low: bar.low.toNumber(),
-        obv,
-        openTimeInISO: bar.openTimeInISO,
-        relative: this.#benchmarkClose === null ? null : bar.close.toNumber() / this.#benchmarkClose,
-        rsi,
-        volume: bar.volume.toNumber(),
-      },
+      item: toBar(bar, {atr, benchmarkClose: this.#benchmarkClose, fastAverage, obv, rsi}),
       maxLength: this.#lookback,
       replace: false,
     });
   }
-}
-
-function part(
-  timeframe: StringValue,
-  indicator: {getRequiredInputs: () => number},
-  feed: (bar: BatchedCandle) => void
-): Part {
-  const intervalInMillis = ms(timeframe);
-
-  return {
-    batcher: new CandleBatcher(intervalInMillis),
-    feed,
-    intervalInMillis,
-    requiredInputs: indicator.getRequiredInputs(),
-  };
 }

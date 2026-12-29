@@ -1,6 +1,8 @@
 import {describe, expect, it} from 'vitest';
 import {OrderSide} from '@typedtrader/exchange';
-import {backtest, candlesAt, dailyCandles, flatWithCash, holdingFromTheStart, tradeLog} from '../engine/testing.js';
+import {backtest, tradeLog} from '../engine/testing.js';
+import {flatWithCash, holdingFromTheStart} from '../engine/testBroker.js';
+import {candlesAt, dailyCandles} from '../engine/testCandles.js';
 import {Scalp} from './scalp.js';
 
 /** The live candles start here, so the daily history has to close before it. */

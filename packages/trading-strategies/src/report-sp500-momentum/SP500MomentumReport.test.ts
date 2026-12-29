@@ -1,15 +1,9 @@
 import {describe, expect, it} from 'vitest';
 import {AlpacaAPI} from '@typedtrader/exchange';
 import {SP500_TIMEZONE} from '../util/sp500Tickers.js';
-import {
-  getExchangeYearMonth,
-  getMomentumWindow,
-  hashMomentumRanking,
-  rankDeltaIcon,
-  SP500MomentumReport,
-  SP500MomentumSchema,
-  withRankDeltas,
-} from './SP500MomentumReport.js';
+import {SP500MomentumReport, SP500MomentumSchema} from './SP500MomentumReport.js';
+import {hashMomentumRanking, rankDeltaIcon, withRankDeltas} from './momentumRanks.js';
+import {getExchangeYearMonth, getMomentumWindow} from './momentumWindow.js';
 
 function createApi(): AlpacaAPI {
   return new AlpacaAPI({apiKey: 'test-key', apiSecret: 'test-secret', usePaperTrading: true});

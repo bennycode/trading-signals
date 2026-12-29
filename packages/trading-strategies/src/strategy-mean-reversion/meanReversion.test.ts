@@ -1,14 +1,8 @@
 import {describe, expect, it} from 'vitest';
 import {OrderSide} from '@typedtrader/exchange';
-import {
-  backtest,
-  flatCandles,
-  flatWithCash,
-  holdingFromTheStart,
-  loadCandles,
-  ONE_MINUTE_IN_MS,
-  WEEK_LONG_TIMEOUT,
-} from '../engine/testing.js';
+import {backtest, ONE_MINUTE_IN_MS} from '../engine/testing.js';
+import {flatWithCash, holdingFromTheStart} from '../engine/testBroker.js';
+import {flatCandles, loadCandles, WEEK_LONG_TIMEOUT} from '../engine/testCandles.js';
 import {MeanReversion} from './meanReversion.js';
 
 describe('MeanReversion', () => {

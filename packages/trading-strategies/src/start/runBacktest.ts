@@ -1,43 +1,14 @@
 import {readFile} from 'node:fs/promises';
-import {parseArgs} from 'node:util';
 import {z} from 'zod';
 import {AlpacaBrokerMock, AlpacaMarketData, CandleSchema, OrderType, TradingPair} from '@typedtrader/exchange';
 import type {Candle} from '@typedtrader/exchange';
 import Big from 'big.js';
+import {printBacktestResult} from './printBacktestResult.js';
+import {readBacktestOptions} from './runBacktestOptions.js';
 import {BacktestExecutor} from '../backtest/BacktestExecutor.js';
-import {createStrategy, getStrategyNames} from '../strategy/StrategyRegistry.js';
+import {createStrategy} from '../strategy/StrategyRegistry.js';
 
-const {values} = parseArgs({
-  allowNegative: true,
-  options: {
-    balance: {default: '10000', short: 'b', type: 'string'},
-    config: {default: '{}', short: 'c', type: 'string'},
-    data: {short: 'd', type: 'string'},
-    'slippage-clamp': {default: true, type: 'boolean'},
-    'slippage-rate': {default: '0', type: 'string'},
-    strategy: {short: 's', type: 'string'},
-  },
-});
-
-if (!values.data || !values.strategy) {
-  console.log(
-    'Usage: tsx src/start/runBacktest.ts --data <candles.json> --strategy <name> [--config <json>] [--balance <amount>] [--slippage-rate <rate>] [--no-slippage-clamp]'
-  );
-  console.log('');
-  console.log('Options:');
-  console.log('  --data, -d             Path to candle JSON file');
-  console.log('  --strategy, -s         Strategy name from registry');
-  console.log('  --config, -c           Strategy config as JSON (default: {})');
-  console.log('  --balance, -b          Starting cash in counter currency (default: 10000)');
-  console.log('  --slippage-rate        Market-order slippage rate, e.g. 0.001 for 0.1% (default: 0)');
-  console.log('  --[no-]slippage-clamp  Keep slipped fills inside the candle range (default: on)');
-  console.log('');
-  console.log('Available strategies:');
-  for (const name of getStrategyNames()) {
-    console.log(`  ${name}`);
-  }
-  process.exit(1);
-}
+const values = readBacktestOptions();
 
 // 1. Load candle data
 let raw: string;
@@ -123,28 +94,4 @@ const result = await new BacktestExecutor({
 }).execute();
 
 // 5. Print results
-const {performance} = result;
-
-console.log('');
-console.log('=== BACKTEST RESULTS ===');
-console.log(`Strategy:        ${values.strategy}`);
-console.log(`Pair:            ${tradingPair.asString('/')}`);
-console.log(`Period:          ${firstCandle.openTimeInISO.slice(0, 10)} → ${lastCandle.openTimeInISO.slice(0, 10)}`);
-console.log(`Candles:         ${result.totalCandles}`);
-console.log(`Trades:          ${performance.totalTrades}`);
-console.log(`Win Rate:        ${performance.winRate.toFixed(1)}%`);
-console.log(`Return:          ${performance.returnPercentage.toFixed(2)}%`);
-console.log(`Buy & Hold:      ${performance.buyAndHoldReturnPercentage.toFixed(2)}%`);
-console.log(`P&L:             ${result.profitOrLoss.toFixed(2)} ${counter}`);
-console.log(`Fees:            ${result.totalFees.toFixed(2)} ${counter}`);
-console.log(`Max Win Streak:  ${performance.maxWinStreak}`);
-console.log(`Max Loss Streak: ${performance.maxLossStreak}`);
-console.log(
-  `Portfolio:       ${performance.initialPortfolioValue.toFixed(2)} → ${performance.finalPortfolioValue.toFixed(2)} ${counter}`
-);
-for (const failure of result.failures) {
-  console.warn(`Failed decision at ${failure.openTimeInISO}: ${failure.reason}`);
-}
-for (const skipped of result.skippedAdvices) {
-  console.warn(`Run ended at ${skipped.openTimeInISO}, order refused: ${skipped.reason}`);
-}
+printBacktestResult(result, {firstCandle, lastCandle, strategy: values.strategy});

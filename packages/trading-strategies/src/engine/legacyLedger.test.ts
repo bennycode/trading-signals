@@ -1,6 +1,8 @@
 import {describe, expect, it} from 'vitest';
 import {BuyOnce} from '../strategy-buy-once/buyOnce.js';
-import {backtest, candlesAt, flatWithCash, holdingFromTheStart} from './testing.js';
+import {backtest} from './testing.js';
+import {flatWithCash, holdingFromTheStart} from './testBroker.js';
+import {candlesAt} from './testCandles.js';
 import {fromLegacyState} from './legacyLedger.js';
 
 /** What the shared base class of the replaced strategies wrote, with a switch that never fired. */

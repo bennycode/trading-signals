@@ -2,7 +2,7 @@ import {ONE_MINUTE_IN_MS, OrderSide} from '@typedtrader/exchange';
 import type {FeeRate, Fill, OrderSide as Side, PendingOrder, TradingPair, TradingRules} from '@typedtrader/exchange';
 import {sessionBalances} from '../trader/sessionBalances.js';
 import type {TradingSessionState} from '../trader/TradingSessionTypes.js';
-import type {AccountSnapshot} from './AccountLedger.js';
+import type {AccountSnapshot} from './AccountSnapshot.js';
 
 /**
  * How long an order that left the book still counts as working. A filled order leaves the book when

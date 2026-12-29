@@ -1,8 +1,11 @@
 import type {Candle} from '@typedtrader/exchange';
 import {NotEnoughDataError} from 'trading-signals';
 import {describe, expect, it} from 'vitest';
-import {ChartHealth, type ChartHealthOptions} from './ChartHealth.js';
-import {classifyChartHealth, measure, type HealthReport, type WeaknessCheckName} from './chartHealthChecks.js';
+import {ChartHealth} from './ChartHealth.js';
+import type {ChartHealthOptions} from './ChartHealthOptions.js';
+import {classifyChartHealth} from './healthVerdict.js';
+import {measure} from './checkReading.js';
+import type {HealthReport, WeaknessCheckName} from './HealthReport.js';
 
 const ONE_DAY_IN_MS = 86_400_000;
 

@@ -1,8 +1,8 @@
 import Big from 'big.js';
 import {describe, expect, it, vi} from 'vitest';
 import {OrderSide, OrderType, TradingPair} from '@typedtrader/exchange';
-import type {CandleContext} from '../account/AccountRuntime.js';
-import {batched, flatCandles} from '../engine/testing.js';
+import type {CandleContext} from '../account/AccountStrategy.js';
+import {batched, flatCandles} from '../engine/testCandles.js';
 import type {OrderAdvice} from '../trader/TradingSessionTypes.js';
 import {Strategy} from './Strategy.js';
 

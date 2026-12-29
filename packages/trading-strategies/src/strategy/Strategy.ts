@@ -1,17 +1,10 @@
 import Big from 'big.js';
 import type {MarketDataSource, OneMinuteBatchedCandle, TradingPair} from '@typedtrader/exchange';
-import type {CandleContext, CandleStrategy, Decision, DecisionOutcome} from '../account/AccountRuntime.js';
+import type {CandleContext, CandleStrategy, Decision, DecisionOutcome} from '../account/AccountStrategy.js';
 import type {OrderAdvice, TradingSessionState} from '../trader/index.js';
+import {createPersistingProxy, replaceContents} from './createPersistingProxy.js';
 import type {MarketType} from './MarketType.js';
-
-/** Freezes the returned value, so state cannot be edited directly and has to go through `setState()`. */
-function deepFreeze(value: unknown): unknown {
-  if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
-    Object.freeze(value);
-    Object.values(value).forEach(deepFreeze);
-  }
-  return value;
-}
+import {withExpectedPrice} from './withExpectedPrice.js';
 
 /** The state Proxy only persists top-level assignments, so nested writes have to go through {@link setState}. */
 export abstract class Strategy implements CandleStrategy {
@@ -69,13 +62,13 @@ export abstract class Strategy implements CandleStrategy {
   constructor(options?: {state?: Record<string, unknown>; config?: Record<string, unknown>}) {
     if (options?.state) {
       this.#stateTarget = options.state;
-      this.#proxiedState = this.#createProxy(options.state, snapshot => {
+      this.#proxiedState = createPersistingProxy(options.state, snapshot => {
         this.state = snapshot;
       });
       this.state = {...options.state};
     }
     if (options?.config) {
-      this.#proxiedConfig = this.#createProxy(options.config, snapshot => {
+      this.#proxiedConfig = createPersistingProxy(options.config, snapshot => {
         this.config = snapshot;
       });
       this.config = {...options.config};
@@ -87,7 +80,7 @@ export abstract class Strategy implements CandleStrategy {
   async onCandle(candle: OneMinuteBatchedCandle, state: TradingSessionState): Promise<OrderAdvice | void> {
     this.lastBatchedCandle = candle;
     const advice = await this.processCandle(candle, state);
-    this.latestAdvice = advice ? advice : undefined;
+    this.latestAdvice = advice ?? undefined;
     return advice;
   }
 
@@ -124,13 +117,9 @@ export abstract class Strategy implements CandleStrategy {
       throw new Error('No state to update. Pass {state} to the Strategy constructor or call restoreState() first.');
     }
 
-    if (this.#stateTarget) {
-      this.#adoptSnapshot({...snapshot, ...patch});
-      this.state = {...this.#stateTarget};
-      return;
-    }
-
-    this.state = {...snapshot, ...patch};
+    const next = {...snapshot, ...patch};
+    this.#adoptSnapshot(next);
+    this.state = next;
   }
 
   /**
@@ -143,13 +132,7 @@ export abstract class Strategy implements CandleStrategy {
       return;
     }
 
-    for (const key of Object.keys(this.#stateTarget)) {
-      if (!Object.hasOwn(snapshot, key)) {
-        delete this.#stateTarget[key];
-      }
-    }
-
-    Object.assign(this.#stateTarget, snapshot);
+    replaceContents(this.#stateTarget, snapshot);
   }
 
   /**
@@ -176,35 +159,8 @@ export abstract class Strategy implements CandleStrategy {
     return this.#proxiedConfig as T;
   }
 
-  #createProxy(
-    target: Record<string, unknown>,
-    persist: (snapshot: Record<string, unknown>) => void
-  ): Record<string, unknown> {
-    return new Proxy(target, {
-      // Frozen, so an unpersistable nested write throws instead of vanishing on restart.
-      get: (t, property, receiver) => deepFreeze(Reflect.get(t, property, receiver)),
-      set: (t, property, value, receiver) => {
-        Reflect.set(t, property, value, receiver);
-        persist({...t});
-        return true;
-      },
-    });
-  }
-
   protected abstract processCandle(
     candle: OneMinuteBatchedCandle,
     state: TradingSessionState
   ): Promise<OrderAdvice | void>;
-}
-
-/**
- * A market buy of a quantity names no price, so the router could not hold its cost back from other
- * strategies. It keeps its quantity, which is all a venue without cash-sized orders like Trading212
- * accepts, and carries the latest close as the price its cost is held at.
- */
-function withExpectedPrice(advice: OrderAdvice, close: Big): OrderAdvice {
-  if (advice.type !== 'MARKET' || advice.side !== 'BUY' || advice.amountIn !== 'base') {
-    return advice;
-  }
-  return {...advice, expectedPrice: advice.expectedPrice ?? close};
 }

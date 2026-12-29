@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {AlpacaAPI} from '@typedtrader/exchange';
-import {classifyDay, SP500HeatmapReport, SP500HeatmapSchema} from './SP500HeatmapReport.js';
+import {SP500HeatmapReport, SP500HeatmapSchema} from './SP500HeatmapReport.js';
+import {classifyDay} from './classifyDay.js';
 
 function createApi(): AlpacaAPI {
   return new AlpacaAPI({apiKey: 'test-key', apiSecret: 'test-secret', usePaperTrading: true});

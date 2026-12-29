@@ -2,7 +2,9 @@ import Big from 'big.js';
 import {describe, expect, it} from 'vitest';
 import {OrderSide, OrderType} from '@typedtrader/exchange';
 import type {OrderAdvice} from '../trader/index.js';
-import {backtest, candlesAt, holdingFromTheStart} from '../engine/testing.js';
+import {backtest} from '../engine/testing.js';
+import {holdingFromTheStart} from '../engine/testBroker.js';
+import {candlesAt} from '../engine/testCandles.js';
 import {createStrategy} from '../strategy/StrategyRegistry.js';
 import {Protected} from './protected.js';
 

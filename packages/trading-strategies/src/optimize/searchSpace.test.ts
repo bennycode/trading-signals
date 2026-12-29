@@ -2,7 +2,7 @@ import {describe, expect, it} from 'vitest';
 import {z} from 'zod';
 import {BuyOnceSchema} from '../strategy-buy-once/buyOnce.js';
 import {MultiIndicatorConfluenceSchema} from '../strategy-multi-indicator-confluence/multiIndicatorConfluence.js';
-import {SmaCrossoverSchema} from '../strategy-sma-crossover/smaCrossover.js';
+import {SmaCrossoverSchema} from '../strategy-sma-crossover/smaCrossoverSchema.js';
 import {
   countCombinations,
   deriveParameterSpace,

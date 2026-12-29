@@ -5,7 +5,7 @@ import type {Candle} from '@typedtrader/exchange';
 import type {OrderAdvice} from '../trader/TradingSessionTypes.js';
 import {AccountLedger} from './AccountLedger.js';
 import {AccountRuntime} from './AccountRuntime.js';
-import type {AccountStrategy, Decision, StrategyContext} from './AccountRuntime.js';
+import type {AccountStrategy, Decision, StrategyContext} from './AccountStrategy.js';
 import {InMemoryOrderJournal} from './OrderJournal.js';
 import {InMemoryOwnershipStore} from './OwnershipStore.js';
 import {OrderRouter} from './OrderRouter.js';

@@ -27,7 +27,8 @@ export {
   type MultiIndicatorConfluenceConfig,
 } from './strategy-multi-indicator-confluence/multiIndicatorConfluence.js';
 export {Scalp, ScalpSchema, type ScalpConfig} from './strategy-scalp/scalp.js';
-export {SmaCrossover, SmaCrossoverSchema, type SmaCrossoverConfig} from './strategy-sma-crossover/smaCrossover.js';
+export {SmaCrossover} from './strategy-sma-crossover/smaCrossover.js';
+export {SmaCrossoverSchema, type SmaCrossoverConfig} from './strategy-sma-crossover/smaCrossoverSchema.js';
 export {MeanReversion, MeanReversionSchema, type MeanReversionConfig} from './strategy-mean-reversion/meanReversion.js';
 export {NoopStrategy, NoopSchema, type NoopConfig} from './strategy-noop/NoopStrategy.js';
 export {TrailingStop, TrailingStopSchema, type TrailingStopConfig} from './strategy-trailing-stop/trailingStop.js';
@@ -47,16 +48,17 @@ export {
   type AtrRoomVerdict,
 } from './util/atrUnits.js';
 export {MarketRegimeFilter, type MarketRegimeOptions} from './util/MarketRegimeFilter.js';
-export {ChartHealth, type ChartHealthOptions} from './util/ChartHealth.js';
+export {ChartHealth} from './util/ChartHealth.js';
+export {type ChartHealthOptions} from './util/ChartHealthOptions.js';
+export {classifyChartHealth} from './util/healthVerdict.js';
 export {
-  classifyChartHealth,
   type HealthReport,
   type WeaknessCategory,
   type WeaknessCheck,
   type WeaknessCheckName,
   type WeaknessMeasure,
   type WeaknessVerdict,
-} from './util/chartHealthChecks.js';
+} from './util/HealthReport.js';
 export * from './report/index.js';
 export {
   SP500HeatmapReport,
@@ -64,11 +66,11 @@ export {
   type SP500HeatmapConfig,
 } from './report-sp500-heatmap/SP500HeatmapReport.js';
 export {
-  hashMomentumRanking,
   SP500MomentumReport,
   SP500MomentumSchema,
   type SP500MomentumConfig,
 } from './report-sp500-momentum/SP500MomentumReport.js';
+export {hashMomentumRanking} from './report-sp500-momentum/momentumRanks.js';
 export {
   ScalpScannerReport,
   ScalpScannerSchema,

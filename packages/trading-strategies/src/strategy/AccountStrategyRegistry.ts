@@ -1,6 +1,8 @@
-import type {AccountStrategy} from '../account/AccountRuntime.js';
-import {AtrTrail, AtrTrailSchema} from '../strategy-atr-trail/AtrTrail.js';
-import {MomentumPortfolio, MomentumPortfolioSchema} from '../strategy-momentum-portfolio/MomentumPortfolio.js';
+import type {AccountStrategy} from '../account/AccountStrategy.js';
+import {AtrTrail} from '../strategy-atr-trail/AtrTrail.js';
+import {AtrTrailSchema} from '../strategy-atr-trail/atrTrailSchema.js';
+import {MomentumPortfolio} from '../strategy-momentum-portfolio/MomentumPortfolio.js';
+import {MomentumPortfolioSchema} from '../strategy-momentum-portfolio/momentumPortfolioSchema.js';
 
 /** An account strategy as a host runs it: it reports to its user, and asks for its `state` to be kept. */
 export type HostedAccountStrategy = AccountStrategy & {

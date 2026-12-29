@@ -1,6 +1,8 @@
 import {describe, expect, it} from 'vitest';
 import {OrderSide} from '@typedtrader/exchange';
-import {backtest, flatCandles, flatWithCash} from '../engine/testing.js';
+import {backtest} from '../engine/testing.js';
+import {flatWithCash} from '../engine/testBroker.js';
+import {flatCandles} from '../engine/testCandles.js';
 import {CoinFlip} from './coinFlip.js';
 
 describe('CoinFlip', () => {

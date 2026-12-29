@@ -1,47 +1,17 @@
-import Big from 'big.js';
-import {z} from 'zod';
-import {OrderPosition, OrderSide, OrderType, TradingPair} from '@typedtrader/exchange';
-import type {Candle} from '@typedtrader/exchange';
-import type {AccountSnapshot} from '../account/AccountLedger.js';
-import type {AccountStrategy, Decision, DecisionOutcome, StrategyContext} from '../account/AccountRuntime.js';
+import type {z} from 'zod';
+import {OrderSide, OrderType, TradingPair} from '@typedtrader/exchange';
+import type {AccountStrategy, Decision, DecisionOutcome, StrategyContext} from '../account/AccountStrategy.js';
 import {AllAvailableAmount, type StopOrderAdvice} from '../trader/TradingSessionTypes.js';
-import {AtrPercent} from '../util/AtrPercent.js';
-import {DEFAULT_ATR_TRAIL_MULTIPLE} from '../util/atrUnits.js';
-import {atrTrailStop} from '../util/trailStop.js';
+import {raisedStop} from './raisedStop.js';
+import {type AtrTrailConfig, AtrTrailSchema, type AtrTrailState, AtrTrailStateSchema} from './atrTrailSchema.js';
+import {busy, heldOf, restingStop, highestStop} from './guardedHolding.js';
 
 const ONE_DAY_IN_MS = 86_400_000;
 const ONE_MINUTE_IN_MS = 60_000;
-const ONE_HOUR_IN_MS = 3_600_000;
-/** Node.js runs a longer timer at once, so a longer interval would ask without pause. */
-const MAX_TIMER_MS = 2_147_483_647;
-const TRUE_RANGE_PERIOD = 14;
 /** Enough daily bars for Wilder's smoothing to settle rather than the bare minimum to produce a number. */
 const WARM_UP_BARS = 60;
 /** A whole day of minutes, extended hours included, so today's high is seen before its daily bar closes. */
 const SESSION_MINUTES = 960;
-
-export const AtrTrailSchema = z
-  .object({
-    /** Average ranges between the latest daily high and the stop. */
-    atrMultiple: z.number().positive().default(DEFAULT_ATR_TRAIL_MULTIPLE),
-    /** How often the stops are brought up. Each look banks the high of the day it runs on. */
-    everyMs: z.number().int().positive().max(MAX_TIMER_MS).default(ONE_HOUR_IN_MS),
-    /** The US-listed holdings to guard. */
-    symbols: z
-      .array(z.string().min(1))
-      .min(1)
-      .refine(symbols => new Set(symbols).size === symbols.length, 'Name each symbol once.'),
-  })
-  .strict();
-
-export type AtrTrailConfig = z.input<typeof AtrTrailSchema>;
-
-const AtrTrailStateSchema = z.looseObject({
-  /** The trigger each holding's stop was last moved to, which the next one may not go below. */
-  stops: z.record(z.string(), z.string()).default({}),
-});
-
-export type AtrTrailState = z.output<typeof AtrTrailStateSchema>;
 
 /**
  * Keeps a resting stop under each holding it guards and only ever moves it up:
@@ -82,31 +52,7 @@ export class AtrTrail implements AccountStrategy {
   /** What each holding was last told, so a stop waiting on every hourly look is reported once. */
   readonly #told = new Map<string, string>();
 
-  /**
-   * `max(oldStop, latestHigh - atrMultiple * ATR)`, or `undefined` before the range has settled. The
-   * range comes from closed days only; the high also counts the minutes of the day still forming.
-   * The result may sit at or above the market: whether it can rest there is for the caller to check.
-   */
-  static stopPrice(options: {
-    atrMultiple: number;
-    daily: readonly Candle[];
-    minutes: readonly Candle[];
-    oldStop?: Big | undefined;
-  }): Big | undefined {
-    const {atrMultiple, daily, minutes, oldStop} = options;
-    const range = AtrPercent.of(TRUE_RANGE_PERIOD, daily);
-    const lastDay = daily.at(-1);
-    if (range.atr === null || lastDay === undefined) {
-      return undefined;
-    }
-    const today = minutes.filter(minute => minute.openTimeInMillis >= lastDay.openTimeInMillis + ONE_DAY_IN_MS);
-    const latestHigh = today.reduce(
-      (highest, minute) => (highest.gte(minute.high) ? highest : new Big(minute.high)),
-      new Big(lastDay.high)
-    );
-    const trailed = atrTrailStop(latestHigh, range.atr, atrMultiple);
-    return oldStop?.gte(trailed) ? oldStop : trailed;
-  }
+  static readonly stopPrice = raisedStop;
 
   get state(): AtrTrailState {
     return this.#state;
@@ -134,9 +80,7 @@ export class AtrTrail implements AccountStrategy {
       const minutes = latest.get(instrument) ?? [];
       const price = minutes.at(-1)?.close;
       // The stop resting now counts too: one raised just before a restart may not have been saved.
-      const oldStop = [stops[symbol], restingStop(context.snapshot, pair)]
-        .flatMap(price => (price === undefined ? [] : [new Big(price)]))
-        .reduce<Big | undefined>((highest, price) => (highest?.gte(price) ? highest : price), undefined);
+      const oldStop = highestStop([stops[symbol], restingStop(context.snapshot, pair)]);
       const raised = AtrTrail.stopPrice({atrMultiple, daily: daily.get(instrument) ?? [], minutes, oldStop});
       if (price === undefined || raised === undefined) {
         this.onMessage?.(`${symbol}: no price or average range yet, so its stop stays where it is.`);
@@ -185,25 +129,4 @@ export class AtrTrail implements AccountStrategy {
       this.onMessage?.(text);
     }
   }
-}
-
-/**
- * Left alone until it is not: an order other than a stop works on it, a second stop rests beside the
- * strategy's one (placed by hand, it holds shares a raised stop would need), or it could not be read.
- */
-function busy(snapshot: AccountSnapshot, pair: TradingPair): boolean {
-  const instrument = pair.asString('/');
-  const open = snapshot.openOrders.get(instrument) ?? [];
-  return snapshot.unread.has(instrument) || open.length > 1 || open.some(order => order.type !== OrderType.STOP);
-}
-
-/** The trigger of the one stop {@link busy} lets rest on an instrument. */
-function restingStop(snapshot: AccountSnapshot, pair: TradingPair): string | undefined {
-  const [order] = snapshot.openOrders.get(pair.asString('/')) ?? [];
-  return order && 'stopPrice' in order ? order.stopPrice : undefined;
-}
-
-function heldOf(snapshot: AccountSnapshot, pair: TradingPair): Big {
-  const balance = snapshot.balances.find(entry => entry.currency === pair.base);
-  return balance?.position === OrderPosition.LONG ? new Big(balance.available).plus(balance.hold) : new Big(0);
 }

@@ -1,6 +1,8 @@
 import {describe, expect, it} from 'vitest';
 import {OrderSide, OrderType} from '@typedtrader/exchange';
-import {backtest, candlesAt, flatWithCash, holdingFromTheStart} from '../engine/testing.js';
+import {backtest} from '../engine/testing.js';
+import {flatWithCash, holdingFromTheStart} from '../engine/testBroker.js';
+import {candlesAt} from '../engine/testCandles.js';
 import {BuyBelowSellAbove} from './buyBelowSellAbove.js';
 
 describe('BuyBelowSellAbove', () => {

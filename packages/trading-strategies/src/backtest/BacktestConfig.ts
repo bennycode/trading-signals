@@ -1,5 +1,5 @@
 import type {Candle, BrokerMock, TradingPair} from '@typedtrader/exchange';
-import type {CandleStrategy} from '../account/AccountRuntime.js';
+import type {CandleStrategy} from '../account/AccountStrategy.js';
 
 export interface BacktestConfig {
   /** The candle data to run through the strategy (in chronological order). */

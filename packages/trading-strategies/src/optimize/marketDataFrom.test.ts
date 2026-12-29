@@ -1,7 +1,7 @@
 import Big from 'big.js';
 import {describe, expect, it} from 'vitest';
 import {AlpacaBrokerMock, TradingPair} from '@typedtrader/exchange';
-import {candlesAt, tradingPair} from '../engine/testing.js';
+import {candlesAt, tradingPair} from '../engine/testCandles.js';
 import {marketDataFrom} from './marketDataFrom.js';
 
 const FIVE_MINUTES = 5 * 60_000;

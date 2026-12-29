@@ -1,14 +1,10 @@
 import {describe, expect, it} from 'vitest';
 import {OrderSide} from '@typedtrader/exchange';
-import {
-  backtest,
-  candlesAt,
-  flatWithCash,
-  holdingFromTheStart,
-  loadCandles,
-  WEEK_LONG_TIMEOUT,
-} from '../engine/testing.js';
-import {SmaCrossover, SmaCrossoverSchema} from './smaCrossover.js';
+import {backtest} from '../engine/testing.js';
+import {flatWithCash, holdingFromTheStart} from '../engine/testBroker.js';
+import {candlesAt, loadCandles, WEEK_LONG_TIMEOUT} from '../engine/testCandles.js';
+import {SmaCrossover} from './smaCrossover.js';
+import {SmaCrossoverSchema} from './smaCrossoverSchema.js';
 
 describe('SmaCrossover', () => {
   const candles = loadCandles();

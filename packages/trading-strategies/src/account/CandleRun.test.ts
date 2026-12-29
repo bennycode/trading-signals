@@ -5,7 +5,7 @@ import type {Candle, Fill, PendingOrder} from '@typedtrader/exchange';
 import type {TradingSessionState} from '../trader/TradingSessionTypes.js';
 import {AccountLedger} from './AccountLedger.js';
 import {AccountRuntime} from './AccountRuntime.js';
-import type {CandleContext, CandleStrategy, Decision} from './AccountRuntime.js';
+import type {CandleContext, CandleStrategy, Decision} from './AccountStrategy.js';
 import {OrdersAwaitingFill} from './fillGrace.js';
 import {InMemoryOrderJournal} from './OrderJournal.js';
 import {InMemoryOwnershipStore} from './OwnershipStore.js';

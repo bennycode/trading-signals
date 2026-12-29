@@ -2,7 +2,9 @@ import Big from 'big.js';
 import {describe, expect, it} from 'vitest';
 import {AlpacaBroker, OrderSide, OrderType} from '@typedtrader/exchange';
 import {required} from '../engine/index.js';
-import {backtest, batched, candlesAt, holdingFromTheStart, tradingPair} from '../engine/testing.js';
+import {backtest} from '../engine/testing.js';
+import {holdingFromTheStart} from '../engine/testBroker.js';
+import {batched, candlesAt, tradingPair} from '../engine/testCandles.js';
 import type {TradingSessionState} from '../trader/index.js';
 import {TrailingStop} from './trailingStop.js';
 
