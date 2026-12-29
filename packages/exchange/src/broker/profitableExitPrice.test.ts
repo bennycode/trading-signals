@@ -2,13 +2,8 @@ import Big from 'big.js';
 import {describe, expect, it} from 'vitest';
 import type {Fill} from './Broker.js';
 import {OrderPosition, OrderSide, OrderType} from './orderEnums.js';
-import {
-  resolveEntry,
-  resolveProfitableExitPrice,
-  roundToTick,
-  solveExitPrice,
-  type ExitPriceBroker,
-} from './profitableExitPrice.js';
+import {resolveEntry, resolveProfitableExitPrice, type ExitPriceBroker} from './profitableExitPrice.js';
+import {roundToTick, solveExitPrice} from './solveExitPrice.js';
 import {TradingPair} from './TradingPair.js';
 
 const F_USD = new TradingPair('F', 'USD');

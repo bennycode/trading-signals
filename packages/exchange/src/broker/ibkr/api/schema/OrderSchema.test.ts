@@ -4,7 +4,7 @@ import {
   isIbkrOrderReplyMessage,
   isIbkrOrderSubmitError,
   isIbkrOrderSubmitSuccess,
-} from './OrderSchema.js';
+} from './OrderSubmitSchema.js';
 
 describe('IbkrOrderSubmitResponseSchema', () => {
   /* The payloads are the ones the paper account answered a stop submission with. */

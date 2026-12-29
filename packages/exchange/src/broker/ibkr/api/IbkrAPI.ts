@@ -12,12 +12,8 @@ import {
 } from './schema/AccountSchema.js';
 import {IbkrHistoryResponseSchema} from './schema/BarSchema.js';
 import {IbkrContractInfoSchema, IbkrSecdefSearchResponseSchema} from './schema/ContractSchema.js';
-import {
-  IbkrLiveOrdersResponseSchema,
-  IbkrOrderPreviewSchema,
-  IbkrOrderSubmitResponseSchema,
-  type IbkrOrderRequest,
-} from './schema/OrderSchema.js';
+import {IbkrLiveOrdersResponseSchema, IbkrOrderPreviewSchema, type IbkrOrderRequest} from './schema/OrderSchema.js';
+import {IbkrOrderSubmitResponseSchema} from './schema/OrderSubmitSchema.js';
 import {IbkrAuthStatusSchema, IbkrTickleSchema} from './schema/SessionSchema.js';
 import {IbkrTradesResponseSchema} from './schema/TradeSchema.js';
 
