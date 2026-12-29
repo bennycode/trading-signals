@@ -27,8 +27,8 @@ jobs:
         run: npm ci --ignore-scripts
       - name: 'Audit Signatures'
         run: npm audit signatures
-      - name: 'Rebuild Verified Dependencies'
-        run: npm rebuild
+      - name: 'Install Verified Dependencies'
+        run: npm ci
       - name: 'Lint and Test'
         run: |
           npm run lint

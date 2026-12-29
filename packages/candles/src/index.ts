@@ -50,6 +50,10 @@ export const urth2022Candles: Candle[] = urth2022Raw;
 export const urth2024Candles: Candle[] = urth2024Raw;
 export const urth2025Candles: Candle[] = urth2025Raw;
 
+/**
+ * The one-minute files in `json/` are left out because they would add megabytes to every bundle that
+ * imports this module. Import those directly, e.g. `@typedtrader/candles/json/amd-2026-q1-1m.json`.
+ */
 export const datasets: CandleDataset[] = [
   {
     candles: uptrendCandles,

@@ -76,7 +76,7 @@ The auto-computed offset ($2.04, from daily ATR x 0.2) landed at the optimal poi
 
 ```bash
 npm run backtest -- \
-  --data src/backtest/candles/AMD_USD_2026_Q1_3_months.json \
+  --data ../candles/json/amd-2026-q1-1m.json \
   --strategy '@typedtrader/strategy-scalp'
 ```
 
@@ -104,7 +104,7 @@ The strategy kept selling into the uptrend and re-buying slightly lower, capturi
 
 ```bash
 npm run backtest -- \
-  --data src/backtest/candles/INTC_USD_2026_Q1_3_months.json \
+  --data ../candles/json/intc-2026-q1-1m.json \
   --strategy '@typedtrader/strategy-scalp'
 ```
 

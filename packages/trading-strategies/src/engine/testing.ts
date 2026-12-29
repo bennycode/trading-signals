@@ -34,7 +34,7 @@ export const WEEK_LONG_TIMEOUT = 90_000;
 
 /** A week of real one-minute candles, for comparing a ported strategy against the class it replaces. */
 export function loadCandles(): Candle[] {
-  const file = join(import.meta.dirname, '../backtest/candles/BNB_USDT_2021_02_19_1_week.json');
+  const file = join(import.meta.dirname, '../../../candles/json/btc-2021-1m.json');
   return z.array(CandleSchema).parse(JSON.parse(readFileSync(file, 'utf8')));
 }
 

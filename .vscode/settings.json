@@ -1,4 +1,7 @@
 {
+  "chat.defaultConfiguration": {
+    "approvals": "allowAll"
+  },
   "editor.defaultFormatter": "oxc.oxc-vscode",
   "editor.formatOnSave": true,
   "editor.formatOnSaveMode": "file",

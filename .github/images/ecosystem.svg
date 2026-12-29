@@ -1,85 +1,92 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 800" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 824" role="img" aria-labelledby="title desc" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
   <title id="title">The trading ecosystem as connected puzzle pieces</title>
-  <desc id="desc">Nine interlocking pieces: market data, technical indicators, trading strategies, risk management, backtesting, optimization, broker connectivity, documentation, and a Telegram bot that is about to be plugged in.</desc>
-  <g transform="translate(20 20)" fill="#33127f">
+  <desc id="desc">Eight interlocking pieces in four layers. Trading core: technical indicators and trading strategies. Market access: market data and broker connectivity. Developer tools: backtesting and optimization. Ready-to-use apps: CLI tools and a Telegram bot.</desc>
+  <g transform="translate(20 20)">
+    <rect x="0" y="4" width="184" height="188" rx="24" fill="#33127f"/>
+    <text font-size="22" font-weight="800" letter-spacing="-.5" fill="#c4adff"><tspan x="20" y="92">Trading</tspan><tspan x="20" y="120">core</tspan></text>
+  </g>
+  <g transform="translate(220 20)" fill="#33127f">
     <linearGradient id="g0" x2="1" y2="1"><stop stop-color="#c4adff"/><stop offset="1" stop-color="#9d7bff"/></linearGradient>
-    <mask id="m0" maskUnits="userSpaceOnUse" x="-60" y="-60" width="1300" height="400"><path d="M24 0L336 0Q360 0 360 24L360 99C360 107 366 107 372 103C387 92 401 100 401 115C401 130 387 138 372 127C366 123 360 123 360 131L360 206Q360 230 336 230L196 230C188 230 188 236 192 242C203 257 195 271 180 271C165 271 157 257 168 242C172 236 172 230 164 230L24 230Q0 230 0 206L0 24Q0 0 24 0Z" fill="#fff" stroke="#000" stroke-width="7"/></mask>
-    <path d="M24 0L336 0Q360 0 360 24L360 99C360 107 366 107 372 103C387 92 401 100 401 115C401 130 387 138 372 127C366 123 360 123 360 131L360 206Q360 230 336 230L196 230C188 230 188 236 192 242C203 257 195 271 180 271C165 271 157 257 168 242C172 236 172 230 164 230L24 230Q0 230 0 206L0 24Q0 0 24 0Z" fill="url(#g0)" mask="url(#m0)"/>
-    <rect x="54" y="24" width="60" height="60" rx="18" fill="#fff" fill-opacity=".8"/>
-    <g transform="translate(66 36) scale(.75)" color="#33127f" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6v36M24 2v40M40 10v32"/><path fill="currentColor" d="M3 14h10v18H3zM19 9h10v20H19zM35 18h10v16H35z"/></g>
-    <text x="56" y="119" font-size="25" font-weight="800" letter-spacing="-.5">Market data</text>
-    <text font-size="19" font-weight="500"><tspan x="56" y="148">Live and historical candles,</tspan><tspan x="56" y="172">sample datasets</tspan></text>
+    <mask id="m0" maskUnits="userSpaceOnUse" x="-60" y="-60" width="1300" height="400"><path d="M24 0L456 0Q480 0 480 24L480 82C480 90 486 90 492 86C507 75 521 83 521 98C521 113 507 121 492 110C486 106 480 106 480 114L480 172Q480 196 456 196L256 196C248 196 248 202 252 208C263 223 255 237 240 237C225 237 217 223 228 208C232 202 232 196 224 196L24 196Q0 196 0 172L0 24Q0 0 24 0Z" fill="#fff" stroke="#000" stroke-width="7"/></mask>
+    <path d="M24 0L456 0Q480 0 480 24L480 82C480 90 486 90 492 86C507 75 521 83 521 98C521 113 507 121 492 110C486 106 480 106 480 114L480 172Q480 196 456 196L256 196C248 196 248 202 252 208C263 223 255 237 240 237C225 237 217 223 228 208C232 202 232 196 224 196L24 196Q0 196 0 172L0 24Q0 0 24 0Z" fill="url(#g0)" mask="url(#m0)"/>
+    <rect x="54" y="18" width="60" height="60" rx="18" fill="#fff" fill-opacity=".8"/>
+    <g transform="translate(66 30) scale(.75)" color="#33127f" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 34c8 0 8-22 16-22s8 18 15 18 7-22 13-24"/><path stroke-dasharray="4 6" d="M2 42h44"/></g>
+    <text x="56" y="111" font-size="25" font-weight="800" letter-spacing="-.5">Technical indicators</text>
+    <text font-size="19" font-weight="500"><tspan x="56" y="140">Trend, momentum,</tspan><tspan x="56" y="164">volatility, volume</tspan></text>
   </g>
-  <g transform="translate(380 20)" fill="#7a0a4e">
-    <linearGradient id="g1" x2="1" y2="1"><stop stop-color="#ffb3e2"/><stop offset="1" stop-color="#ff85cc"/></linearGradient>
-    <mask id="m1" maskUnits="userSpaceOnUse" x="-60" y="-60" width="1300" height="400"><path d="M24 0L336 0Q360 0 360 24L360 99C360 107 354 107 348 103C333 92 319 100 319 115C319 130 333 138 348 127C354 123 360 123 360 131L360 206Q360 230 336 230L196 230C188 230 188 224 192 218C203 203 195 189 180 189C165 189 157 203 168 218C172 224 172 230 164 230L24 230Q0 230 0 206L0 131C0 123 6 123 12 127C27 138 41 130 41 115C41 100 27 92 12 103C6 107 0 107 0 99L0 24Q0 0 24 0Z" fill="#fff" stroke="#000" stroke-width="7"/></mask>
-    <path d="M24 0L336 0Q360 0 360 24L360 99C360 107 354 107 348 103C333 92 319 100 319 115C319 130 333 138 348 127C354 123 360 123 360 131L360 206Q360 230 336 230L196 230C188 230 188 224 192 218C203 203 195 189 180 189C165 189 157 203 168 218C172 224 172 230 164 230L24 230Q0 230 0 206L0 131C0 123 6 123 12 127C27 138 41 130 41 115C41 100 27 92 12 103C6 107 0 107 0 99L0 24Q0 0 24 0Z" fill="url(#g1)" mask="url(#m1)"/>
-    <rect x="54" y="24" width="60" height="60" rx="18" fill="#fff" fill-opacity=".8"/>
-    <g transform="translate(66 36) scale(.75)" color="#7a0a4e" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 34c8 0 8-22 16-22s8 18 15 18 7-22 13-24"/><path stroke-dasharray="4 6" d="M2 42h44"/></g>
-    <text x="56" y="119" font-size="25" font-weight="800" letter-spacing="-.5">Technical indicators</text>
-    <text font-size="19" font-weight="500"><tspan x="56" y="148">Trend, momentum,</tspan><tspan x="56" y="172">volatility, volume</tspan></text>
+  <g transform="translate(700 20)" fill="#33127f">
+    <linearGradient id="g1" x2="1" y2="1"><stop stop-color="#c4adff"/><stop offset="1" stop-color="#9d7bff"/></linearGradient>
+    <mask id="m1" maskUnits="userSpaceOnUse" x="-60" y="-60" width="1300" height="400"><path d="M24 0L456 0Q480 0 480 24L480 172Q480 196 456 196L256 196C248 196 248 202 252 208C263 223 255 237 240 237C225 237 217 223 228 208C232 202 232 196 224 196L24 196Q0 196 0 172L0 114C0 106 6 106 12 110C27 121 41 113 41 98C41 83 27 75 12 86C6 90 0 90 0 82L0 24Q0 0 24 0Z" fill="#fff" stroke="#000" stroke-width="7"/></mask>
+    <path d="M24 0L456 0Q480 0 480 24L480 172Q480 196 456 196L256 196C248 196 248 202 252 208C263 223 255 237 240 237C225 237 217 223 228 208C232 202 232 196 224 196L24 196Q0 196 0 172L0 114C0 106 6 106 12 110C27 121 41 113 41 98C41 83 27 75 12 86C6 90 0 90 0 82L0 24Q0 0 24 0Z" fill="url(#g1)" mask="url(#m1)"/>
+    <rect x="54" y="18" width="60" height="60" rx="18" fill="#fff" fill-opacity=".8"/>
+    <g transform="translate(66 30) scale(.75)" color="#33127f" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M10 43h29M14 36h21c2-15-1-28-16-30l1 6L8 22l4 6 10-4c0 5-6 7-8 12z"/><circle cx="21" cy="16" r="1.2" fill="currentColor"/></g>
+    <text x="56" y="111" font-size="25" font-weight="800" letter-spacing="-.5">Trading strategies</text>
+    <text font-size="19" font-weight="500"><tspan x="56" y="140">Ready-made, or your own</tspan><tspan x="56" y="164">rules in TypeScript</tspan></text>
   </g>
-  <g transform="translate(740 20)" fill="#7d1f0b">
-    <linearGradient id="g2" x2="1" y2="1"><stop stop-color="#ffb59e"/><stop offset="1" stop-color="#ff8a70"/></linearGradient>
-    <mask id="m2" maskUnits="userSpaceOnUse" x="-60" y="-60" width="1300" height="400"><path d="M24 0L336 0Q360 0 360 24L360 206Q360 230 336 230L196 230C188 230 188 236 192 242C203 257 195 271 180 271C165 271 157 257 168 242C172 236 172 230 164 230L24 230Q0 230 0 206L0 131C0 123 -6 123 -12 127C-27 138 -41 130 -41 115C-41 100 -27 92 -12 103C-6 107 0 107 0 99L0 24Q0 0 24 0Z" fill="#fff" stroke="#000" stroke-width="7"/></mask>
-    <path d="M24 0L336 0Q360 0 360 24L360 206Q360 230 336 230L196 230C188 230 188 236 192 242C203 257 195 271 180 271C165 271 157 257 168 242C172 236 172 230 164 230L24 230Q0 230 0 206L0 131C0 123 -6 123 -12 127C-27 138 -41 130 -41 115C-41 100 -27 92 -12 103C-6 107 0 107 0 99L0 24Q0 0 24 0Z" fill="url(#g2)" mask="url(#m2)"/>
-    <rect x="54" y="24" width="60" height="60" rx="18" fill="#fff" fill-opacity=".8"/>
-    <g transform="translate(66 36) scale(.75)" color="#7d1f0b" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M10 43h29M14 36h21c2-15-1-28-16-30l1 6L8 22l4 6 10-4c0 5-6 7-8 12z"/><circle cx="21" cy="16" r="1.2" fill="currentColor"/></g>
-    <text x="56" y="119" font-size="25" font-weight="800" letter-spacing="-.5">Trading strategies</text>
-    <text font-size="19" font-weight="500"><tspan x="56" y="148">Ready-made, or your own</tspan><tspan x="56" y="172">rules in TypeScript</tspan></text>
+  <g transform="translate(20 216)">
+    <rect x="0" y="4" width="184" height="188" rx="24" fill="#07475f"/>
+    <text font-size="22" font-weight="800" letter-spacing="-.5" fill="#a0ecff"><tspan x="20" y="92">Market</tspan><tspan x="20" y="120">access</tspan></text>
   </g>
-  <g transform="translate(20 250)" fill="#0c2f7a">
-    <linearGradient id="g3" x2="1" y2="1"><stop stop-color="#9cc4ff"/><stop offset="1" stop-color="#6b9fff"/></linearGradient>
-    <mask id="m3" maskUnits="userSpaceOnUse" x="-60" y="-60" width="1300" height="400"><path d="M24 0L164 0C172 0 172 6 168 12C157 27 165 41 180 41C195 41 203 27 192 12C188 6 188 0 196 0L336 0Q360 0 360 24L360 99C360 107 354 107 348 103C333 92 319 100 319 115C319 130 333 138 348 127C354 123 360 123 360 131L360 206Q360 230 336 230L196 230C188 230 188 224 192 218C203 203 195 189 180 189C165 189 157 203 168 218C172 224 172 230 164 230L24 230Q0 230 0 206L0 24Q0 0 24 0Z" fill="#fff" stroke="#000" stroke-width="7"/></mask>
-    <path d="M24 0L164 0C172 0 172 6 168 12C157 27 165 41 180 41C195 41 203 27 192 12C188 6 188 0 196 0L336 0Q360 0 360 24L360 99C360 107 354 107 348 103C333 92 319 100 319 115C319 130 333 138 348 127C354 123 360 123 360 131L360 206Q360 230 336 230L196 230C188 230 188 224 192 218C203 203 195 189 180 189C165 189 157 203 168 218C172 224 172 230 164 230L24 230Q0 230 0 206L0 24Q0 0 24 0Z" fill="url(#g3)" mask="url(#m3)"/>
-    <rect x="54" y="24" width="60" height="60" rx="18" fill="#fff" fill-opacity=".8"/>
-    <g transform="translate(66 36) scale(.75)" color="#0c2f7a" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M24 3l18 6v14c0 11-8 18-18 22C14 41 6 34 6 23V9z"/><path d="M16 24l6 6 11-12"/></g>
-    <text x="56" y="119" font-size="25" font-weight="800" letter-spacing="-.5">Risk management</text>
-    <text font-size="19" font-weight="500"><tspan x="56" y="148">Stop-loss, trailing stop,</tspan><tspan x="56" y="172">profit target</tspan></text>
+  <g transform="translate(220 216)" fill="#07475f">
+    <linearGradient id="g2" x2="1" y2="1"><stop stop-color="#a0ecff"/><stop offset="1" stop-color="#55d0f5"/></linearGradient>
+    <mask id="m2" maskUnits="userSpaceOnUse" x="-60" y="-60" width="1300" height="400"><path d="M24 0L224 0C232 0 232 6 228 12C217 27 225 41 240 41C255 41 263 27 252 12C248 6 248 0 256 0L456 0Q480 0 480 24L480 82C480 90 474 90 468 86C453 75 439 83 439 98C439 113 453 121 468 110C474 106 480 106 480 114L480 172Q480 196 456 196L256 196C248 196 248 202 252 208C263 223 255 237 240 237C225 237 217 223 228 208C232 202 232 196 224 196L24 196Q0 196 0 172L0 24Q0 0 24 0Z" fill="#fff" stroke="#000" stroke-width="7"/></mask>
+    <path d="M24 0L224 0C232 0 232 6 228 12C217 27 225 41 240 41C255 41 263 27 252 12C248 6 248 0 256 0L456 0Q480 0 480 24L480 82C480 90 474 90 468 86C453 75 439 83 439 98C439 113 453 121 468 110C474 106 480 106 480 114L480 172Q480 196 456 196L256 196C248 196 248 202 252 208C263 223 255 237 240 237C225 237 217 223 228 208C232 202 232 196 224 196L24 196Q0 196 0 172L0 24Q0 0 24 0Z" fill="url(#g2)" mask="url(#m2)"/>
+    <rect x="54" y="18" width="60" height="60" rx="18" fill="#fff" fill-opacity=".8"/>
+    <g transform="translate(66 30) scale(.75)" color="#07475f" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6v36M24 2v40M40 10v32"/><path fill="currentColor" d="M3 14h10v18H3zM19 9h10v20H19zM35 18h10v16H35z"/></g>
+    <text x="56" y="111" font-size="25" font-weight="800" letter-spacing="-.5">Market data</text>
+    <text font-size="19" font-weight="500"><tspan x="56" y="140">Live and historical candles,</tspan><tspan x="56" y="164">sample datasets</tspan></text>
   </g>
-  <g transform="translate(380 250)" fill="#33500a">
+  <g transform="translate(700 216)" fill="#07475f">
+    <linearGradient id="g3" x2="1" y2="1"><stop stop-color="#a0ecff"/><stop offset="1" stop-color="#55d0f5"/></linearGradient>
+    <mask id="m3" maskUnits="userSpaceOnUse" x="-60" y="-60" width="1300" height="400"><path d="M24 0L224 0C232 0 232 6 228 12C217 27 225 41 240 41C255 41 263 27 252 12C248 6 248 0 256 0L456 0Q480 0 480 24L480 172Q480 196 456 196L256 196C248 196 248 202 252 208C263 223 255 237 240 237C225 237 217 223 228 208C232 202 232 196 224 196L24 196Q0 196 0 172L0 114C0 106 -6 106 -12 110C-27 121 -41 113 -41 98C-41 83 -27 75 -12 86C-6 90 0 90 0 82L0 24Q0 0 24 0Z" fill="#fff" stroke="#000" stroke-width="7"/></mask>
+    <path d="M24 0L224 0C232 0 232 6 228 12C217 27 225 41 240 41C255 41 263 27 252 12C248 6 248 0 256 0L456 0Q480 0 480 24L480 172Q480 196 456 196L256 196C248 196 248 202 252 208C263 223 255 237 240 237C225 237 217 223 228 208C232 202 232 196 224 196L24 196Q0 196 0 172L0 114C0 106 -6 106 -12 110C-27 121 -41 113 -41 98C-41 83 -27 75 -12 86C-6 90 0 90 0 82L0 24Q0 0 24 0Z" fill="url(#g3)" mask="url(#m3)"/>
+    <rect x="54" y="18" width="60" height="60" rx="18" fill="#fff" fill-opacity=".8"/>
+    <g transform="translate(66 30) scale(.75)" color="#07475f" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18L24 5l21 13zM9 24v13M19 24v13M29 24v13M39 24v13M3 43h42"/></g>
+    <text x="56" y="111" font-size="25" font-weight="800" letter-spacing="-.5">Broker connectivity</text>
+    <text font-size="19" font-weight="500"><tspan x="56" y="140">Alpaca, Trading 212, Interactive Brokers,</tspan><tspan x="56" y="164">or bring your own</tspan></text>
+  </g>
+  <g transform="translate(20 412)">
+    <rect x="0" y="4" width="184" height="188" rx="24" fill="#33500a"/>
+    <text font-size="22" font-weight="800" letter-spacing="-.5" fill="#dcfb7a"><tspan x="20" y="92">Developer</tspan><tspan x="20" y="120">tools</tspan></text>
+  </g>
+  <g transform="translate(220 412)" fill="#33500a">
     <linearGradient id="g4" x2="1" y2="1"><stop stop-color="#dcfb7a"/><stop offset="1" stop-color="#b6ee3a"/></linearGradient>
-    <mask id="m4" maskUnits="userSpaceOnUse" x="-60" y="-60" width="1300" height="400"><path d="M24 0L164 0C172 0 172 -6 168 -12C157 -27 165 -41 180 -41C195 -41 203 -27 192 -12C188 -6 188 0 196 0L336 0Q360 0 360 24L360 99C360 107 366 107 372 103C387 92 401 100 401 115C401 130 387 138 372 127C366 123 360 123 360 131L360 206Q360 230 336 230L196 230C188 230 188 236 192 242C203 257 195 271 180 271C165 271 157 257 168 242C172 236 172 230 164 230L24 230Q0 230 0 206L0 131C0 123 -6 123 -12 127C-27 138 -41 130 -41 115C-41 100 -27 92 -12 103C-6 107 0 107 0 99L0 24Q0 0 24 0Z" fill="#fff" stroke="#000" stroke-width="7"/></mask>
-    <path d="M24 0L164 0C172 0 172 -6 168 -12C157 -27 165 -41 180 -41C195 -41 203 -27 192 -12C188 -6 188 0 196 0L336 0Q360 0 360 24L360 99C360 107 366 107 372 103C387 92 401 100 401 115C401 130 387 138 372 127C366 123 360 123 360 131L360 206Q360 230 336 230L196 230C188 230 188 236 192 242C203 257 195 271 180 271C165 271 157 257 168 242C172 236 172 230 164 230L24 230Q0 230 0 206L0 131C0 123 -6 123 -12 127C-27 138 -41 130 -41 115C-41 100 -27 92 -12 103C-6 107 0 107 0 99L0 24Q0 0 24 0Z" fill="url(#g4)" mask="url(#m4)"/>
-    <rect x="54" y="24" width="60" height="60" rx="18" fill="#fff" fill-opacity=".8"/>
-    <g transform="translate(66 36) scale(.75)" color="#33500a" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 12a20 20 0 1 1-4 14"/><path d="M6 3v11h11M24 14v11l8 5"/></g>
-    <text x="56" y="119" font-size="25" font-weight="800" letter-spacing="-.5">Backtesting</text>
-    <text font-size="19" font-weight="500"><tspan x="56" y="148">Replay history before you</tspan><tspan x="56" y="172">risk any money</tspan></text>
+    <mask id="m4" maskUnits="userSpaceOnUse" x="-60" y="-60" width="1300" height="400"><path d="M24 0L224 0C232 0 232 6 228 12C217 27 225 41 240 41C255 41 263 27 252 12C248 6 248 0 256 0L456 0Q480 0 480 24L480 82C480 90 486 90 492 86C507 75 521 83 521 98C521 113 507 121 492 110C486 106 480 106 480 114L480 172Q480 196 456 196L256 196C248 196 248 202 252 208C263 223 255 237 240 237C225 237 217 223 228 208C232 202 232 196 224 196L24 196Q0 196 0 172L0 24Q0 0 24 0Z" fill="#fff" stroke="#000" stroke-width="7"/></mask>
+    <path d="M24 0L224 0C232 0 232 6 228 12C217 27 225 41 240 41C255 41 263 27 252 12C248 6 248 0 256 0L456 0Q480 0 480 24L480 82C480 90 486 90 492 86C507 75 521 83 521 98C521 113 507 121 492 110C486 106 480 106 480 114L480 172Q480 196 456 196L256 196C248 196 248 202 252 208C263 223 255 237 240 237C225 237 217 223 228 208C232 202 232 196 224 196L24 196Q0 196 0 172L0 24Q0 0 24 0Z" fill="url(#g4)" mask="url(#m4)"/>
+    <rect x="54" y="18" width="60" height="60" rx="18" fill="#fff" fill-opacity=".8"/>
+    <g transform="translate(66 30) scale(.75)" color="#33500a" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 12a20 20 0 1 1-4 14"/><path d="M6 3v11h11M24 14v11l8 5"/></g>
+    <text x="56" y="111" font-size="25" font-weight="800" letter-spacing="-.5">Backtesting</text>
+    <text font-size="19" font-weight="500"><tspan x="56" y="140">Replay history before you</tspan><tspan x="56" y="164">risk any money</tspan></text>
   </g>
-  <g transform="translate(740 250)" fill="#664200">
-    <linearGradient id="g5" x2="1" y2="1"><stop stop-color="#ffe682"/><stop offset="1" stop-color="#ffcd38"/></linearGradient>
-    <mask id="m5" maskUnits="userSpaceOnUse" x="-60" y="-60" width="1300" height="400"><path d="M24 0L164 0C172 0 172 6 168 12C157 27 165 41 180 41C195 41 203 27 192 12C188 6 188 0 196 0L336 0Q360 0 360 24L360 206Q360 230 336 230L196 230C188 230 188 236 192 242C203 257 195 271 180 271C165 271 157 257 168 242C172 236 172 230 164 230L24 230Q0 230 0 206L0 131C0 123 6 123 12 127C27 138 41 130 41 115C41 100 27 92 12 103C6 107 0 107 0 99L0 24Q0 0 24 0Z" fill="#fff" stroke="#000" stroke-width="7"/></mask>
-    <path d="M24 0L164 0C172 0 172 6 168 12C157 27 165 41 180 41C195 41 203 27 192 12C188 6 188 0 196 0L336 0Q360 0 360 24L360 206Q360 230 336 230L196 230C188 230 188 236 192 242C203 257 195 271 180 271C165 271 157 257 168 242C172 236 172 230 164 230L24 230Q0 230 0 206L0 131C0 123 6 123 12 127C27 138 41 130 41 115C41 100 27 92 12 103C6 107 0 107 0 99L0 24Q0 0 24 0Z" fill="url(#g5)" mask="url(#m5)"/>
-    <rect x="54" y="24" width="60" height="60" rx="18" fill="#fff" fill-opacity=".8"/>
-    <g transform="translate(66 36) scale(.75)" color="#664200" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h20M36 10h8M4 24h6M22 24h22M4 38h22M38 38h6"/><circle cx="30" cy="10" r="5"/><circle cx="16" cy="24" r="5"/><circle cx="32" cy="38" r="5"/></g>
-    <text x="56" y="119" font-size="25" font-weight="800" letter-spacing="-.5">Optimization</text>
-    <text font-size="19" font-weight="500"><tspan x="56" y="148">Search settings, validate</tspan><tspan x="56" y="172">on unseen data</tspan></text>
+  <g transform="translate(700 412)" fill="#33500a">
+    <linearGradient id="g5" x2="1" y2="1"><stop stop-color="#dcfb7a"/><stop offset="1" stop-color="#b6ee3a"/></linearGradient>
+    <mask id="m5" maskUnits="userSpaceOnUse" x="-60" y="-60" width="1300" height="400"><path d="M24 0L224 0C232 0 232 6 228 12C217 27 225 41 240 41C255 41 263 27 252 12C248 6 248 0 256 0L456 0Q480 0 480 24L480 172Q480 196 456 196L256 196C248 196 248 202 252 208C263 223 255 237 240 237C225 237 217 223 228 208C232 202 232 196 224 196L24 196Q0 196 0 172L0 114C0 106 6 106 12 110C27 121 41 113 41 98C41 83 27 75 12 86C6 90 0 90 0 82L0 24Q0 0 24 0Z" fill="#fff" stroke="#000" stroke-width="7"/></mask>
+    <path d="M24 0L224 0C232 0 232 6 228 12C217 27 225 41 240 41C255 41 263 27 252 12C248 6 248 0 256 0L456 0Q480 0 480 24L480 172Q480 196 456 196L256 196C248 196 248 202 252 208C263 223 255 237 240 237C225 237 217 223 228 208C232 202 232 196 224 196L24 196Q0 196 0 172L0 114C0 106 6 106 12 110C27 121 41 113 41 98C41 83 27 75 12 86C6 90 0 90 0 82L0 24Q0 0 24 0Z" fill="url(#g5)" mask="url(#m5)"/>
+    <rect x="54" y="18" width="60" height="60" rx="18" fill="#fff" fill-opacity=".8"/>
+    <g transform="translate(66 30) scale(.75)" color="#33500a" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h20M36 10h8M4 24h6M22 24h22M4 38h22M38 38h6"/><circle cx="30" cy="10" r="5"/><circle cx="16" cy="24" r="5"/><circle cx="32" cy="38" r="5"/></g>
+    <text x="56" y="111" font-size="25" font-weight="800" letter-spacing="-.5">Optimization</text>
+    <text font-size="19" font-weight="500"><tspan x="56" y="140">Search settings, validate</tspan><tspan x="56" y="164">on unseen data</tspan></text>
   </g>
-  <g transform="translate(20 480)" fill="#054f3c">
-    <linearGradient id="g6" x2="1" y2="1"><stop stop-color="#8df5d3"/><stop offset="1" stop-color="#43dfb0"/></linearGradient>
-    <mask id="m6" maskUnits="userSpaceOnUse" x="-60" y="-60" width="1300" height="400"><path d="M24 0L164 0C172 0 172 -6 168 -12C157 -27 165 -41 180 -41C195 -41 203 -27 192 -12C188 -6 188 0 196 0L336 0Q360 0 360 24L360 99C360 107 366 107 372 103C387 92 401 100 401 115C401 130 387 138 372 127C366 123 360 123 360 131L360 206Q360 230 336 230L24 230Q0 230 0 206L0 24Q0 0 24 0Z" fill="#fff" stroke="#000" stroke-width="7"/></mask>
-    <path d="M24 0L164 0C172 0 172 -6 168 -12C157 -27 165 -41 180 -41C195 -41 203 -27 192 -12C188 -6 188 0 196 0L336 0Q360 0 360 24L360 99C360 107 366 107 372 103C387 92 401 100 401 115C401 130 387 138 372 127C366 123 360 123 360 131L360 206Q360 230 336 230L24 230Q0 230 0 206L0 24Q0 0 24 0Z" fill="url(#g6)" mask="url(#m6)"/>
-    <rect x="54" y="24" width="60" height="60" rx="18" fill="#fff" fill-opacity=".8"/>
-    <g transform="translate(66 36) scale(.75)" color="#054f3c" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18L24 5l21 13zM9 24v13M19 24v13M29 24v13M39 24v13M3 43h42"/></g>
-    <text x="56" y="119" font-size="25" font-weight="800" letter-spacing="-.5">Broker connectivity</text>
-    <text font-size="19" font-weight="500"><tspan x="56" y="148">Alpaca, Trading 212,</tspan><tspan x="56" y="172">Interactive Brokers,</tspan><tspan x="56" y="196">or bring your own</tspan></text>
+  <g transform="translate(20 608)">
+    <rect x="0" y="4" width="184" height="188" rx="24" fill="#743205"/>
+    <text font-size="22" font-weight="800" letter-spacing="-.5" fill="#ffc58a"><tspan x="20" y="92">Ready-to-use</tspan><tspan x="20" y="120">apps</tspan></text>
   </g>
-  <g transform="translate(380 480)" fill="#07475f">
-    <linearGradient id="g7" x2="1" y2="1"><stop stop-color="#a0ecff"/><stop offset="1" stop-color="#55d0f5"/></linearGradient>
-    <mask id="m7" maskUnits="userSpaceOnUse" x="-60" y="-60" width="1300" height="400"><path d="M24 0L164 0C172 0 172 6 168 12C157 27 165 41 180 41C195 41 203 27 192 12C188 6 188 0 196 0L336 0Q360 0 360 24L360 99C360 107 366 107 372 103C387 92 401 100 401 115C401 130 387 138 372 127C366 123 360 123 360 131L360 206Q360 230 336 230L24 230Q0 230 0 206L0 131C0 123 6 123 12 127C27 138 41 130 41 115C41 100 27 92 12 103C6 107 0 107 0 99L0 24Q0 0 24 0Z" fill="#fff" stroke="#000" stroke-width="7"/></mask>
-    <path d="M24 0L164 0C172 0 172 6 168 12C157 27 165 41 180 41C195 41 203 27 192 12C188 6 188 0 196 0L336 0Q360 0 360 24L360 99C360 107 366 107 372 103C387 92 401 100 401 115C401 130 387 138 372 127C366 123 360 123 360 131L360 206Q360 230 336 230L24 230Q0 230 0 206L0 131C0 123 6 123 12 127C27 138 41 130 41 115C41 100 27 92 12 103C6 107 0 107 0 99L0 24Q0 0 24 0Z" fill="url(#g7)" mask="url(#m7)"/>
-    <rect x="54" y="24" width="60" height="60" rx="18" fill="#fff" fill-opacity=".8"/>
-    <g transform="translate(66 36) scale(.75)" color="#07475f" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="42" height="36" rx="4"/><path d="M3 16h42M11 34l8-8 7 5 10-9"/></g>
-    <text x="56" y="119" font-size="25" font-weight="800" letter-spacing="-.5">Documentation</text>
-    <text font-size="19" font-weight="500"><tspan x="56" y="148">Indicator demos and a</tspan><tspan x="56" y="172">visual backtester</tspan></text>
+  <g transform="translate(220 608)" fill="#743205">
+    <linearGradient id="g6" x2="1" y2="1"><stop stop-color="#ffc58a"/><stop offset="1" stop-color="#ff9c40"/></linearGradient>
+    <mask id="m6" maskUnits="userSpaceOnUse" x="-60" y="-60" width="1300" height="400"><path d="M24 0L224 0C232 0 232 6 228 12C217 27 225 41 240 41C255 41 263 27 252 12C248 6 248 0 256 0L456 0Q480 0 480 24L480 82C480 90 486 90 492 86C507 75 521 83 521 98C521 113 507 121 492 110C486 106 480 106 480 114L480 172Q480 196 456 196L24 196Q0 196 0 172L0 24Q0 0 24 0Z" fill="#fff" stroke="#000" stroke-width="7"/></mask>
+    <path d="M24 0L224 0C232 0 232 6 228 12C217 27 225 41 240 41C255 41 263 27 252 12C248 6 248 0 256 0L456 0Q480 0 480 24L480 82C480 90 486 90 492 86C507 75 521 83 521 98C521 113 507 121 492 110C486 106 480 106 480 114L480 172Q480 196 456 196L24 196Q0 196 0 172L0 24Q0 0 24 0Z" fill="url(#g6)" mask="url(#m6)"/>
+    <rect x="54" y="18" width="60" height="60" rx="18" fill="#fff" fill-opacity=".8"/>
+    <g transform="translate(66 30) scale(.75)" color="#743205" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="42" height="36" rx="4"/><path d="M12 17l8 7-8 7M25 32h10"/></g>
+    <text x="56" y="111" font-size="25" font-weight="800" letter-spacing="-.5">CLI tools</text>
+    <text font-size="19" font-weight="500"><tspan x="56" y="140">Run indicators and trade</tspan><tspan x="56" y="164">from your terminal</tspan></text>
   </g>
-  <g transform="translate(792 530) rotate(5)" fill="#743205">
-    <linearGradient id="g8" x2="1" y2="1"><stop stop-color="#ffc58a"/><stop offset="1" stop-color="#ff9c40"/></linearGradient>
-    <mask id="m8" maskUnits="userSpaceOnUse" x="-60" y="-60" width="1300" height="400"><path d="M24 0L164 0C172 0 172 6 168 12C157 27 165 41 180 41C195 41 203 27 192 12C188 6 188 0 196 0L336 0Q360 0 360 24L360 206Q360 230 336 230L24 230Q0 230 0 206L0 131C0 123 6 123 12 127C27 138 41 130 41 115C41 100 27 92 12 103C6 107 0 107 0 99L0 24Q0 0 24 0Z" fill="#fff" stroke="#000" stroke-width="7"/></mask>
-    <path d="M24 0L164 0C172 0 172 6 168 12C157 27 165 41 180 41C195 41 203 27 192 12C188 6 188 0 196 0L336 0Q360 0 360 24L360 206Q360 230 336 230L24 230Q0 230 0 206L0 131C0 123 6 123 12 127C27 138 41 130 41 115C41 100 27 92 12 103C6 107 0 107 0 99L0 24Q0 0 24 0Z" fill="url(#g8)" mask="url(#m8)"/>
-    <rect x="54" y="24" width="60" height="60" rx="18" fill="#fff" fill-opacity=".8"/>
-    <g transform="translate(66 36) scale(.75)" color="#743205" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" stroke="none" d="M45 5L2 22l12 5 5 16 7-9 11 8z"/><path stroke="#ffc58a" stroke-width="2.5" d="M14 27l22-15-17 19v11"/></g>
-    <text x="56" y="119" font-size="25" font-weight="800" letter-spacing="-.5">Telegram bot</text>
-    <text font-size="19" font-weight="500"><tspan x="56" y="148">Trade, monitor and get</tspan><tspan x="56" y="172">alerts from your phone</tspan></text>
+  <g transform="translate(700 608)" fill="#743205">
+    <linearGradient id="g7" x2="1" y2="1"><stop stop-color="#ffc58a"/><stop offset="1" stop-color="#ff9c40"/></linearGradient>
+    <mask id="m7" maskUnits="userSpaceOnUse" x="-60" y="-60" width="1300" height="400"><path d="M24 0L224 0C232 0 232 6 228 12C217 27 225 41 240 41C255 41 263 27 252 12C248 6 248 0 256 0L456 0Q480 0 480 24L480 172Q480 196 456 196L24 196Q0 196 0 172L0 114C0 106 6 106 12 110C27 121 41 113 41 98C41 83 27 75 12 86C6 90 0 90 0 82L0 24Q0 0 24 0Z" fill="#fff" stroke="#000" stroke-width="7"/></mask>
+    <path d="M24 0L224 0C232 0 232 6 228 12C217 27 225 41 240 41C255 41 263 27 252 12C248 6 248 0 256 0L456 0Q480 0 480 24L480 172Q480 196 456 196L24 196Q0 196 0 172L0 114C0 106 6 106 12 110C27 121 41 113 41 98C41 83 27 75 12 86C6 90 0 90 0 82L0 24Q0 0 24 0Z" fill="url(#g7)" mask="url(#m7)"/>
+    <rect x="54" y="18" width="60" height="60" rx="18" fill="#fff" fill-opacity=".8"/>
+    <g transform="translate(66 30) scale(.75)" color="#743205" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path fill="currentColor" stroke="none" d="M45 5L2 22l12 5 5 16 7-9 11 8z"/><path stroke="#ffc58a" stroke-width="2.5" d="M14 27l22-15-17 19v11"/></g>
+    <text x="56" y="111" font-size="25" font-weight="800" letter-spacing="-.5">Telegram bot</text>
+    <text font-size="19" font-weight="500"><tspan x="56" y="140">Trade, monitor and get</tspan><tspan x="56" y="164">alerts from your phone</tspan></text>
   </g>
 </svg>

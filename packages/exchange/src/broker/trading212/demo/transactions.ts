@@ -1,11 +1,9 @@
-import assert from 'node:assert/strict';
+import {ensureEnv} from '../../../util/ensureEnv.js';
 import {Trading212API} from '../api/Trading212API.js';
 
 /** The cash ledger, which is the only place Trading212 names a wallet's currency. */
-const apiKey = process.env.TRADING212_LIVE_API_KEY;
-const apiSecret = process.env.TRADING212_LIVE_API_SECRET;
-assert.ok(apiKey, 'Missing TRADING212_LIVE_API_KEY in environment');
-assert.ok(apiSecret, 'Missing TRADING212_LIVE_API_SECRET in environment');
+const apiKey = ensureEnv('TRADING212_LIVE_API_KEY');
+const apiSecret = ensureEnv('TRADING212_LIVE_API_SECRET');
 
 const api = new Trading212API({apiKey, apiSecret, usePaperTrading: false});
 const transactions = await api.getTransactions({maxPages: 2});
