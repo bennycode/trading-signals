@@ -1,6 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
-import {createIndicator, listIndicators} from './indicators.js';
+import {createIndicator} from './createIndicator.js';
+import {listIndicators} from './indicators.js';
 import {PRICE_FIELDS, parseSeries, type PriceField} from './parseSeries.js';
 import {assertUsable, runIndicator} from './runIndicator.js';
 
