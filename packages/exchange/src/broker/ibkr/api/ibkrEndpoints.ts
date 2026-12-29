@@ -1,0 +1,15 @@
+export const URL = {
+  ACCOUNTS: '/v1/api/iserver/accounts',
+  AUTH_STATUS: '/v1/api/iserver/auth/status',
+  CONTRACT_INFO_AND_RULES: '/v1/api/iserver/contract',
+  LEDGER: '/v1/api/portfolio',
+  MARKETDATA_HISTORY: '/v1/api/iserver/marketdata/history',
+  ORDERS: '/v1/api/iserver/account/orders',
+  PORTFOLIO_ACCOUNTS: '/v1/api/portfolio/accounts',
+  REPLY: '/v1/api/iserver/reply',
+  SECDEF_SEARCH: '/v1/api/iserver/secdef/search',
+  SELECT_ACCOUNT: '/v1/api/iserver/account',
+  SESSION_INIT: '/v1/api/iserver/auth/ssodh/init',
+  TICKLE: '/v1/api/tickle',
+  TRADES: '/v1/api/iserver/account/trades',
+} as const;

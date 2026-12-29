@@ -2,10 +2,10 @@ import type {Fill} from '../Broker.js';
 import {TradingPair} from '../TradingPair.js';
 import type {Trading212API} from './api/Trading212API.js';
 import type {HistoryOrder} from './api/schema/HistoryOrderSchema.js';
-import {Trading212OrderStatus} from './api/schema/OrderSchema.js';
 import {Trading212BrokerMapper} from './Trading212BrokerMapper.js';
 import type {Trading212Symbols} from './Trading212Symbols.js';
 import {fetchFilledOrdersSince, latestFilledOrderId} from './newFilledOrders.js';
+import {isFill, isOver, lookUpOutcomes} from './orderOutcomes.js';
 
 type Listener = {error(error: unknown): void; fill(fill: Fill): void};
 
@@ -20,21 +20,6 @@ type Poll = {listeners: Set<Listener>; ready: Promise<void>; stop(): void};
 
 /** One poll per account, shared by every broker watching it: the history endpoint allows one request a minute. */
 const polls = new Map<string, Poll>();
-
-const isFill = (item: HistoryOrder) => item.order.status === Trading212OrderStatus.FILLED && item.fill;
-
-/** How many pages of an instrument's history are read for the outcome of an order that stopped working. */
-const HISTORY_PAGES = 3;
-
-/**
- * Whether there is nothing more to wait for: the order filled, with the details of its fill, or was
- * cancelled, refused or replaced. A fill whose details have not arrived yet is looked for again.
- */
-const isOver = (item: HistoryOrder) =>
-  Boolean(isFill(item)) ||
-  item.order.status === Trading212OrderStatus.CANCELLED ||
-  item.order.status === Trading212OrderStatus.REJECTED ||
-  item.order.status === Trading212OrderStatus.REPLACED;
 
 /**
  * Starts polling an account's fills, or joins the poll already running for it, and returns the call
@@ -94,23 +79,6 @@ function startPoll({accountCurrency, api, intervalMs, symbols}: Source): Poll {
     }
   };
 
-  /** The outcomes of the orders that stopped working on one instrument, as far back as {@link HISTORY_PAGES} reach. */
-  const lookUp = async (ticker: string, ids: ReadonlySet<number>) => {
-    const outcomes: HistoryOrder[] = [];
-    let nextPath: string | undefined;
-    for (let page = 0; page < HISTORY_PAGES; page++) {
-      const {items, nextPagePath} = await api.getHistoryOrdersPage(nextPath ? {nextPath} : {ticker});
-      outcomes.push(
-        ...items.filter(item => item.order.id !== null && item.order.id !== undefined && ids.has(item.order.id))
-      );
-      if (outcomes.length === ids.size || !nextPagePath) {
-        break;
-      }
-      nextPath = nextPagePath;
-    }
-    return outcomes;
-  };
-
   const tick = async () => {
     try {
       // Read before anything moves on, so a failure here leaves every fill to the next poll.
@@ -127,7 +95,11 @@ function startPoll({accountCurrency, api, intervalMs, symbols}: Source): Poll {
       const done = new Set(fresh.filter(isOver).map(item => item.order.id));
       const gone = [...working].filter(([id]) => !open.has(id) && !done.has(id));
       for (const ticker of new Set(gone.map(([, ticker]) => ticker))) {
-        const outcomes = await lookUp(ticker, new Set(gone.filter(([, of]) => of === ticker).map(([id]) => id)));
+        const outcomes = await lookUpOutcomes(
+          api,
+          ticker,
+          new Set(gone.filter(([, of]) => of === ticker).map(([id]) => id))
+        );
         report(outcomes.filter(isFill), currency, names);
         outcomes.filter(isOver).forEach(item => done.add(item.order.id));
       }

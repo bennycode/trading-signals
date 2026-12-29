@@ -5,6 +5,7 @@ import {MarketDataSource} from '../MarketDataSource.js';
 import {MAX_SESSION_MS, closesOnItsOpeningDate, isSessionBarForming} from '../sessionBar.js';
 import type {TradingPair} from '../TradingPair.js';
 import {IbkrAPI} from './api/IbkrAPI.js';
+import {BAR_SIZES, toBarSize, toPeriod, toStartTime} from './ibkrHistoryWindow.js';
 import {IbkrBrokerMapper} from './IbkrBrokerMapper.js';
 import {IbkrConidResolver} from './IbkrConidResolver.js';
 
@@ -23,28 +24,7 @@ import {IbkrConidResolver} from './IbkrConidResolver.js';
  * @see https://www.interactivebrokers.com/docs/web-api/api-reference/trading/market-data
  */
 export class IbkrMarketData extends MarketDataSource {
-  /**
-   * Every bar size IBKR serves. `1m` is one month, which is why one minute is spelled `1min`.
-   *
-   * @see https://www.interactivebrokers.com/campus/ibkr-api-page/cpapi-v1/#hmds-historical-bars
-   */
-  static readonly BAR_SIZES: readonly {bar: string; millis: number}[] = [
-    {bar: '1m', millis: ms('30d')},
-    {bar: '1w', millis: ms('7d')},
-    {bar: '1d', millis: ms('1d')},
-    {bar: '8h', millis: ms('8h')},
-    {bar: '4h', millis: ms('4h')},
-    {bar: '3h', millis: ms('3h')},
-    {bar: '2h', millis: ms('2h')},
-    {bar: '1h', millis: ms('1h')},
-    {bar: '30min', millis: ms('30m')},
-    {bar: '15min', millis: ms('15m')},
-    {bar: '10min', millis: ms('10m')},
-    {bar: '5min', millis: ms('5m')},
-    {bar: '3min', millis: ms('3m')},
-    {bar: '2min', millis: ms('2m')},
-    {bar: '1min', millis: ms('1m')},
-  ];
+  static readonly BAR_SIZES = BAR_SIZES;
 
   /** A poll any tighter than this would hammer the gateway without producing a new closed bar. */
   static readonly MIN_POLL_INTERVAL_MS = ms('15s');
@@ -66,33 +46,11 @@ export class IbkrMarketData extends MarketDataSource {
     this.#conids = options?.conids ?? new IbkrConidResolver(this.#api);
   }
 
-  /** The IBKR bar string for an interval, which must be one of its supported sizes. */
-  static toBarSize(intervalInMillis: number): string {
-    const match = IbkrMarketData.BAR_SIZES.find(size => size.millis === intervalInMillis);
+  static readonly toBarSize = toBarSize;
 
-    if (!match) {
-      const supported = IbkrMarketData.BAR_SIZES.map(size => size.bar).join(', ');
-      throw new Error(`IBKR has no bar size for an interval of ${intervalInMillis} ms. Supported: ${supported}.`);
-    }
+  static readonly toPeriod = toPeriod;
 
-    return match.bar;
-  }
-
-  /**
-   * IBKR anchors a history window at its end and takes the span as a `period` string, so a
-   * start/end request becomes "this many days back from the end". Rounded up, and never below a
-   * day, because a window shorter than one trading session still has to reach the last close.
-   */
-  static toPeriod(spanInMillis: number): string {
-    const days = Math.max(1, Math.ceil(spanInMillis / ms('1d')));
-    return `${days}d`;
-  }
-
-  /** IBKR's anchor format, `YYYYMMDD-HH:mm:ss` in UTC. */
-  static toStartTime(date: Date): string {
-    const [calendar, clock] = date.toISOString().split('T');
-    return `${calendar?.replaceAll('-', '')}-${clock?.slice(0, 8)}`;
-  }
+  static readonly toStartTime = toStartTime;
 
   async getCandles(pair: TradingPair, request: CandleImportRequest): Promise<Candle[]> {
     const fromInMillis = new Date(request.startTimeFirstCandle).getTime();

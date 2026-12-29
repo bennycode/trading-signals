@@ -1,7 +1,7 @@
-import {spawn} from 'node:child_process';
 import {createHash, randomBytes, X509Certificate} from 'node:crypto';
 import {chmod, readFile, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
+import {run, runWithOutput} from './runCommand.js';
 
 /**
  * Gives this launch a private certificate and returns Chromium's SHA-256 SPKI allow-list value.
@@ -73,26 +73,4 @@ function replaceRequiredConfig(config: string, key: string, value: string, confi
     throw new Error(`"${configPath}" has no \`${key}\` to configure the managed gateway certificate.`);
   }
   return config.replace(pattern, `$1${value}`);
-}
-
-export async function run(command: string, args: string[]): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn(command, args, {stdio: 'inherit'});
-    child.on('error', reject);
-    child.on('exit', code => (code === 0 ? resolve() : reject(new Error(`${command} exited with ${code}.`))));
-  });
-}
-
-async function runWithOutput(command: string, args: string[]): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {stdio: ['ignore', 'pipe', 'inherit']});
-    const output: Buffer[] = [];
-    child.stdout.on('data', (chunk: Buffer) => output.push(chunk));
-    child.on('error', reject);
-    child.on('exit', code =>
-      code === 0
-        ? resolve(Buffer.concat(output).toString('utf8'))
-        : reject(new Error(`${command} exited with ${code}.`))
-    );
-  });
 }

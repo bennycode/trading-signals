@@ -1,5 +1,6 @@
 import axios, {AxiosError, AxiosHeaders, type AxiosResponse, type InternalAxiosRequestConfig} from 'axios';
-import {AlpacaAPI, shouldRetryAlpacaRequest} from './AlpacaAPI.js';
+import {AlpacaAPI} from './AlpacaAPI.js';
+import {shouldRetryAlpacaRequest} from './shouldRetryAlpacaRequest.js';
 
 type Request = {method: string; url: string};
 

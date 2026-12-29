@@ -10,245 +10,34 @@ import {
   type ProfitableExitPrice,
 } from './profitableExitPrice.js';
 
+import {
+  chargedAs,
+  type FeeRate,
+  type FeeEstimateOrder,
+  type Fill,
+  type Balance,
+  type Holding,
+  type ExchangeAvailableBalance,
+  type TradingRules,
+} from './brokerTypes.js';
+import type {
+  PendingLimitOrder,
+  PendingMarketOrder,
+  MarketOrderOptions,
+  LimitOrderOptions,
+  StopOrderOptions,
+  StopLimitOrderOptions,
+  OrderOptions,
+  PendingStopOrder,
+  PendingStopLimitOrder,
+  PendingOrder,
+  ClientOrderState,
+} from './orderTypes.js';
+export * from './brokerTypes.js';
+export * from './orderTypes.js';
 export {CandleBaseSchema, CandleSchema} from '../schemas.js';
 export {OrderPosition, OrderSide, OrderType} from './orderEnums.js';
 export type {Candle, CandleBase} from '../schemas.js';
-
-interface OrderBase {
-  /**
-   * An id the caller chooses, which the venue keeps with the order and refuses a second order for.
-   * A placement retried after a timeout therefore cannot open a second order, and an order placed
-   * before a restart can be recognised by it. Only on a broker whose `supportsClientOrderIds` says so.
-   */
-  clientOrderId?: string;
-  side: OrderSide;
-  size: string;
-  type: OrderType;
-}
-
-/**
- * Which published rate an order is billed at. A trigger is not a fee tier: once it fires, a stop
- * pays what a market order pays and a stop-limit what a limit order pays, so brokers publish the
- * two rates they already have rather than four, two of them copies.
- */
-export function chargedAs(orderType: OrderType): 'LIMIT' | 'MARKET' {
-  return orderType === OrderType.LIMIT || orderType === OrderType.STOP_LIMIT ? OrderType.LIMIT : OrderType.MARKET;
-}
-
-export interface CandleImportRequest {
-  /** Candle size in milliseconds, i.e. 60000 for 1 minute */
-  intervalInMillis: number;
-  /** Opening time of first candle (start) in ISO 8601 UTC timezone: '2021-01-15T01:00:00.000Z' */
-  startTimeFirstCandle: string;
-  /** Opening time of last candle (stop) in ISO 8601 UTC timezone: '2021-01-15T01:59:00.000Z' */
-  startTimeLastCandle: string;
-}
-
-/**
- * A fee rate of "1" means 100%, "0.1" is 10%, "0.01" is 1%, ...
- *
- * @see https://www.investopedia.com/articles/active-trading/042414/what-makertaker-fees-mean-you.asp
- */
-export interface FeeRate {
-  /** The maker commission: When you put in a limit order on an exchange that doesn't fill immediately, it adds to the available orders for that stock. To attract more traders, the exchange may offer a lower fee when adding to the order book. */
-  LIMIT: Big;
-  /** The taker commission: Market orders are usually filled immediately, but they reduce available liquidity on an order book, which isn't good for exchanges. To prevent this, exchanges usually have higher taker fees than maker fees. */
-  MARKET: Big;
-  /**
-   * Per-leg rate charged when the account currency differs from `pair.counter` and the
-   * broker auto-converts. Undefined / zero when no conversion happens.
-   */
-  CURRENCY_CONVERSION_FEE?: Big;
-}
-
-/**
- * The order {@link Broker.estimateFee} is being asked to price, for the brokers that cannot answer
- * from a notional alone.
- *
- * A broker charging a percentage needs nothing but the notional. One charging per unit, or with a
- * per-order minimum, has to know how many units — and recovering a unit count from a notional
- * means assuming a price, which puts a guess underneath the estimate. So a caller that already
- * knows the real numbers passes them, and both fields are optional because callers that only hold
- * a notional still get the percentage answer.
- */
-export interface FeeEstimateOrder {
-  price?: Big | undefined;
-  size?: Big | undefined;
-}
-
-export interface Fill {
-  /** Date in ISO 8601 format */
-  created_at: string;
-  /** Total fee in fee asset */
-  fee: string;
-  feeAsset: string;
-  order_id: string;
-  pair: TradingPair;
-  position: OrderPosition;
-  price: string;
-  side: OrderSide;
-  /** Total order size in base currency */
-  size: string;
-  /** The type of the order that filled, where the broker says: a stop that fired, say, rather than a sale by hand. */
-  orderType?: OrderType | undefined;
-  /** What the fill realised on the position, in the account's currency, where the broker reports it. */
-  realised?: RealisedProfitLoss | undefined;
-}
-
-export type RealisedProfitLoss = {
-  /** Gain, or loss when negative, e.g. "-412.30". */
-  amount: string;
-  /** What the shares sold had cost, so the gain reads as a percentage; absent where unknown. */
-  costBasis?: string | undefined;
-  currency: string;
-};
-
-/**
- * Base-asset quantity a fill delivered, which is less than `fill.size` when the venue takes its
- * commission out of the asset it credits, as some do on a crypto BUY. `fill.size` stays the
- * executed quantity because `size × price` is the cost basis.
- */
-export function getFilledBaseAmount(fill: Fill): Big {
-  const size = new Big(fill.size);
-
-  if (fill.side === OrderSide.BUY && fill.feeAsset === fill.pair.base) {
-    return size.minus(fill.fee);
-  }
-
-  return size;
-}
-
-export interface ExchangePendingOrderBase {
-  /** The id the order was placed with, where the venue keeps one. */
-  clientOrderId?: string;
-  id: string;
-  pair: TradingPair;
-  side: OrderSide;
-  size: string;
-  type: OrderType;
-}
-
-export interface PendingLimitOrder extends ExchangePendingOrderBase {
-  price: string;
-  type: 'LIMIT';
-}
-
-export interface PendingMarketOrder extends ExchangePendingOrderBase {
-  /** Market orders don't have a price. */
-  type: 'MARKET';
-  /** When `true`, `size` is a counter-currency (notional) amount, not a base quantity. */
-  sizeInCounter?: boolean;
-}
-
-/**
- * Example: SHOP/USD
- * - Buy: "sizeInCounter": true with "size": 200 means "I want to buy as much as I can for a total amount of 200 USD (notional)
- * - Sell: "sizeInCounter": true with "size": 200 means "I want to sell as much as possible, so I get 200 USD (notional)
- * - Sell: "sizeInCounter": false with "size": 200 means "I want to sell 200 stocks for whatever is the current price (quantitative)
- * - Buy: "sizeInCounter": false with "size": 200 means "I want to buy 200 stocks for whatever is the current price on the exchange (quantitative)
- */
-export interface MarketOrderOptions extends OrderBase {
-  sizeInCounter: boolean;
-
-  type: 'MARKET';
-}
-
-export interface LimitOrderOptions extends OrderBase {
-  price: string;
-
-  sizeInCounter: false;
-  type: 'LIMIT';
-}
-
-/**
- * A resting order that becomes live once the market trades through `stopPrice`. On a long position
- * it is the protective exit, so the trigger sits below the market and the order sells into the
- * decline it is there to escape.
- */
-export interface StopOrderOptions extends OrderBase {
-  sizeInCounter: false;
-  /** Price that activates the order, not the price it fills at. */
-  stopPrice: string;
-  type: 'STOP';
-}
-
-export interface StopLimitOrderOptions extends OrderBase {
-  /** Worst price the triggered order may fill at. */
-  price: string;
-  sizeInCounter: false;
-  /** Price that activates the order. */
-  stopPrice: string;
-  type: 'STOP_LIMIT';
-}
-
-export type OrderOptions = MarketOrderOptions | LimitOrderOptions | StopOrderOptions | StopLimitOrderOptions;
-
-export interface PendingStopOrder extends ExchangePendingOrderBase {
-  stopPrice: string;
-  type: 'STOP';
-}
-
-export interface PendingStopLimitOrder extends ExchangePendingOrderBase {
-  price: string;
-  stopPrice: string;
-  type: 'STOP_LIMIT';
-}
-
-export type PendingOrder = PendingLimitOrder | PendingMarketOrder | PendingStopOrder | PendingStopLimitOrder;
-
-/**
- * What became of an order placed under a client order id: still working or finished, and how much of
- * it has filled either way, since an order can fill in parts. A finished order that filled nothing
- * was cancelled, expired or refused.
- */
-export type ClientOrderState = {filledSize: string} & (
-  | {kind: 'open'; order: PendingOrder}
-  /** `orderId` is the broker's id of the finished order, which is what its fills name. */
-  | {kind: 'closed'; orderId: string}
-);
-
-export interface Balance {
-  /** How much of the position is available */
-  available: string;
-  /** Asset/Symbol, Examples: "BTC", "EUR" or "TSLA" */
-  currency: string;
-  /** How much of the position is in transit (i.e. part of an order that has to be filled) */
-  hold: string;
-  /** Is it a long or short position? */
-  position: OrderPosition;
-}
-
-/** A held instrument and what it is worth, which {@link Balance} leaves out. */
-export interface Holding {
-  /** What the position cost, in {@link currency}. Negative for a short, like {@link value}. */
-  costBasis?: string | undefined;
-  /** Currency of the amounts: the account's own where the broker converts them, else the instrument's. */
-  currency: string;
-  position: OrderPosition;
-  size: string;
-  symbol: string;
-  /** What the position is worth now; less {@link costBasis} it is the unrealized profit. */
-  value?: string | undefined;
-}
-
-export interface ExchangeAvailableBalance {
-  base: Big;
-  counter: Big;
-}
-
-export interface TradingRules {
-  /** Steps in which the quantity can be incremented */
-  base_increment: string;
-  /** Maximum quantity that can be bought */
-  base_max_size: string;
-  /** Minimum quantity that can be bought */
-  base_min_size: string;
-  /** Steps in which the price can be incremented */
-  counter_increment: string;
-  /** Minimum total price */
-  counter_min_size: string;
-  pair: TradingPair;
-}
 
 export abstract class Broker extends EventEmitter {
   loggerName: string;

@@ -5,7 +5,8 @@ import {join} from 'node:path';
 import {Readable} from 'node:stream';
 import {IbkrAPI} from '../api/IbkrAPI.js';
 import {SimplifiedHttpError} from '../../../util/SimplifiedHttpError.js';
-import {configureManagedCertificate, run} from './gatewayCertificate.js';
+import {configureManagedCertificate} from './gatewayCertificate.js';
+import {run} from './runCommand.js';
 
 /**
  * Runs IBKR's Client Portal Gateway and keeps a session on it.
