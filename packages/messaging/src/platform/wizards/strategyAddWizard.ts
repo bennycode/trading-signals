@@ -6,6 +6,7 @@ import {Account} from '../../database/models/Account.js';
 import {Strategy} from '../../database/models/Strategy.js';
 import {logger} from '../../logger.js';
 import type {StrategyMonitor} from '../../service/index.js';
+import {accountChoices, accountKeyboard, pickedValue} from './accountPicker.js';
 import {
   inlineKeyboard,
   waitForTextOrCancel,
@@ -43,28 +44,23 @@ export function makeStrategyAddWizard(deps: {strategyMonitor: () => StrategyMoni
 
     const stratCb = await conversation.waitForCallbackQuery(strategies.map((_, idx) => `strategyadd:strat:${idx}`));
     await stratCb.answerCallbackQuery();
-    const stratIdx = Number.parseInt(typeof stratCb.match === 'string' ? (stratCb.match.split(':')[2] ?? '') : '', 10);
+    const stratIdx = Number.parseInt(pickedValue(stratCb.match), 10);
     const strategyName = strategies[stratIdx] ?? '';
 
-    const accounts = await conversation.external(() =>
-      Account.findByUserId(args.userId).map(a => ({exchange: a.exchange, id: a.id, isPaper: a.isPaper, name: a.name}))
-    );
+    const accounts = await conversation.external(() => accountChoices(args.userId));
     if (accounts.length === 0) {
       await stratCb.editMessageText(`Strategy: ${strategyName}\nNo account found. Use /accountAdd first.`);
       return;
     }
 
-    const accountButtons: InlineButton[][] = accounts.map(a => [
-      {callback_data: `strategyadd:acc:${a.id}`, text: `${a.name} (${a.exchange}${a.isPaper ? ' paper' : ''})`},
-    ]);
-    await stratCb.editMessageText(`Strategy: ${strategyName}\nPick an account:`, inlineKeyboard(accountButtons));
+    await stratCb.editMessageText(
+      `Strategy: ${strategyName}\nPick an account:`,
+      accountKeyboard(accounts, 'strategyadd:acc:')
+    );
 
     const accountCb = await conversation.waitForCallbackQuery(accounts.map(a => `strategyadd:acc:${a.id}`));
     await accountCb.answerCallbackQuery();
-    const accountId = Number.parseInt(
-      typeof accountCb.match === 'string' ? (accountCb.match.split(':')[2] ?? '') : '',
-      10
-    );
+    const accountId = Number.parseInt(pickedValue(accountCb.match), 10);
     const selectedAccount = accounts.find(a => a.id === accountId);
     const accountLabel = selectedAccount ? selectedAccount.name : `#${accountId}`;
 

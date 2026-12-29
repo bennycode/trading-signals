@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {MESSAGE_BREAK} from 'trading-strategies';
-import {markdownToTelegramHtml, splitForTelegram} from './telegramMarkdown.js';
+import {markdownToTelegramHtml} from './telegramMarkdown.js';
+import {splitForTelegram} from './splitForTelegram.js';
 
 describe('markdownToTelegramHtml', () => {
   it('converts **bold** to <b>', () => {

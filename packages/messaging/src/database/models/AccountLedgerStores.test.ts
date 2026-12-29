@@ -5,7 +5,8 @@ import path from 'node:path';
 import {describe, expect, it} from 'vitest';
 import type {JournalEntry} from 'trading-strategies';
 import * as schema from '../schema.js';
-import {SqliteOrderJournal, SqliteOwnershipStore} from './AccountLedgerStores.js';
+import {SqliteOrderJournal} from './AccountLedgerStores.js';
+import {SqliteOwnershipStore} from './SqliteOwnershipStore.js';
 
 /** A fresh database with every migration applied, and two accounts to tell apart. */
 function createDatabase() {

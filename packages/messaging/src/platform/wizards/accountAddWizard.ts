@@ -1,7 +1,8 @@
 import {AlpacaBroker, IbkrBroker, Trading212Broker} from '@typedtrader/exchange';
-import {Account} from '../../database/models/Account.js';
 import {logger} from '../../logger.js';
 import type {AccountLifecycle} from '../../service/AccountLifecycle.js';
+import {credentialLabels} from './credentialLabels.js';
+import {pickMarketDataAccount} from './pickMarketDataAccount.js';
 import {
   deleteSecretMessages,
   inlineKeyboard,
@@ -22,30 +23,6 @@ export interface AccountAddWizardArgs {
 }
 
 const EXCHANGES = [AlpacaBroker.NAME, Trading212Broker.NAME, IbkrBroker.NAME] as const;
-
-const DEFAULT_CREDENTIAL_LABELS = {key: 'API key', secret: 'API secret'} as const;
-
-/**
- * What the stored credential pair is called, for brokers where it is not an API key.
- *
- * IBKR issues none: the Client Portal Gateway holds a logged-in session and signs requests itself,
- * so the pair it needs is a username and password, and asking for an "API key" would be asking for
- * something that does not exist.
- *
- * Which username matters. IBKR gives the paper account its own, separate from the live one, and
- * the Web API has no switch between them — the credentials entered here are what decide the
- * environment, so the mode picked a moment ago has to be in the prompt or the wrong pair gets
- * typed in.
- */
-function credentialLabels(exchange: string, isPaper: boolean): {key: string; secret: string} {
-  if (exchange !== IbkrBroker.NAME) {
-    return DEFAULT_CREDENTIAL_LABELS;
-  }
-
-  return isPaper
-    ? {key: 'IBKR paper trading username', secret: 'IBKR paper trading password'}
-    : {key: 'IBKR Pro username', secret: 'IBKR Pro password'};
-}
 
 export function makeAccountAddWizard(getLifecycle: () => Pick<AccountLifecycle, 'add'> | undefined) {
   return async function accountAddWizard(
@@ -78,7 +55,6 @@ export function makeAccountAddWizard(getLifecycle: () => Pick<AccountLifecycle, 
     const modeCb = await conversation.waitForCallbackQuery(['accountadd:mode:paper', 'accountadd:mode:live']);
     await modeCb.answerCallbackQuery();
     const isPaper = modeCb.match === 'accountadd:mode:paper';
-    const activeCb = modeCb;
 
     const header = `Broker: ${exchange}\nMode: ${isPaper ? 'Paper' : 'Live'}`;
 
@@ -88,46 +64,20 @@ export function makeAccountAddWizard(getLifecycle: () => Pick<AccountLifecycle, 
      */
     let marketDataAccountId: number | null = null;
     if (EXCHANGES_WITHOUT_MARKET_DATA.includes(exchange)) {
-      /*
-       * The data source must run in the same mode: Alpaca serves data from different
-       * environments (data.sandbox vs data.alpaca) and keys for paper vs live, so a paper
-       * account can only feed a paper account and likewise for live.
-       */
-      const modeLabel = isPaper ? 'Paper' : 'Live';
-      const dataSourceAccounts = await conversation.external(() =>
-        Account.findByUserId(args.userId).filter(
-          candidate => candidate.exchange === AlpacaBroker.NAME && candidate.isPaper === isPaper
-        )
-      );
-
-      if (dataSourceAccounts.length === 0) {
-        await activeCb.editMessageText(
-          `${exchange} has no market data of its own and needs an existing ${modeLabel} ${AlpacaBroker.NAME} account as its data source.\n\nAdd a ${modeLabel} ${AlpacaBroker.NAME} account first, then re-run /accountAdd.`
-        );
+      const picked = await pickMarketDataAccount(conversation, modeCb, {
+        exchange,
+        header,
+        isPaper,
+        userId: args.userId,
+      });
+      if (!picked) {
         return;
       }
+      marketDataAccountId = picked.accountId;
 
-      const dataSourceButtons: InlineButton[][] = dataSourceAccounts.map(candidate => [
-        {
-          callback_data: `accountadd:mds:${candidate.id}`,
-          text: `${candidate.name} (${candidate.isPaper ? 'Paper' : 'Live'})`,
-        },
-      ]);
-      await activeCb.editMessageText(
-        `${header}\n\nPick the account to use for market data:`,
-        inlineKeyboard(dataSourceButtons)
-      );
-
-      const dataSourceCb = await conversation.waitForCallbackQuery(
-        dataSourceAccounts.map(candidate => `accountadd:mds:${candidate.id}`)
-      );
-      await dataSourceCb.answerCallbackQuery();
-      const pickedSource = typeof dataSourceCb.match === 'string' ? dataSourceCb.match.split(':')[2] : undefined;
-      marketDataAccountId = pickedSource === undefined ? (dataSourceAccounts[0]?.id ?? null) : Number(pickedSource);
-
-      await dataSourceCb.editMessageText(`${header}\n\nSend a name for this account:`);
+      await picked.dataSourceCb.editMessageText(`${header}\n\nSend a name for this account:`);
     } else {
-      await activeCb.editMessageText(`${header}\n\nSend a name for this account:`);
+      await modeCb.editMessageText(`${header}\n\nSend a name for this account:`);
     }
 
     const nameResp = await waitForTextOrCancel(conversation, ctx);
