@@ -2,6 +2,7 @@ import type {StringValue} from 'ms';
 import {ms} from 'ms';
 import {parseArgs} from 'node:util';
 import {writeCandles} from '../../../candle/writeCandles.js';
+import {ensureEnv} from '../../../util/ensureEnv.js';
 import {TradingPair} from '../../TradingPair.js';
 import {getAlpacaClient} from '../getAlpacaClient.js';
 
@@ -17,8 +18,8 @@ const {values} = parseArgs({
 });
 
 const exchange = getAlpacaClient({
-  apiKey: process.env.ALPACA_PAPER_API_KEY ?? '',
-  apiSecret: process.env.ALPACA_PAPER_API_SECRET ?? '',
+  apiKey: ensureEnv('ALPACA_PAPER_API_KEY'),
+  apiSecret: ensureEnv('ALPACA_PAPER_API_SECRET'),
   usePaperTrading: true,
 });
 
