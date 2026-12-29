@@ -35,6 +35,34 @@ describe('ZigZag', () => {
 
       expect(results).toEqual(expected);
     });
+
+    it('measures the deviation against the price of the last extreme', () => {
+      const zigzag = new ZigZag({deviation: 5});
+      const prices = [100, 110, 109, 104.51, 104.5, 109.72, 109.73] as const;
+
+      const results = prices.map(price => zigzag.add({high: price, low: price}));
+
+      // 5% below the high of 110 is 104.5, and 5% above the low of 104.5 is 109.725
+      expect(results).toEqual([null, 100, null, null, 110, null, 104.5]);
+    });
+
+    it('confirms fewer pivots with a larger deviation', () => {
+      const prices = [100, 104, 100, 110, 100, 125, 100] as const;
+      const candles = prices.map(price => ({high: price, low: price}));
+      const getPivots = (deviation: number) =>
+        new ZigZag({deviation}).updates(candles).filter(result => result !== null);
+
+      expect(getPivots(3)).toEqual([100, 104, 100, 110, 100, 125]);
+      expect(getPivots(9)).toEqual([100, 110, 100, 125]);
+      expect(getPivots(20)).toEqual([100, 125]);
+    });
+
+    it('reports no pivot while the price stands still', () => {
+      const flatAtZero = new ZigZag({deviation: 5});
+      const candle = {high: 0, low: 0} as const;
+
+      expect(flatAtZero.updates([candle, candle, candle])).toEqual([null, null, null]);
+    });
   });
 
   describe('replace', () => {
@@ -169,4 +197,5 @@ testIndicatorContract({
     {high: 77, low: 70},
     {high: 88, low: 80},
   ],
+  isEventBased: true,
 });
