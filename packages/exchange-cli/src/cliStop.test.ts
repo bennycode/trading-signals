@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {planTrail} from './cliStop.js';
+import {planTrail} from './cliTrail.js';
 
 /** Ford's own numbers from the position this trail was built for: a $12.34 fill with a ~$0.37 range. */
 const FORD = {
