@@ -2,31 +2,21 @@ import {randomUUID} from 'node:crypto';
 import Big from 'big.js';
 import {ms} from 'ms';
 import {
-  Broker,
   OrderPosition,
   OrderSide,
   OrderType,
   type Balance,
-  type Candle,
-  type CandleImportRequest,
   type ExchangeAvailableBalance,
   type FeeRate,
   type Fill,
   type Holding,
-  type LimitOrderOptions,
-  type MarketOrderOptions,
   type OrderOptions,
-  type PendingLimitOrder,
-  type PendingMarketOrder,
-  type PendingStopLimitOrder,
-  type PendingStopOrder,
-  type StopLimitOrderOptions,
-  type StopOrderOptions,
   type PendingOrder,
   type TradingRules,
 } from '../Broker.js';
 import {TradingPair} from '../TradingPair.js';
-import type {CandleFeed, MarketDataSource} from '../MarketDataSource.js';
+import type {MarketDataSource} from '../MarketDataSource.js';
+import {VenueBroker} from '../VenueBroker.js';
 import {Trading212API} from './api/Trading212API.js';
 import type {Instrument} from './api/schema/InstrumentSchema.js';
 import {Trading212OrderStatus, Trading212StopTimeValidity, Trading212TimeValidity} from './api/schema/OrderSchema.js';
@@ -34,9 +24,17 @@ import {Trading212BrokerMapper} from './Trading212BrokerMapper.js';
 import {watchTrading212Fills} from './Trading212FillWatch.js';
 import {InstrumentLists} from './InstrumentLists.js';
 import {remembered} from './remembered.js';
+import {
+  CURRENCY_CONVERSION_FEE_RATE,
+  FX_FILL_MAX_AGE_MS,
+  FX_HISTORY_PAGES,
+  FX_RATE_TTL_MS,
+  FX_RATE_WAIT_MS,
+  Trading212Rates,
+} from './Trading212Rates.js';
 import type {Trading212Symbols} from './Trading212Symbols.js';
 
-export class Trading212Broker extends Broker implements CandleFeed {
+export class Trading212Broker extends VenueBroker {
   static readonly NAME = 'Trading212';
 
   /**
@@ -51,26 +49,11 @@ export class Trading212Broker extends Broker implements CandleFeed {
     [OrderType.MARKET]: new Big(0),
   };
 
-  /**
-   * Trading212's documented rate for currency-conversion fees on cross-currency trades
-   * (~0.15% per leg). The actual amount on each fill comes back via
-   * `fill.walletImpact.taxes[].quantity` and may vary slightly with the FX rate of the day.
-   *
-   * @see https://helpcentre.trading212.com/hc/en-us/articles/360008842317
-   */
-  /** How many pages of order history are searched for a fill that tells an exchange rate. */
-  static readonly FX_HISTORY_PAGES = 5;
-
-  /** How long an exchange rate is reused, since the endpoints it comes from allow few requests. */
-  static readonly FX_RATE_TTL_MS = 60_000;
-
-  /** How long a balance read waits for an exchange rate before it reports no cash to buy with. */
-  static readonly FX_RATE_WAIT_MS = 10_000;
-
-  /** How old a fill may be for its exchange rate to still count as today's. */
-  static readonly FX_FILL_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
-
-  static readonly CURRENCY_CONVERSION_FEE_RATE = new Big(0.0015);
+  static readonly FX_HISTORY_PAGES = FX_HISTORY_PAGES;
+  static readonly FX_RATE_TTL_MS = FX_RATE_TTL_MS;
+  static readonly FX_RATE_WAIT_MS = FX_RATE_WAIT_MS;
+  static readonly FX_FILL_MAX_AGE_MS = FX_FILL_MAX_AGE_MS;
+  static readonly CURRENCY_CONVERSION_FEE_RATE = CURRENCY_CONVERSION_FEE_RATE;
 
   static readonly INSTRUMENTS_TTL_MS = InstrumentLists.TTL_MS;
 
@@ -89,12 +72,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
    * seconds, so asking on every balance read held each read up past any reasonable wait.
    */
   readonly #accountInfo = remembered(() => this.#api.getAccountInfo());
-  /** The call that leaves each fill watch, by topic. */
-  readonly #orderWatchers = new Map<string, () => void>();
-  readonly #marketData: MarketDataSource;
-  /** Exchange rates by currency: shared while being looked up, then kept for a minute. */
-  readonly #rates = new Map<string, {at?: number; rate: Promise<Big>}>();
-  readonly #candleListenerByTopic = new Map<string, (candle: unknown) => void>();
+  readonly #rates: Trading212Rates;
 
   constructor(options: {
     apiKey: string;
@@ -108,12 +86,12 @@ export class Trading212Broker extends Broker implements CandleFeed {
      */
     marketData: MarketDataSource;
   }) {
-    super(Trading212Broker.NAME);
+    super(Trading212Broker.NAME, options.marketData);
     this.#api = new Trading212API(options);
+    this.#rates = new Trading212Rates(this.#api);
     this.#environment = options.usePaperTrading ? 'demo' : 'live';
     // The secret too, so a broker with new credentials never joins a poll still asking with the old ones.
     this.#pollKey = `${this.#environment}:${options.apiKey}:${options.apiSecret}`;
-    this.#marketData = options.marketData;
   }
 
   getName() {
@@ -150,61 +128,8 @@ export class Trading212Broker extends Broker implements CandleFeed {
     return (await this.#getSymbols()).pairOf(pair);
   }
 
-  async #marketPair(pair: TradingPair): Promise<TradingPair> {
+  protected override async marketPair(pair: TradingPair): Promise<TradingPair> {
     return (await this.#getSymbols()).marketPairOf(pair);
-  }
-
-  async getCandles(pair: TradingPair, request: CandleImportRequest): Promise<Candle[]> {
-    return this.#marketData.getCandles(await this.#marketPair(pair), request);
-  }
-
-  async getLatestCandle(pair: TradingPair, intervalInMillis: number): Promise<Candle> {
-    return this.#marketData.getLatestCandle(await this.#marketPair(pair), intervalInMillis);
-  }
-
-  async getRecentCandles(pair: TradingPair, count: number, intervalInMillis: number): Promise<Candle[]> {
-    return this.#marketData.getRecentCandles(await this.#marketPair(pair), count, intervalInMillis);
-  }
-
-  /** Keyed by the pairs asked for, not by the tickers the data source was asked with. */
-  async getRecentCandlesForPairs(
-    pairs: readonly TradingPair[],
-    count: number,
-    intervalInMillis: number
-  ): Promise<Map<string, Candle[]>> {
-    const symbols = await this.#getSymbols();
-    const asked = pairs.map(pair => ({pair, ticker: symbols.marketPairOf(pair)}));
-    const byTicker = await this.#marketData.getRecentCandlesForPairs(
-      asked.map(({ticker}) => ticker),
-      count,
-      intervalInMillis
-    );
-    const byPair = new Map<string, Candle[]>();
-    for (const {pair, ticker} of asked) {
-      const candles = byTicker.get(ticker.asString('/'));
-      if (candles) {
-        byPair.set(pair.asString('/'), candles);
-      }
-    }
-    return byPair;
-  }
-
-  async watchCandles(pair: TradingPair, intervalInMillis: number, openTimeInISO: string) {
-    const topicId = await this.#marketData.watchCandles(await this.#marketPair(pair), intervalInMillis, openTimeInISO);
-    const forwarder = (candle: unknown) => this.emit(topicId, candle);
-    this.#marketData.on(topicId, forwarder);
-    this.#candleListenerByTopic.set(topicId, forwarder);
-    return topicId;
-  }
-
-  unwatchCandles(topicId: string): void {
-    const forwarder = this.#candleListenerByTopic.get(topicId);
-    if (forwarder) {
-      this.#marketData.off(topicId, forwarder);
-      this.#candleListenerByTopic.delete(topicId);
-    }
-    this.#marketData.unwatchCandles(topicId);
-    this.removeAllListeners(topicId);
   }
 
   /**
@@ -257,30 +182,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
       },
       {error: error => this.emit('error', error), fill: fill => this.emit(topicId, fill)}
     );
-    this.#orderWatchers.set(topicId, leave);
-    return topicId;
-  }
-
-  unwatchOrders(topicId: string): void {
-    this.#orderWatchers.get(topicId)?.();
-    this.#orderWatchers.delete(topicId);
-    this.removeAllListeners(topicId);
-  }
-
-  disconnect(): void {
-    for (const topicId of [...this.#orderWatchers.keys()]) {
-      this.unwatchOrders(topicId);
-    }
-
-    /*
-     * Tear down active candle subscriptions. The injected `marketData` itself is owned
-     * by the caller and intentionally not disconnected here — but the forwarders,
-     * listeners, and remote topic subscriptions that this broker registered against it
-     * do need cleanup. Snapshot the keys so `unwatchCandles` can mutate the map safely.
-     */
-    for (const topicId of [...this.#candleListenerByTopic.keys()]) {
-      this.unwatchCandles(topicId);
-    }
+    return this.topics.add(topicId, leave);
   }
 
   /**
@@ -332,80 +234,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
     const [{balances, currency}, symbol] = await Promise.all([this.#readBalances(), this.toSymbolPair(pair)]);
     const base = new Big(balances.find(balance => balance.currency === symbol.base)?.available ?? 0);
     const cash = new Big(balances.find(balance => balance.currency === currency)?.available ?? 0);
-    if (pair.counter === currency) {
-      return {base, counter: cash};
-    }
-    if (cash.eq(0)) {
-      return {base, counter: cash};
-    }
-    // A rate that is missing or slow leaves buys without cash, never sells without their shares.
-    const rate = await this.#rate(pair.counter, currency).catch((error: unknown) => {
-      console.warn(error instanceof Error ? error.message : error);
-      return new Big(0);
-    });
-    return {base, counter: cash.times(rate).div(Trading212Broker.CURRENCY_CONVERSION_FEE_RATE.plus(1))};
-  }
-
-  /**
-   * The rate into the currency, shared while it is looked up and then kept for a minute, found or not:
-   * a lookup that finds nothing reads several pages of history, whose quota the fill watcher needs.
-   */
-  #rate(currency: string, accountCurrency: string): Promise<Big> {
-    const known = this.#rates.get(currency);
-    if (known && (known.at === undefined || Date.now() - known.at < Trading212Broker.FX_RATE_TTL_MS)) {
-      return known.rate;
-    }
-    let timer: NodeJS.Timeout | undefined;
-    const slow = new Promise<never>((_, reject) => {
-      timer = setTimeout(
-        () => reject(new Error(`Trading212 took too long to tell the rate into ${currency}.`)),
-        Trading212Broker.FX_RATE_WAIT_MS
-      );
-    });
-    const entry: {at?: number; rate: Promise<Big>} = {
-      rate: Promise.race([this.#rateTo(currency, accountCurrency), slow]).finally(() => clearTimeout(timer)),
-    };
-    this.#rates.set(currency, entry);
-    const settled = () => {
-      entry.at = Date.now();
-    };
-    entry.rate.then(settled, settled);
-    return entry.rate;
-  }
-
-  /**
-   * How much of the currency one unit of the account currency buys. The API has no rate endpoint:
-   * a position held in the currency gives today's rate by its value in both, and without one the
-   * latest fill in the currency gives the rate it settled at.
-   */
-  async #rateTo(currency: string, accountCurrency: string): Promise<Big> {
-    const positions = await this.#api.getEquityPositions();
-    const held = positions.find(
-      position => position.instrument.currency === currency && position.walletImpact.currentValue > 0
-    );
-    if (held) {
-      return new Big(held.quantity).times(held.currentPrice).div(held.walletImpact.currentValue);
-    }
-    let nextPath: string | undefined;
-    // ponytail: a few pages of history at most, since the endpoint allows 20 requests a minute.
-    for (let page = 0; page < Trading212Broker.FX_HISTORY_PAGES; page++) {
-      const {items, nextPagePath} = await this.#api.getHistoryOrdersPage({nextPath});
-      for (const {fill, order} of items) {
-        const recent = Date.now() - new Date(fill?.filledAt ?? 0).getTime() < Trading212Broker.FX_FILL_MAX_AGE_MS;
-        const rate =
-          order?.instrument?.currency === currency && recent
-            ? Trading212BrokerMapper.toFxRate(fill, accountCurrency)
-            : undefined;
-        if (rate) {
-          return rate;
-        }
-      }
-      if (!nextPagePath) {
-        break;
-      }
-      nextPath = nextPagePath;
-    }
-    throw new Error(`Trading212 gives no rate to convert the account's cash into ${currency}.`);
+    return {base, counter: await this.#rates.spendable(cash, pair.counter, currency)};
   }
 
   async getOpenOrders(pair: TradingPair): Promise<PendingOrder[]> {
@@ -515,14 +344,7 @@ export class Trading212Broker extends Broker implements CandleFeed {
     return accountInfo.currencyCode;
   }
 
-  protected override async placeOrder(pair: TradingPair, options: LimitOrderOptions): Promise<PendingLimitOrder>;
-  protected override async placeOrder(pair: TradingPair, options: MarketOrderOptions): Promise<PendingMarketOrder>;
-  protected override async placeOrder(pair: TradingPair, options: StopOrderOptions): Promise<PendingStopOrder>;
-  protected override async placeOrder(
-    pair: TradingPair,
-    options: StopLimitOrderOptions
-  ): Promise<PendingStopLimitOrder>;
-  protected override async placeOrder(pair: TradingPair, options: OrderOptions): Promise<PendingOrder> {
+  protected override async submitOrder(pair: TradingPair, options: OrderOptions): Promise<PendingOrder> {
     if (options.sizeInCounter) {
       throw new Error('Notional (sizeInCounter) orders are not supported by the Trading212 public API.');
     }

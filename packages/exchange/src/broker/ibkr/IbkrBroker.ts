@@ -1,39 +1,27 @@
 import Big from 'big.js';
 import {ms} from 'ms';
-import {
-  Broker,
-  type Balance,
-  type Candle,
-  type CandleImportRequest,
-  type ExchangeAvailableBalance,
-  type FeeEstimateOrder,
-  type FeeRate,
-  type Fill,
-  type Holding,
-  type LimitOrderOptions,
-  type MarketOrderOptions,
-  type OrderOptions,
-  type PendingLimitOrder,
-  type PendingMarketOrder,
-  type PendingStopLimitOrder,
-  type PendingStopOrder,
-  type StopLimitOrderOptions,
-  type StopOrderOptions,
-  type PendingOrder,
-  type OrderType,
-  type TradingRules,
+import type {
+  Balance,
+  ExchangeAvailableBalance,
+  FeeEstimateOrder,
+  FeeRate,
+  Fill,
+  Holding,
+  OrderOptions,
+  PendingOrder,
+  OrderType,
+  TradingRules,
 } from '../Broker.js';
-import type {CandleFeed, MarketDataSource} from '../MarketDataSource.js';
 import type {TradingPair} from '../TradingPair.js';
+import {VenueBroker} from '../VenueBroker.js';
 import {IbkrAPI} from './api/IbkrAPI.js';
 import {IbkrTimeInForce} from './api/schema/OrderSchema.js';
 import {IbkrBrokerMapper} from './IbkrBrokerMapper.js';
-import type {IbkrGatewayLauncher} from './gateway/IbkrGatewayLauncher.js';
-import {IbkrGatewayStage, type IbkrGatewayState} from './gateway/IbkrGatewayState.js';
+import type {IbkrGatewayState} from './gateway/IbkrGatewayState.js';
 import {resolveIbkrAccountId} from './IbkrAccountSelection.js';
 import {toAvailableCash} from './IbkrCashConversion.js';
 import {IbkrCurrencyResolver} from './IbkrCurrencyResolver.js';
-import {createFillTopicId, startIbkrFillWatcher, type IbkrFillWatcher} from './IbkrFillWatcher.js';
+import {createFillTopicId, startIbkrFillWatcher} from './IbkrFillWatcher.js';
 import {mergeFills} from './ibkrFills.js';
 import {getCompleteIbkrLiveOrders, isIbkrOrderWorking} from './IbkrLiveOrders.js';
 import {getAllIbkrPositions} from './IbkrPortfolio.js';
@@ -44,6 +32,7 @@ import {submitIbkrOrder} from './IbkrOrderSubmission.js';
 import {toIbkrTradingRules} from './IbkrTradingRules.js';
 import {ibkrFeeRates} from './IbkrFees.js';
 import {IbkrConidResolver} from './IbkrConidResolver.js';
+import {IbkrGatewayHandle} from './IbkrGatewayHandle.js';
 import {IbkrMarketData} from './IbkrMarketData.js';
 
 /**
@@ -55,7 +44,7 @@ import {IbkrMarketData} from './IbkrMarketData.js';
  *
  * @see https://www.interactivebrokers.com/docs/web-api/getting-started
  */
-export class IbkrBroker extends Broker implements CandleFeed {
+export class IbkrBroker extends VenueBroker {
   static readonly NAME = 'InteractiveBrokers';
 
   /** IBKR's smallest documented bar for the history endpoint. */
@@ -71,18 +60,12 @@ export class IbkrBroker extends Broker implements CandleFeed {
   static readonly FILL_PROPAGATION_POLL_MS = ms('3s');
 
   readonly #api: IbkrAPI;
-  /** Resolved on first use, so the launcher's `node:child_process` stays off the static graph. */
-  #gatewayPromise?: Promise<IbkrGatewayLauncher> | undefined;
-  #gatewayState?: IbkrGatewayState | undefined;
-  readonly #credentials?: IbkrBrokerOptions | undefined;
+  readonly #gateway: IbkrGatewayHandle | undefined;
   readonly #overnight: boolean;
   readonly #onAccountIdResolved?: ((accountId: string) => void) | undefined;
   readonly #timeInForce: typeof IbkrTimeInForce.DAY | typeof IbkrTimeInForce.GTC;
-  readonly #marketData: MarketDataSource;
   readonly #conids: IbkrConidResolver;
   readonly #currencies: IbkrCurrencyResolver;
-  readonly #orderWatchers = new Map<string, IbkrFillWatcher>();
-  readonly #candleListenerByTopic = new Map<string, (candle: unknown) => void>();
   /** Which environment the caller expects, checked against the session on first use. */
   readonly #paper?: boolean | undefined;
 
@@ -93,24 +76,17 @@ export class IbkrBroker extends Broker implements CandleFeed {
   #accountIdPromise?: Promise<string> | undefined;
 
   constructor(options?: IbkrBrokerOptions) {
-    super(IbkrBroker.NAME);
-    /*
-     * Credentials mean "run the gateway for me". The launcher is imported dynamically and only on
-     * first use: it reaches `node:child_process` and Playwright, which a bundler following this
-     * package's static graph for the browser cannot resolve. Starting it is lazy for a second
-     * reason too — a fresh login waits on the IB Key push, which must not block construction.
-     */
-    const credentials = options?.account && options.password ? {...options} : undefined;
-    this.#credentials = credentials;
-    this.#gatewayState = credentials ? {stage: IbkrGatewayStage.IDLE} : undefined;
-
-    this.#api = new IbkrAPI({
+    const gateway = IbkrGatewayHandle.of(options);
+    const api = new IbkrAPI({
       gatewayUrl: options?.gatewayUrl,
-      ...(credentials ? {waitForSession: () => this.#launchGateway(credentials)} : {}),
+      ...(gateway ? {waitForSession: () => gateway.launch()} : {}),
     });
-    this.#conids = new IbkrConidResolver(this.#api);
+    const conids = new IbkrConidResolver(api);
+    super(IbkrBroker.NAME, options?.marketData ?? new IbkrMarketData({api, conids}));
+    this.#api = api;
+    this.#conids = conids;
+    this.#gateway = gateway;
     this.#currencies = new IbkrCurrencyResolver({api: this.#api, getAccountId: () => this.getAccountId()});
-    this.#marketData = options?.marketData ?? new IbkrMarketData({api: this.#api, conids: this.#conids});
     this.#overnight = options?.overnight ?? false;
     this.#onAccountIdResolved = options?.onAccountIdResolved;
     this.#timeInForce = options?.timeInForce ?? IbkrTimeInForce.GTC;
@@ -124,42 +100,12 @@ export class IbkrBroker extends Broker implements CandleFeed {
 
   /** Resolves when the gateway has a session; at once when it is not ours. @see {@link IbkrGatewayLauncher} */
   get ready(): Promise<void> {
-    return this.#gatewayState ? this.#launchGateway(this.#credentials) : Promise.resolve();
+    return this.#gateway?.launch() ?? Promise.resolve();
   }
 
-  /**
-   * Gateway progress, for telling a caller what is being waited on; `undefined` when not ours.
-   *
-   * Kept as a local snapshot updated by the launcher's callback rather than read off the launcher,
-   * which only exists once the dynamic import has resolved. That keeps this a plain getter.
-   */
+  /** Gateway progress, for telling a caller what is being waited on; `undefined` when not ours. */
   get gatewayState(): IbkrGatewayState | undefined {
-    return this.#gatewayState;
-  }
-
-  async #launchGateway(credentials: IbkrBrokerOptions | undefined): Promise<void> {
-    if (!credentials?.account || !credentials.password) {
-      return;
-    }
-
-    this.#gatewayPromise ??= import('./gateway/IbkrGatewayLauncher.js').then(({IbkrGatewayLauncher}) =>
-      IbkrGatewayLauncher.for({
-        account: credentials.account ?? '',
-        accountId: credentials.accountId,
-        gatewayUrl: credentials.gatewayUrl,
-        onStateChange: state => {
-          this.#gatewayState = state;
-          credentials.onGatewayStateChange?.(state);
-        },
-        paper: this.#paper,
-        password: credentials.password ?? '',
-        twoFactorMethod: credentials.twoFactorMethod,
-      })
-    );
-
-    await (
-      await this.#gatewayPromise
-    ).ready;
+    return this.#gateway?.state;
   }
 
   getName(): string {
@@ -203,12 +149,7 @@ export class IbkrBroker extends Broker implements CandleFeed {
       requested: this.#requestedAccountId,
     });
 
-    /*
-     * Enrollment starts without an account id. Once the credentialed session reveals it, bind the
-     * shared launcher before another broker can mistake this gateway for an unowned session.
-     */
-    const gateway = this.#gatewayPromise ? await this.#gatewayPromise : undefined;
-    gateway?.bindAccountId(accountId);
+    await this.#gateway?.bindAccountId(accountId);
     this.#onAccountIdResolved?.(accountId);
 
     return accountId;
@@ -373,7 +314,7 @@ export class IbkrBroker extends Broker implements CandleFeed {
    * @see {@link ibkrFeeRates}
    */
   async getFeeRates(pair: TradingPair): Promise<FeeRate> {
-    const candle = await this.#marketData.getLatestCandle(pair, IbkrBroker.SMALLEST_INTERVAL_MS);
+    const candle = await this.marketData.getLatestCandle(pair, IbkrBroker.SMALLEST_INTERVAL_MS);
 
     return ibkrFeeRates(new Big(candle.close));
   }
@@ -397,7 +338,7 @@ export class IbkrBroker extends Broker implements CandleFeed {
       getAccountId: () => this.getAccountId(),
       getConid: target => this.getConid(target),
       getLatestClose: async () =>
-        new Big((await this.#marketData.getLatestCandle(pair, IbkrBroker.SMALLEST_INTERVAL_MS)).close),
+        new Big((await this.marketData.getLatestCandle(pair, IbkrBroker.SMALLEST_INTERVAL_MS)).close),
       notional,
       order,
       pair,
@@ -412,13 +353,7 @@ export class IbkrBroker extends Broker implements CandleFeed {
    * the order exists at all. Each answer can raise a further prompt, so this loops, with a cap so
    * an unexpected prompt cannot spin forever.
    */
-
-  protected async placeOrder(pair: TradingPair, options: LimitOrderOptions): Promise<PendingLimitOrder>;
-  protected async placeOrder(pair: TradingPair, options: MarketOrderOptions): Promise<PendingMarketOrder>;
-  protected async placeOrder(pair: TradingPair, options: StopOrderOptions): Promise<PendingStopOrder>;
-  protected async placeOrder(pair: TradingPair, options: StopLimitOrderOptions): Promise<PendingStopLimitOrder>;
-  protected async placeOrder(pair: TradingPair, options: OrderOptions): Promise<PendingOrder>;
-  protected async placeOrder(pair: TradingPair, options: OrderOptions): Promise<PendingOrder> {
+  protected override async submitOrder(pair: TradingPair, options: OrderOptions): Promise<PendingOrder> {
     const [accountId, conid] = await Promise.all([this.getAccountId(), this.getConid(pair)]);
 
     return submitIbkrOrder({
@@ -455,73 +390,15 @@ export class IbkrBroker extends Broker implements CandleFeed {
       pollIntervalMs: IbkrBroker.ORDER_POLL_INTERVAL_MS,
     });
 
-    this.#orderWatchers.set(topicId, watcher);
-
-    return topicId;
-  }
-
-  unwatchOrders(topicId: string): void {
-    const watcher = this.#orderWatchers.get(topicId);
-    if (watcher) {
-      watcher.stop();
-      this.#orderWatchers.delete(topicId);
-    }
-    this.removeAllListeners(topicId);
-  }
-
-  getCandles(pair: TradingPair, request: CandleImportRequest): Promise<Candle[]> {
-    return this.#marketData.getCandles(pair, request);
-  }
-
-  getLatestCandle(pair: TradingPair, intervalInMillis: number): Promise<Candle> {
-    return this.#marketData.getLatestCandle(pair, intervalInMillis);
-  }
-
-  getRecentCandles(pair: TradingPair, count: number, intervalInMillis: number): Promise<Candle[]> {
-    return this.#marketData.getRecentCandles(pair, count, intervalInMillis);
-  }
-
-  getRecentCandlesForPairs(
-    pairs: readonly TradingPair[],
-    count: number,
-    intervalInMillis: number
-  ): Promise<Map<string, Candle[]>> {
-    return this.#marketData.getRecentCandlesForPairs(pairs, count, intervalInMillis);
-  }
-
-  async watchCandles(pair: TradingPair, intervalInMillis: number, openTimeInISO: string): Promise<string> {
-    const topicId = await this.#marketData.watchCandles(pair, intervalInMillis, openTimeInISO);
-
-    // Re-emit on this instance so callers only ever listen to the broker they were handed.
-    const listener = (candle: unknown) => this.emit(topicId, candle);
-    this.#marketData.on(topicId, listener);
-    this.#candleListenerByTopic.set(topicId, listener);
-
-    return topicId;
-  }
-
-  unwatchCandles(topicId: string): void {
-    const listener = this.#candleListenerByTopic.get(topicId);
-    if (listener) {
-      this.#marketData.off(topicId, listener);
-      this.#candleListenerByTopic.delete(topicId);
-    }
-    this.#marketData.unwatchCandles(topicId);
-    this.removeAllListeners(topicId);
+    return this.topics.add(topicId, () => watcher.stop());
   }
 
   /**
    * Closes what this broker owns. The injected market-data source is left alone: its lifecycle
    * belongs to whoever constructed it, which may be several brokers sharing one feed.
    */
-  disconnect(): void {
-    for (const topicId of this.#orderWatchers.keys()) {
-      this.unwatchOrders(topicId);
-    }
-    for (const topicId of [...this.#candleListenerByTopic.keys()]) {
-      this.unwatchCandles(topicId);
-    }
-    // Only a gateway this broker started is stopped; see `IbkrGatewayLauncher.stop`.
-    void this.#gatewayPromise?.then(launcher => launcher.stop());
+  override disconnect(): void {
+    super.disconnect();
+    this.#gateway?.stop();
   }
 }

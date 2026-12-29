@@ -7,7 +7,7 @@ import {isSessionBarForming} from '../sessionBar.js';
 import type {TradingPair} from '../TradingPair.js';
 import {AlpacaBrokerMapper} from './AlpacaBrokerMapper.js';
 import {AlpacaBars} from './AlpacaBars.js';
-import {AlpacaTopics} from './AlpacaTopics.js';
+import {WatchTopics} from '../WatchTopics.js';
 import {subscribeToBars} from './AlpacaWebSocket.js';
 import {AlpacaAPI} from './api/AlpacaAPI.js';
 import {createAlpacaSymbol, isAlpacaCryptoSymbol} from './alpacaSymbol.js';
@@ -39,7 +39,7 @@ export class AlpacaMarketData extends MarketDataSource {
   readonly #alpacaAPI: AlpacaAPI;
   readonly #bars: AlpacaBars;
   readonly #credentials: AlpacaMarketDataOptions;
-  readonly #candleTopics = new AlpacaTopics(this);
+  readonly #candleTopics = new WatchTopics(this);
 
   constructor(options: AlpacaMarketDataOptions) {
     super();
