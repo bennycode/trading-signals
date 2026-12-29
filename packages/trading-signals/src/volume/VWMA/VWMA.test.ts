@@ -1,4 +1,5 @@
-import {expectReplacementMatchesReplay, testIndicatorContract} from '../../fixtures/testIndicatorContract.js';
+import {expectReplacementMatchesReplay} from '../../fixtures/expectReplacementMatchesReplay.js';
+import {testIndicatorContract} from '../../fixtures/testIndicatorContract.js';
 import {VWMA} from './VWMA.js';
 import {TradingSignal} from '../../base/index.js';
 import {EMA} from '../../trend/EMA/EMA.js';
