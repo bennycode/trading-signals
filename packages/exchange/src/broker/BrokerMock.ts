@@ -11,9 +11,7 @@ import {
   type LimitOrderOptions,
   type MarketOrderOptions,
   type OrderOptions,
-  OrderPosition,
-  OrderSide,
-  OrderType,
+  type OrderType,
   type PendingLimitOrder,
   type PendingMarketOrder,
   type PendingStopLimitOrder,
@@ -26,14 +24,9 @@ import {
 import {getCandlesUntil, type MarketDataSource} from './MarketDataSource.js';
 import type {TradingPair} from './TradingPair.js';
 import {MockBalances, type ExchangeMockBalance} from './MockBalances.js';
-import {
-  applyNotionalTradingRules,
-  applyTradingRules,
-  limitFillPrice,
-  marketFillPrice,
-  roundDownToIncrement,
-  stopTriggerPrice,
-} from './brokerMockPricing.js';
+import {matchMockOrder, type MockCosts} from './matchMockOrder.js';
+import {assertSimulated, mockOrderTerms} from './mockOrderTerms.js';
+import {toPendingMockOrder} from './toPendingMockOrder.js';
 
 export type {ExchangeMockBalance};
 
@@ -62,8 +55,7 @@ export abstract class BrokerMock extends Broker {
   readonly #orderTopics = new Set<string>();
   /** The instrument each {@link watchCandles} subscription listens to, by its topic. */
   readonly #candleTopics = new Map<string, string>();
-  readonly #slippageRate: Big;
-  readonly #clampSlippage: boolean;
+  readonly #costs: MockCosts;
 
   constructor(config: {
     balances: Map<string, ExchangeMockBalance>;
@@ -74,12 +66,16 @@ export abstract class BrokerMock extends Broker {
     super('BrokerMock');
     this.#balances = new MockBalances(config.balances);
     this.#marketData = config.marketData;
-    this.#slippageRate = config.slippage?.rate ?? new Big(0);
+    const slippageRate = config.slippage?.rate ?? new Big(0);
     assert.ok(
-      this.#slippageRate.gte(0) && this.#slippageRate.lt(1),
-      `Slippage rate "${this.#slippageRate.toFixed()}" must be within [0, 1)`
+      slippageRate.gte(0) && slippageRate.lt(1),
+      `Slippage rate "${slippageRate.toFixed()}" must be within [0, 1)`
     );
-    this.#clampSlippage = config.slippage?.clamp ?? true;
+    this.#costs = {
+      clampSlippage: config.slippage?.clamp ?? true,
+      feeRateOf: orderType => this.#getFeeRateSync(orderType),
+      slippageRate,
+    };
   }
 
   /**
@@ -117,7 +113,7 @@ export abstract class BrokerMock extends Broker {
 
     for (const order of this.#pendingOrders) {
       const sameInstrument = order.pair.base === candle.base && order.pair.counter === candle.counter;
-      const fill = sameInstrument ? this.#tryMatch(order, candle) : null;
+      const fill = sameInstrument ? matchMockOrder(order, candle, this.#costs) : null;
       if (fill) {
         this.#applyFill(fill, order);
         newFills.push(fill);
@@ -144,69 +140,6 @@ export abstract class BrokerMock extends Broker {
     return newFills;
   }
 
-  #tryMatch(order: PendingOrder, candle: Candle): Fill | null {
-    const range = {high: new Big(candle.high), low: new Big(candle.low), open: new Big(candle.open)};
-    const fillPrice = this.#fillPrice(order, range);
-    if (!fillPrice) {
-      return null;
-    }
-
-    const feeRate = this.#getFeeRateSync(order.type);
-    let fee: Big;
-    let size: string;
-
-    if (order.type === OrderType.MARKET && order.sizeInCounter) {
-      /*
-       * Notional order: `size` is the total counter spend. The fee comes out of that
-       * spend, and the base quantity is whatever the remainder buys at the fill price —
-       * conversion happens here, at fill time, never at placement time with a stale price.
-       */
-      const grossCounter = new Big(order.size);
-      const netCounter = grossCounter.div(new Big(1).plus(feeRate));
-      fee = grossCounter.minus(netCounter);
-      size = netCounter.div(fillPrice).toFixed();
-    } else {
-      fee = new Big(order.size).mul(fillPrice).mul(feeRate);
-      size = order.size;
-    }
-
-    return {
-      created_at: candle.openTimeInISO,
-      fee: fee.toFixed(),
-      feeAsset: order.pair.counter,
-      order_id: order.id,
-      pair: order.pair,
-      position: OrderPosition.LONG,
-      price: fillPrice.toFixed(),
-      side: order.side,
-      size,
-    };
-  }
-
-  /** Where an order fills on this candle, or `null` when the candle never reached it. */
-  #fillPrice(order: PendingOrder, range: {high: Big; low: Big; open: Big}): Big | null {
-    switch (order.type) {
-      case OrderType.LIMIT:
-        return limitFillPrice(order.side, new Big(order.price), range);
-      case OrderType.STOP: {
-        // Once triggered it is a market order, and slips like one from where it was triggered.
-        const triggeredAt = stopTriggerPrice(order.side, new Big(order.stopPrice), range);
-        return (
-          triggeredAt &&
-          marketFillPrice(order.side, {...range, open: triggeredAt}, this.#slippageRate, this.#clampSlippage)
-        );
-      }
-      case OrderType.MARKET:
-        return marketFillPrice(order.side, range, this.#slippageRate, this.#clampSlippage);
-      case OrderType.STOP_LIMIT:
-        throw new Error('STOP_LIMIT orders are not simulated.');
-      default: {
-        const unhandled: never = order;
-        throw new Error(`Unhandled order: ${JSON.stringify(unhandled)}`);
-      }
-    }
-  }
-
   #applyFill(fill: Fill, order: PendingOrder) {
     const hold = this.#orderHolds.get(order.id);
     assert.ok(hold, `No hold recorded for order "${order.id}"`);
@@ -223,40 +156,10 @@ export abstract class BrokerMock extends Broker {
     options: StopLimitOrderOptions
   ): Promise<PendingStopLimitOrder>;
   protected override async placeOrder(pair: TradingPair, options: OrderOptions): Promise<PendingOrder> {
-    /*
-     * A stop-limit can trigger and then not fill, and a bar's high and low cannot say whether its
-     * limit was reached before or after the trigger. Accepting one would hand a backtest fills the
-     * simulation cannot check.
-     */
-    if (options.type === OrderType.STOP_LIMIT) {
-      throw new Error(`${options.type} orders are not simulated yet.`);
-    }
-    /*
-     * A stop buy fills above its trigger whenever the market gaps, so the cash it reserved need not
-     * cover it, and settling the difference would lend the backtest money. Only the protective sell
-     * is placed by any strategy, so that is the only stop simulated.
-     */
-    if (options.type === OrderType.STOP && options.side === OrderSide.BUY) {
-      throw new Error('Stop buy orders are not simulated yet.');
-    }
+    assertSimulated(options);
 
     const rules = await this.getTradingRules(pair);
-    const lastClose = this.#lastCloses.get(pair.asString('/'));
-    const increment = new Big(rules.counter_increment);
-    const limitPrice =
-      options.type === OrderType.LIMIT ? roundDownToIncrement(new Big(options.price), increment) : undefined;
-    const stopPrice =
-      options.type === OrderType.STOP ? roundDownToIncrement(new Big(options.stopPrice), increment) : undefined;
-    // Checked first: a price of zero would also fail the size rules, with a message that hides why.
-    for (const price of [limitPrice, stopPrice]) {
-      assert.ok(price === undefined || price.gt(0), `Price "${price?.toFixed()}" rounds to zero or below`);
-    }
-    const size = this.#validatedSize(options, rules, lastClose);
-    // A venue refuses a sell stop the market has already traded through, rather than resting it.
-    assert.ok(
-      !stopPrice || !lastClose || stopPrice.lt(lastClose),
-      `Stop price "${stopPrice?.toFixed()}" is not below the last price "${lastClose?.toFixed()}"`
-    );
+    const terms = mockOrderTerms(pair, options, rules, this.#lastCloses.get(pair.asString('/')), this.#costs.feeRateOf);
     // A venue refuses a second order under an id it has already seen, filled or not.
     if (options.clientOrderId !== undefined) {
       assert.ok(
@@ -267,40 +170,14 @@ export abstract class BrokerMock extends Broker {
     const orderId = String(this.#nextOrderId++);
 
     // Validate balance and put amount on hold
-    const hold =
-      options.side === OrderSide.BUY
-        ? {amount: this.#counterToHold(options, size, limitPrice ?? stopPrice ?? lastClose), currency: pair.counter}
-        : {amount: size, currency: pair.base};
-    this.#balances.hold(hold.currency, hold.amount);
-    this.#orderHolds.set(orderId, hold);
+    this.#balances.hold(terms.hold.currency, terms.hold.amount);
+    this.#orderHolds.set(orderId, terms.hold);
     // Taken only once the order exists: an order the venue refused never held the id.
     if (options.clientOrderId !== undefined) {
       this.#clientOrderIds.set(options.clientOrderId, {id: orderId, pair});
     }
 
-    const base = {
-      ...(options.clientOrderId === undefined ? {} : {clientOrderId: options.clientOrderId}),
-      id: orderId,
-      pair,
-      side: options.side,
-      size: size.toFixed(),
-    };
-    if (options.type === OrderType.LIMIT && limitPrice) {
-      const pending: PendingLimitOrder = {...base, price: limitPrice.toFixed(), type: OrderType.LIMIT};
-      this.#pendingOrders.push(pending);
-      return pending;
-    }
-    if (options.type === OrderType.STOP && stopPrice) {
-      const pending: PendingStopOrder = {...base, stopPrice: stopPrice.toFixed(), type: OrderType.STOP};
-      this.#pendingOrders.push(pending);
-      return pending;
-    }
-
-    const pending: PendingMarketOrder = {
-      ...base,
-      sizeInCounter: options.type === OrderType.MARKET && options.sizeInCounter,
-      type: OrderType.MARKET,
-    };
+    const pending = toPendingMockOrder(orderId, pair, options, terms);
     this.#pendingOrders.push(pending);
     return pending;
   }
@@ -333,28 +210,6 @@ export abstract class BrokerMock extends Broker {
   /** Stop orders are simulated; stop-limit orders are not, see {@link placeOrder}. */
   override get supportsStopLimitOrders(): boolean {
     return false;
-  }
-
-  #validatedSize(options: OrderOptions, rules: TradingRules, price: Big | undefined) {
-    if (options.type === OrderType.MARKET && options.sizeInCounter) {
-      assert.ok(options.side === OrderSide.BUY, 'BrokerMock only supports counter-sized (notional) MARKET BUY orders');
-      const estimate = price?.gt(0) ? {feeRate: this.#getFeeRateSync(OrderType.MARKET), price} : undefined;
-      return applyNotionalTradingRules(new Big(options.size), rules, estimate);
-    }
-    const validated = applyTradingRules(new Big(options.size), options, rules);
-    assert.ok(validated, `Order size "${options.size}" violates the trading rules`);
-    return validated;
-  }
-
-  /** Counter amount a BUY puts on hold: the estimated cost plus fee, or the notional spend as-is. */
-  #counterToHold(options: OrderOptions, size: Big, price: Big | undefined) {
-    if (options.type === OrderType.MARKET && options.sizeInCounter) {
-      // Notional market order: the size IS the full counter spend, fee included.
-      return size;
-    }
-    // Market orders hold best-effort, at the instrument's last close when one is known.
-    const cost = size.mul(price ?? new Big(0));
-    return cost.plus(cost.mul(this.#getFeeRateSync(options.type)));
   }
 
   /** Cached fee rates to avoid async in hot path */

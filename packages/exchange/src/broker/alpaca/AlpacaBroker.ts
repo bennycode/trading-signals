@@ -4,34 +4,25 @@ import {ms} from 'ms';
 import {SimplifiedHttpError} from '../../util/SimplifiedHttpError.js';
 import {AlpacaBrokerMapper} from './AlpacaBrokerMapper.js';
 import {
-  Broker,
   type Balance,
-  type Candle,
-  type CandleImportRequest,
   type ClientOrderState,
   type FeeRate,
   type Fill,
   type Holding,
-  type LimitOrderOptions,
-  type MarketOrderOptions,
   type OrderOptions,
-  OrderPosition,
   OrderType,
-  type PendingLimitOrder,
-  type PendingMarketOrder,
   type PendingStopLimitOrder,
   type PendingStopOrder,
-  type StopLimitOrderOptions,
-  type StopOrderOptions,
   type PendingOrder,
   type TradingRules,
 } from '../Broker.js';
-import type {CandleFeed, MarketDataSource} from '../MarketDataSource.js';
+import type {MarketDataSource} from '../MarketDataSource.js';
 import type {TradingPair} from '../TradingPair.js';
+import {VenueBroker} from '../VenueBroker.js';
+import {alpacaCashBalance} from './alpacaCashBalance.js';
 import {createAlpacaSymbol, isAlpacaCryptoSymbol} from './alpacaSymbol.js';
-import {AlpacaAssetClass, AlpacaOrderSide, AlpacaOrderStatus, type OrderCommitment} from './api/schema/OrderSchema.js';
+import {AlpacaOrderStatus} from './api/schema/OrderSchema.js';
 import {AlpacaAPI} from './api/AlpacaAPI.js';
-import {AlpacaTopics} from './AlpacaTopics.js';
 import {subscribeToTradeUpdates} from './AlpacaTradingWebSocket.js';
 import type {AlpacaTradingStreamCredentials} from './api/AlpacaTradingStream.js';
 import {TradeUpdateEvent} from './api/schema/TradingStreamSchema.js';
@@ -50,10 +41,8 @@ function isAlreadyFilledOrder(error: unknown) {
   return !!data && typeof data === 'object' && 'code' in data && data.code === 42210000;
 }
 
-export class AlpacaBroker extends Broker implements CandleFeed {
+export class AlpacaBroker extends VenueBroker {
   readonly #alpacaAPI: AlpacaAPI;
-  readonly #marketData: MarketDataSource;
-  readonly #topics = new AlpacaTopics(this);
   readonly #credentials: AlpacaTradingStreamCredentials;
 
   constructor(options: {
@@ -67,7 +56,7 @@ export class AlpacaBroker extends Broker implements CandleFeed {
      */
     marketData: MarketDataSource;
   }) {
-    super(AlpacaBroker.NAME);
+    super(AlpacaBroker.NAME, options.marketData);
 
     this.#credentials = {
       apiKey: options.apiKey,
@@ -75,7 +64,6 @@ export class AlpacaBroker extends Broker implements CandleFeed {
       usePaperTrading: options.usePaperTrading,
     };
     this.#alpacaAPI = new AlpacaAPI(this.#credentials);
-    this.#marketData = options.marketData;
   }
 
   static NAME = 'Alpaca';
@@ -132,26 +120,6 @@ export class AlpacaBroker extends Broker implements CandleFeed {
     counter_increment: '0.01',
     counter_min_size: '1',
   };
-
-  async getCandles(pair: TradingPair, request: CandleImportRequest): Promise<Candle[]> {
-    return this.#marketData.getCandles(pair, request);
-  }
-
-  async getLatestCandle(pair: TradingPair, intervalInMillis: number): Promise<Candle> {
-    return this.#marketData.getLatestCandle(pair, intervalInMillis);
-  }
-
-  async getRecentCandles(pair: TradingPair, count: number, intervalInMillis: number): Promise<Candle[]> {
-    return this.#marketData.getRecentCandles(pair, count, intervalInMillis);
-  }
-
-  async getRecentCandlesForPairs(
-    pairs: readonly TradingPair[],
-    count: number,
-    intervalInMillis: number
-  ): Promise<Map<string, Candle[]>> {
-    return this.#marketData.getRecentCandlesForPairs(pairs, count, intervalInMillis);
-  }
 
   getName() {
     return AlpacaBroker.NAME;
@@ -210,25 +178,6 @@ export class AlpacaBroker extends Broker implements CandleFeed {
     return new Date(clock.timestamp).toISOString();
   }
 
-  async watchCandles(pair: TradingPair, intervalInMillis: number, openTimeInISO: string) {
-    const signal = this.#topics.signal;
-    const topicId = await this.#marketData.watchCandles(pair, intervalInMillis, openTimeInISO, signal);
-    if (signal.aborted) {
-      this.#marketData.unwatchCandles(topicId);
-      signal.throwIfAborted();
-    }
-    const forwarder = (candle: unknown) => this.emit(topicId, candle);
-    this.#marketData.on(topicId, forwarder);
-    return this.#topics.add(topicId, () => {
-      this.#marketData.unwatchCandles(topicId);
-      this.#marketData.off(topicId, forwarder);
-    });
-  }
-
-  unwatchCandles(topicId: string): void {
-    this.#topics.unwatch(topicId);
-  }
-
   /**
    * Subscribe to real-time order fill updates via Alpaca's trading WebSocket stream.
    * The stream is account-wide and delivers events for all orders.
@@ -246,16 +195,7 @@ export class AlpacaBroker extends Broker implements CandleFeed {
         this.emit(topicId, fill);
       }
     });
-    return this.#topics.watch(topicId, subscription);
-  }
-
-  unwatchOrders(topicId: string): void {
-    this.#topics.unwatch(topicId);
-  }
-
-  /** Release just this broker's watches, including the ones delegated to a shared data source. */
-  disconnect(): void {
-    this.#topics.disconnect();
+    return this.topics.watch(topicId, subscription);
   }
 
   async #createReliableSymbol(pair: TradingPair) {
@@ -278,17 +218,7 @@ export class AlpacaBroker extends Broker implements CandleFeed {
      */
     const openOrders = await this.#alpacaAPI.getOpenOrderCommitments();
     const account = await this.#alpacaAPI.getAccount();
-    const cash = new Big(account.cash);
-    const committed = AlpacaBroker.#cashCommitted(openOrders);
-    // A margin debit leaves cash below zero, which nothing can be held from.
-    const held = committed.gt(cash) ? (cash.gt(0) ? cash : new Big(0)) : committed;
-
-    balances.push({
-      available: cash.minus(held).gt(0) ? cash.minus(held).toFixed() : '0',
-      currency: account.currency,
-      hold: held.toFixed(),
-      position: OrderPosition.LONG,
-    });
+    balances.push(alpacaCashBalance(account, openOrders));
 
     return balances;
   }
@@ -296,33 +226,6 @@ export class AlpacaBroker extends Broker implements CandleFeed {
   override async listHoldings(): Promise<Holding[]> {
     const positions = await this.#alpacaAPI.getPositions();
     return positions.map(position => AlpacaBrokerMapper.toHolding(position));
-  }
-
-  /**
-   * Cash that open buy orders have spoken for. Alpaca leaves `cash` untouched while a buy rests,
-   * and the buying-power fields that do move are scaled by the account's margin multiplier, so the
-   * part still free to spend is worked out from the orders themselves: what remains unfilled, at the
-   * price each one names. A market order for a quantity names no price until it fills, so it is not
-   * counted; one for an amount of cash is.
-   */
-  static #cashCommitted(orders: readonly OrderCommitment[]): Big {
-    return orders
-      .filter(order => order.side === AlpacaOrderSide.BUY)
-      .reduce((sum, order) => {
-        const unfilled = new Big(order.qty ?? 0).minus(order.filled_qty);
-        // What has filled already left the cash; only the rest is still spoken for.
-        const spent = new Big(order.filled_qty).mul(order.filled_avg_price ?? 0);
-        if (order.notional !== null) {
-          return sum.plus(new Big(order.notional).minus(spent));
-        }
-        const price = order.limit_price ?? order.stop_price;
-        if (price === null) {
-          return sum;
-        }
-        // An option is quoted per share and sized in contracts of 100 shares.
-        const multiplier = order.asset_class === AlpacaAssetClass.US_OPTION ? 100 : 1;
-        return sum.plus(unfilled.mul(price).mul(multiplier));
-      }, new Big(0));
   }
 
   async cancelOpenOrders(pair: TradingPair): Promise<string[]> {
@@ -473,14 +376,7 @@ export class AlpacaBroker extends Broker implements CandleFeed {
    *
    * @see https://docs.alpaca.markets/docs/working-with-orders#place-new-orders
    */
-  protected override async placeOrder(pair: TradingPair, options: LimitOrderOptions): Promise<PendingLimitOrder>;
-  protected override async placeOrder(pair: TradingPair, options: MarketOrderOptions): Promise<PendingMarketOrder>;
-  protected override async placeOrder(pair: TradingPair, options: StopOrderOptions): Promise<PendingStopOrder>;
-  protected override async placeOrder(
-    pair: TradingPair,
-    options: StopLimitOrderOptions
-  ): Promise<PendingStopLimitOrder>;
-  protected override async placeOrder(pair: TradingPair, options: OrderOptions): Promise<PendingOrder> {
+  protected override async submitOrder(pair: TradingPair, options: OrderOptions): Promise<PendingOrder> {
     const isCrypto = await isAlpacaCryptoSymbol(this.#alpacaAPI, pair);
     const symbol = createAlpacaSymbol(pair, isCrypto);
     /*

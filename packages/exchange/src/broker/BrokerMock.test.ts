@@ -249,6 +249,15 @@ describe('BrokerMock', () => {
   });
 
   describe('limit orders', () => {
+    it('holds the fee along with the cost of a limit buy', async () => {
+      const exchange = createExchange('0', '1000');
+
+      await exchange.placeLimitOrder(pair, {price: '100', side: OrderSide.BUY, size: '1'});
+
+      const usd = (await exchange.listBalances()).find(balance => balance.currency === 'USD');
+      expect(usd?.hold).toBe('100.15');
+    });
+
     it('fills limit buy when candle low reaches the limit price', async () => {
       const exchange = createExchange('0', '10000');
 
