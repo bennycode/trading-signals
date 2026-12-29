@@ -172,8 +172,8 @@ describe('strategy outcomes', {timeout: WEEK_LONG_TIMEOUT}, () => {
       })
     ).toMatchInlineSnapshot(`
       "BUY 0.96494083 @ 51687.43
-      SELL 0.9649 @ 51987.43
-      end: 50087.427 USDT, 0.000040832243 BTC
+      SELL 0.9649 @ 52194.94
+      end: 50287.353 USDT, 0.000040832243 BTC
       live orders placed: 3"
     `);
   });

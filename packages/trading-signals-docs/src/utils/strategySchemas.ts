@@ -138,7 +138,7 @@ export const strategyDefinitions: StrategyDefinition[] = [
   },
   {
     description:
-      'Waits for price to cross above EMA, then market buys. Sells at fill + offset, re-buys at fill - offset, and repeats. Offset can be auto-tuned from ATR.',
+      'Waits for price to cross above EMA, then market buys. Sells at fill + offset + fees, re-buys at fill - offset, and repeats. Offset can be auto-tuned from ATR.',
     getDefaultConfig: candles => {
       let offset = '0.10';
 

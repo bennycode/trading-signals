@@ -1,8 +1,10 @@
 import Big from 'big.js';
 import {z} from 'zod';
-import type {Candle} from '@typedtrader/exchange';
+import {OrderType} from '@typedtrader/exchange';
+import type {Candle, FeeRate} from '@typedtrader/exchange';
 import {EMA, ER} from 'trading-signals';
 import {defineStrategy, every, fromHistory, ProtectionSchema, required, protection} from '../engine/index.js';
+import type {ExitFacts, PositionFacts} from '../engine/types.js';
 import {MarketType} from '../strategy/MarketType.js';
 import {positiveNumberString} from '../util/validators.js';
 import {suggestScalpOffset} from './suggestScalpOffset.js';
@@ -11,10 +13,10 @@ export const ScalpSchema = ProtectionSchema.safeExtend({
   /** Period of the moving average the first entry waits to be above. */
   emaPeriod: z.number().int().positive().default(5),
   /**
-   * Nominal price distance of each leg: offer the position back at what it cost per unit plus
-   * this, re-buy at the exit fill minus it. The sell leg measures from the cost per unit rather
-   * than from the fill price, because a fee charged in the base asset leaves fewer units than
-   * were paid for and this leg has to clear what they cost.
+   * What a round trip earns per unit after fees: the position is offered back at the price that
+   * leaves this much once both legs are paid for, and re-bought at the exit fill minus it. The sell
+   * leg measures from the cost per unit rather than from the fill price, because a fee charged in
+   * the base asset leaves fewer units than were paid for and this leg has to clear what they cost.
    *
    * Omit it to have one derived from how far the instrument actually moves in a day.
    */
@@ -84,9 +86,28 @@ function canScalp(facts: {offset: Big}): boolean {
 }
 
 /**
+ * The fee is taken from the broker's rates rather than from the entry's fill, because not every
+ * broker reports it there, and some bill it in another currency than the price is in.
+ */
+function sellPrice(facts: {
+  feeRates: FeeRate;
+  lastExit: ExitFacts | null;
+  offset: Big;
+  position: PositionFacts | null;
+}): Big {
+  const {feeRates, lastExit, offset, position} = facts;
+  const conversion = feeRates.CURRENCY_CONVERSION_FEE ?? 0;
+  // Only the first entry is a market order; every later one waits at a limit below the last exit.
+  const entryRate = feeRates[lastExit === null ? OrderType.MARKET : OrderType.LIMIT].plus(conversion);
+  const exitRate = feeRates[OrderType.LIMIT].plus(conversion);
+  const paid = required(position, 'position').entryPrice.mul(entryRate.plus(1));
+  return paid.plus(offset).div(new Big(1).minus(exitRate));
+}
+
+/**
  * Takes the same small bite over and over: enters once price is above its moving average, offers
- * the position back at what it cost per unit plus an offset, and on the way down re-buys at the
- * exit fill minus the same offset. Both legs are limit orders, so the offset is the margin per
+ * the position back at what it cost per unit plus an offset and the fees of both legs, and on the
+ * way down re-buys at the exit fill minus the same offset. The offset is therefore the margin per
  * round trip.
  *
  * It only runs where that works. A trending instrument is refused outright, because there the
@@ -112,8 +133,8 @@ export const Scalp = defineStrategy(ScalpSchema)({
          * what they cost to be worth selling.
          */
         because: ({offset, position}) =>
-          `Scalp sell: cost ${required(position, 'position').entryPrice.toFixed(2)} + offset ${offset.toFixed(2)}`,
-        limit: ({offset, position}) => required(position, 'position').entryPrice.plus(offset),
+          `Scalp sell: cost ${required(position, 'position').entryPrice.toFixed(2)} + offset ${offset.toFixed(2)} + fees`,
+        limit: sellPrice,
         quantity: 'all',
         when: ({position}) => position !== null,
       },

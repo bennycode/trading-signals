@@ -2,7 +2,14 @@ import Big from 'big.js';
 import {ms, type StringValue} from 'ms';
 import type {z} from 'zod';
 import {CandleBatcher, OrderSide} from '@typedtrader/exchange';
-import type {BatchedCandle, Fill, MarketDataSource, OneMinuteBatchedCandle, TradingPair} from '@typedtrader/exchange';
+import type {
+  BatchedCandle,
+  FeeRate,
+  Fill,
+  MarketDataSource,
+  OneMinuteBatchedCandle,
+  TradingPair,
+} from '@typedtrader/exchange';
 import {holdsPosition} from '../trader/sessionBalances.js';
 import {adviceFor, plannedOrder} from './advice.js';
 import {factsFor} from './facts.js';
@@ -204,10 +211,10 @@ function build<
        * above it fired, or because the position was on the other side) would come back with a
        * stale one and read a move that never happened.
        */
-      const crossed = this.#judgeCrossings(candle, bars);
+      const crossed = this.#judgeCrossings(candle, bars, state.feeRates);
 
       if (holding) {
-        return this.#fire(closeRules, 'close', candle, bars, crossed, OrderSide.SELL);
+        return this.#fire(closeRules, 'close', candle, bars, crossed, OrderSide.SELL, state.feeRates);
       }
 
       // A strategy that ended on a terminal exit stays flat for good.
@@ -235,7 +242,7 @@ function build<
         return;
       }
 
-      return this.#fire(openRules, 'open', candle, bars, crossed, OrderSide.BUY);
+      return this.#fire(openRules, 'open', candle, bars, crossed, OrderSide.BUY, state.feeRates);
     }
 
     /** Batchers are fed on every candle so a rule that is skipped cannot desynchronise its bars. */
@@ -258,10 +265,11 @@ function build<
     }
 
     /** Everything a rule may read, for the candle and for the bar that rule judges. */
-    #facts(candle: OneMinuteBatchedCandle, prices: BatchedCandle): StrategyFacts {
+    #facts(candle: OneMinuteBatchedCandle, prices: BatchedCandle, feeRates: FeeRate): StrategyFacts {
       return factsFor<z.output<Schema>, Indicators>({
         candle,
         config: this.#config,
+        feeRates,
         indicators: this.#indicators,
         ledger: this.#ledger,
         prices,
@@ -272,9 +280,13 @@ function build<
      * Records what each `becomes()` condition says about this candle and returns the rules whose
      * condition turned true on it, which is the only thing such a rule can fire on.
      */
-    #judgeCrossings(candle: OneMinuteBatchedCandle, bars: Map<StringValue, BatchedCandle | undefined>): Set<string> {
+    #judgeCrossings(
+      candle: OneMinuteBatchedCandle,
+      bars: Map<StringValue, BatchedCandle | undefined>,
+      feeRates: FeeRate
+    ): Set<string> {
       const {answers, changed, turnedTrue} = judgeCrossings<StrategyFacts>({
-        factsFor: prices => this.#facts(candle, prices),
+        factsFor: prices => this.#facts(candle, prices, feeRates),
         previous: this.#ledger.crossings,
         pricesFor: rule => this.#pricesFor(rule, candle, bars),
         slots: [
@@ -305,11 +317,12 @@ function build<
       candle: OneMinuteBatchedCandle,
       bars: Map<StringValue, BatchedCandle | undefined>,
       crossed: Set<string>,
-      side: OrderSide
+      side: OrderSide,
+      feeRates: FeeRate
     ): OrderAdvice | void {
       return firstMatch<StrategyFacts>({
         crossed,
-        factsFor: prices => this.#facts(candle, prices),
+        factsFor: prices => this.#facts(candle, prices, feeRates),
         place: (rule, facts) => this.#place(rule, facts, side),
         pricesFor: rule => this.#pricesFor(rule, candle, bars),
         rules,

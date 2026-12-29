@@ -1,6 +1,17 @@
 import {describe, expect, it} from 'vitest';
-import {OrderSide} from '@typedtrader/exchange';
-import {backtest, candlesAt, dailyCandles, flatWithCash, holdingFromTheStart, tradeLog} from '../engine/testing.js';
+import Big from 'big.js';
+import {AlpacaBroker, AlpacaBrokerMock, OrderSide, OrderType} from '@typedtrader/exchange';
+import type {Candle, FeeRate} from '@typedtrader/exchange';
+import {BacktestExecutor} from '../backtest/BacktestExecutor.js';
+import {
+  backtest,
+  candlesAt,
+  dailyCandles,
+  flatWithCash,
+  holdingFromTheStart,
+  tradeLog,
+  tradingPair,
+} from '../engine/testing.js';
 import {Scalp} from './scalp.js';
 
 /** The live candles start here, so the daily history has to close before it. */
@@ -22,16 +33,67 @@ const TRENDING = dailyCandles(
 );
 
 describe('Scalp', () => {
-  it('sells each entry an offset above its fill and buys back an offset below the exit', async () => {
+  it('sells each entry above its fill and buys back an offset below the exit', async () => {
     // EMA(3) sits at 100 after three flat candles, so the candle at 105 is the entry.
-    const candles = candlesAt(['100', '100', '100', '105', '105', '106', '105', '105'], START);
+    const candles = candlesAt(['100', '100', '100', '105', '105', '107', '106', '106'], START);
 
     const result = await backtest(new Scalp({emaPeriod: 3, offset: '1'}), candles, flatWithCash, RANGING);
 
     expect(
       tradeLog(result).map(trade => trade.replace(/ [\d.]+ @ /, ' @ ')),
       'a full round trip and the next entry'
-    ).toStrictEqual(['BUY @ 105', 'SELL @ 106', 'BUY @ 105']);
+    ).toStrictEqual(['BUY @ 105', 'SELL @ 107', 'BUY @ 106']);
+  });
+
+  it.each<{feeRates: FeeRate; name: string}>([
+    {feeRates: {[OrderType.LIMIT]: new Big(0), [OrderType.MARKET]: new Big(0)}, name: 'no fees'},
+    {feeRates: AlpacaBroker.DEFAULT_CRYPTO_FEE_RATES, name: 'commissions'},
+    {
+      feeRates: {
+        CURRENCY_CONVERSION_FEE: new Big('0.0015'),
+        [OrderType.LIMIT]: new Big(0),
+        [OrderType.MARKET]: new Big(0),
+      },
+      name: 'currency conversion',
+    },
+  ])('earns the offset on every round trip after $name', async ({feeRates}) => {
+    const offset = 0.2;
+    // Both legs have to fill at their limit rather than at a better open, so the bars reach past it.
+    const swing = (candle: Candle): Candle => ({...candle, high: '107', low: '104'});
+    const candles = [
+      ...candlesAt(['100', '100', '100', '105', '105'], START),
+      ...candlesAt(['105', '106', '105'], START + 5 * 60_000).map(swing),
+    ];
+    const broker = new AlpacaBrokerMock({
+      balances: new Map([[tradingPair.counter, {available: new Big(50_000), hold: new Big(0)}]]),
+      feeRates,
+      marketData: {getCandles: async () => RANGING},
+    });
+
+    const {trades} = await new BacktestExecutor({
+      broker,
+      candles,
+      strategy: new Scalp({emaPeriod: 3, offset: String(offset)}),
+      tradingPair,
+    }).execute();
+
+    expect(trades.map(trade => trade.side)).toStrictEqual([
+      OrderSide.BUY,
+      OrderSide.SELL,
+      OrderSide.BUY,
+      OrderSide.SELL,
+    ]);
+    // The mock charges commissions only, so what the conversion costs is taken off here.
+    const conversion = feeRates.CURRENCY_CONVERSION_FEE ?? 0;
+    const perUnit = trades.map(({fee, price, side, size}) => {
+      const fees = fee.div(size).plus(price.mul(conversion));
+      return side === OrderSide.BUY ? price.plus(fees).mul(-1) : price.minus(fees);
+    });
+    const [firstBuy = 0, firstSell = 0, secondBuy = 0, secondSell = 0] = perUnit.map(Number);
+    // The broker rounds a limit price down to its tick, which costs up to one tick of the margin.
+    const tick = 0.01;
+    expect(Math.abs(firstBuy + firstSell - offset), 'entered at market').toBeLessThan(tick);
+    expect(Math.abs(secondBuy + secondSell - offset), 'entered at a limit').toBeLessThan(tick);
   });
 
   it('refuses an instrument that is trending rather than ranging', async () => {

@@ -1,5 +1,5 @@
 import Big from 'big.js';
-import type {BatchedCandle, OneMinuteBatchedCandle} from '@typedtrader/exchange';
+import type {BatchedCandle, FeeRate, OneMinuteBatchedCandle} from '@typedtrader/exchange';
 import {IndicatorNotReady} from './IndicatorNotReady.js';
 import type {Facts, IndicatorHandle, IndicatorResults, PositionFacts} from './types.js';
 
@@ -40,6 +40,7 @@ function indicatorFacts<Indicators>(
 export function factsFor<Config, Indicators>(options: {
   candle: OneMinuteBatchedCandle;
   config: Config;
+  feeRates: FeeRate;
   indicators: Map<string, IndicatorHandle<unknown>>;
   ledger: {
     bestPrice: string;
@@ -52,7 +53,7 @@ export function factsFor<Config, Indicators>(options: {
   };
   prices: BatchedCandle;
 }): Facts<Config, IndicatorResults<Indicators>> {
-  const {candle, config, indicators, ledger, prices} = options;
+  const {candle, config, feeRates, indicators, ledger, prices} = options;
   const size = new Big(ledger.size);
   const lastExitPrice = ledger.lastExitPrice;
 
@@ -76,6 +77,7 @@ export function factsFor<Config, Indicators>(options: {
       config,
       entries: ledger.entries,
       exits: ledger.exits,
+      feeRates,
       high: prices.high.toNumber(),
       lastExit: lastExitPrice === null ? null : {final: ledger.lastExitFinal, price: new Big(lastExitPrice)},
       low: prices.low.toNumber(),
