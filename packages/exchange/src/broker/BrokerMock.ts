@@ -11,7 +11,7 @@ import {
   type LimitOrderOptions,
   type MarketOrderOptions,
   type OrderOptions,
-  type OrderType,
+  OrderType,
   type PendingLimitOrder,
   type PendingMarketOrder,
   type PendingStopLimitOrder,
@@ -44,7 +44,7 @@ export abstract class BrokerMock extends Broker {
    * Exact amount put on hold per order, so cancels and fills release precisely what was
    * held — reconstructing the hold from order fields drifts once prices improve on fill.
    */
-  readonly #orderHolds = new Map<string, {amount: Big; currency: string}>();
+  readonly #orderHolds = new Map<string, {amount: Big; currency: string; rules: TradingRules}>();
   readonly #fills: Fill[] = [];
   #currentCandle: Candle | undefined;
   /** The newest close of each instrument, by `pair.asString('/')`, which prices its orders. */
@@ -113,10 +113,17 @@ export abstract class BrokerMock extends Broker {
 
     for (const order of this.#pendingOrders) {
       const sameInstrument = order.pair.base === candle.base && order.pair.counter === candle.counter;
-      const fill = sameInstrument ? matchMockOrder(order, candle, this.#costs) : null;
+      const hold = this.#holdOf(order.id);
+      const cash = this.#balances.available(candle.counter).plus(hold.amount);
+      const fill = sameInstrument ? matchMockOrder(order, candle, this.#costs, {cash, rules: hold.rules}) : null;
       if (fill) {
-        this.#applyFill(fill, order);
+        this.#balances.settle(fill, hold.amount);
+        this.#orderHolds.delete(order.id);
+        this.#fills.push(fill);
         newFills.push(fill);
+      } else if (sameInstrument && order.type === OrderType.MARKET) {
+        // A market order has no price to wait for, so one the account cannot pay for is off the book.
+        this.#releaseHold(order.id);
       } else {
         remaining.push(order);
       }
@@ -140,12 +147,17 @@ export abstract class BrokerMock extends Broker {
     return newFills;
   }
 
-  #applyFill(fill: Fill, order: PendingOrder) {
-    const hold = this.#orderHolds.get(order.id);
-    assert.ok(hold, `No hold recorded for order "${order.id}"`);
-    this.#balances.settle(fill, hold.amount);
-    this.#orderHolds.delete(order.id);
-    this.#fills.push(fill);
+  #holdOf(orderId: string) {
+    const hold = this.#orderHolds.get(orderId);
+    assert.ok(hold, `No hold recorded for order "${orderId}"`);
+    return hold;
+  }
+
+  /** Gives back exactly what an order that will not fill had put on hold. */
+  #releaseHold(orderId: string) {
+    const hold = this.#holdOf(orderId);
+    this.#balances.refund(hold.currency, hold.amount);
+    this.#orderHolds.delete(orderId);
   }
 
   protected override async placeOrder(pair: TradingPair, options: LimitOrderOptions): Promise<PendingLimitOrder>;
@@ -171,7 +183,7 @@ export abstract class BrokerMock extends Broker {
 
     // Validate balance and put amount on hold
     this.#balances.hold(terms.hold.currency, terms.hold.amount);
-    this.#orderHolds.set(orderId, terms.hold);
+    this.#orderHolds.set(orderId, {...terms.hold, rules});
     // Taken only once the order exists: an order the venue refused never held the id.
     if (options.clientOrderId !== undefined) {
       this.#clientOrderIds.set(options.clientOrderId, {id: orderId, pair});
@@ -248,13 +260,7 @@ export abstract class BrokerMock extends Broker {
     }
 
     this.#pendingOrders.splice(index, 1);
-
-    // Give back exactly what was held for this order (works for limit AND market buys)
-    const hold = this.#orderHolds.get(orderId);
-    assert.ok(hold, `No hold recorded for order "${orderId}"`);
-
-    this.#balances.refund(hold.currency, hold.amount);
-    this.#orderHolds.delete(orderId);
+    this.#releaseHold(orderId);
   }
 
   async cancelOpenOrders(pair: TradingPair) {
