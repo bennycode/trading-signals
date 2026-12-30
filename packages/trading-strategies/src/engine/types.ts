@@ -13,7 +13,7 @@ export type ExplicitAmount = Big | string | number;
 export type Sizing<F, A = Amount> = A | ((facts: F) => A);
 
 export interface PositionFacts {
-  /** Average price paid across every entry fill, weighted by size. Fees billed on top of the price are not in it. */
+  /** Average price paid across every entry fill, weighted by size. Fees are not in it, however they are charged. */
   readonly entryPrice: Big;
   /**
    * The most favourable price seen since the position opened, which is the running high for a

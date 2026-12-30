@@ -20,6 +20,7 @@ import type {MarketDataSource} from '../MarketDataSource.js';
 import type {TradingPair} from '../TradingPair.js';
 import {VenueBroker} from '../VenueBroker.js';
 import {alpacaCashBalance} from './alpacaCashBalance.js';
+import {ALPACA_CRYPTO_FEE_RATES} from './alpacaCryptoFee.js';
 import {createAlpacaSymbol, isAlpacaCryptoSymbol} from './alpacaSymbol.js';
 import {AlpacaOrderStatus} from './api/schema/OrderSchema.js';
 import {AlpacaAPI} from './api/AlpacaAPI.js';
@@ -68,16 +69,8 @@ export class AlpacaBroker extends VenueBroker {
 
   static NAME = 'Alpaca';
 
-  /**
-   * Charged on the credited asset. Assumes 30-day volume tier 1.
-   *
-   * @see https://docs.alpaca.markets/docs/crypto-fees
-   * @see https://files.alpaca.markets/disclosures/library/BrokFeeSched.pdf
-   */
-  static DEFAULT_CRYPTO_FEE_RATES: FeeRate = {
-    [OrderType.LIMIT]: new Big(0.0015),
-    [OrderType.MARKET]: new Big(0.0025),
-  };
+  /** @see {@link ALPACA_CRYPTO_FEE_RATES} */
+  static DEFAULT_CRYPTO_FEE_RATES: FeeRate = ALPACA_CRYPTO_FEE_RATES;
 
   /**
    * US equities are commission-free. SEC and FINRA TAF charges still apply to sales but do

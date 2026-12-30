@@ -19,7 +19,7 @@ const bigString = z.string().refine(value => {
 export const LedgerSchema = z.object({
   /** Most favourable price seen since the position opened, `'0'` while flat. */
   bestPrice: bigString,
-  /** Sum of `price × size` across every entry fill, which divided by `size` gives the entry price. */
+  /** What the units held were bought for, fees left out, which divided by `size` gives the entry price. */
   costBasis: bigString,
   /**
    * The last answer each `becomes()` condition gave, keyed by the rule's slot and position. It is
@@ -72,17 +72,17 @@ export function adoptedPosition(candle: {close: Big}, size: Big): Partial<Ledger
   };
 }
 
-/** An entry fill, which averages into whatever the position already cost. */
-export function afterEntryFill(
-  ledger: Ledger,
-  fill: {executedSize: Big; price: Big; receivedSize: Big}
-): Partial<Ledger> {
+/**
+ * An entry fill, which averages into whatever the position already cost. Only the units received are
+ * counted, so the entry price stays the traded one whether a venue takes its fee in cash or in units.
+ */
+export function afterEntryFill(ledger: Ledger, fill: {price: Big; receivedSize: Big}): Partial<Ledger> {
   const size = new Big(ledger.size);
   const openingTrade = size.lte(0);
 
   return {
     bestPrice: openingTrade || fill.price.gt(new Big(ledger.bestPrice)) ? fill.price.toFixed() : ledger.bestPrice,
-    costBasis: new Big(ledger.costBasis).plus(fill.price.mul(fill.executedSize)).toFixed(),
+    costBasis: new Big(ledger.costBasis).plus(fill.price.mul(fill.receivedSize)).toFixed(),
     entries: openingTrade ? ledger.entries + 1 : ledger.entries,
     size: size.plus(fill.receivedSize).toFixed(),
   };
@@ -93,7 +93,7 @@ export function afterEntryFill(
  * size executed: a fee taken in the asset leaves fewer units than were bought.
  */
 export function afterFill(ledger: Ledger, fill: Fill, minimumSize: Big): Partial<Ledger> | null {
-  const sizes = {executedSize: new Big(fill.size), price: new Big(fill.price), receivedSize: getFilledBaseAmount(fill)};
+  const sizes = {price: new Big(fill.price), receivedSize: getFilledBaseAmount(fill)};
 
   return fill.side === OrderSide.BUY ? afterEntryFill(ledger, sizes) : afterExitFill(ledger, sizes, minimumSize);
 }

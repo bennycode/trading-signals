@@ -1,8 +1,36 @@
 import Big from 'big.js';
 import {describe, expect, it} from 'vitest';
-import {adoptedPosition, afterExitFill, emptyLedger, resizedToOwned} from './ledger.js';
+import {OrderPosition, OrderSide, TradingPair} from '@typedtrader/exchange';
+import {adoptedPosition, afterExitFill, afterFill, emptyLedger, resizedToOwned} from './ledger.js';
 
 const MINIMUM = new Big('0.01');
+
+describe('afterFill', () => {
+  it('keeps the traded price as the entry price when the fee is taken in units', () => {
+    const pair = new TradingPair('BTC', 'USD');
+    const next = afterFill(
+      emptyLedger(),
+      {
+        created_at: '2026-12-22T21:40:03.577Z',
+        fee: '0.025',
+        feeAsset: 'BTC',
+        order_id: '1',
+        pair,
+        position: OrderPosition.LONG,
+        price: '100',
+        side: OrderSide.BUY,
+        size: '10',
+      },
+      MINIMUM
+    );
+
+    expect(next?.size, 'only what arrived can be sold').toBe('9.975');
+    expect(
+      new Big(next?.costBasis ?? 0).div(next?.size ?? 1).toFixed(),
+      'Scalp adds the fees itself, so an entry price with a fee in it would count that fee twice'
+    ).toBe('100');
+  });
+});
 
 describe('afterExitFill', () => {
   const holding = {...emptyLedger(), costBasis: '1000', size: '10'};
