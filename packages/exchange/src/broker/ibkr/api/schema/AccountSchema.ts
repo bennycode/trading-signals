@@ -45,6 +45,15 @@ export const IbkrLedgerSchema = z.record(z.string(), IbkrLedgerEntrySchema);
  */
 export const IBKR_LEDGER_BASE_KEY = 'BASE';
 
+/**
+ * IBKR answers an unknown currency with a rate of 0 rather than an error.
+ *
+ * @see https://www.interactivebrokers.com/docs/web-api/api-reference/trading/accounts
+ */
+export const IbkrExchangeRateSchema = z.looseObject({
+  rate: z.number(),
+});
+
 /** @see https://www.interactivebrokers.com/docs/web-api/api-reference/trading/portfolio */
 export const IbkrPositionSchema = z.looseObject({
   avgCost: z.number().nullish(),

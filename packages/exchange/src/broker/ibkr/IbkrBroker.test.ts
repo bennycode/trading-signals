@@ -13,12 +13,14 @@ const mockMethods = {
   getAccounts: vi.fn<IbkrAPI['getAccounts']>(),
   getAuthStatus: vi.fn<IbkrAPI['getAuthStatus']>(),
   getContractInfoAndRules: vi.fn<IbkrAPI['getContractInfoAndRules']>(),
+  getExchangeRate: vi.fn<IbkrAPI['getExchangeRate']>(),
   getLedger: vi.fn<IbkrAPI['getLedger']>(),
   getLiveOrders: vi.fn<IbkrAPI['getLiveOrders']>(),
   getPortfolioAccounts: vi.fn<IbkrAPI['getPortfolioAccounts']>(),
   getPositions: vi.fn<IbkrAPI['getPositions']>(),
   getTrades: vi.fn<IbkrAPI['getTrades']>(),
   initSession: vi.fn<IbkrAPI['initSession']>(),
+  invalidatePositions: vi.fn<IbkrAPI['invalidatePositions']>(),
   previewOrder: vi.fn<IbkrAPI['previewOrder']>(),
   replyToOrderMessage: vi.fn<IbkrAPI['replyToOrderMessage']>(),
   searchContracts: vi.fn<IbkrAPI['searchContracts']>(),
@@ -33,12 +35,14 @@ vi.mock(import('./api/IbkrAPI.js'), () => ({
     getAccounts = mockMethods.getAccounts;
     getAuthStatus = mockMethods.getAuthStatus;
     getContractInfoAndRules = mockMethods.getContractInfoAndRules;
+    getExchangeRate = mockMethods.getExchangeRate;
     getLedger = mockMethods.getLedger;
     getLiveOrders = mockMethods.getLiveOrders;
     selectAccount = mockMethods.selectAccount;
     getPortfolioAccounts = mockMethods.getPortfolioAccounts;
     getPositions = mockMethods.getPositions;
     getTrades = mockMethods.getTrades;
+    invalidatePositions = mockMethods.invalidatePositions;
     initSession = mockMethods.initSession;
     previewOrder = mockMethods.previewOrder;
     replyToOrderMessage = mockMethods.replyToOrderMessage;
@@ -999,6 +1003,82 @@ describe('IbkrBroker', {concurrent: false}, () => {
           value: undefined,
         },
       ]);
+    });
+
+    it('no longer lists a share that was just sold', async () => {
+      let cached = [{conid: 1, currency: 'USD', position: 1, ticker: 'NET'}];
+      mockMethods.invalidatePositions.mockImplementation(async () => {
+        cached = [];
+      });
+      mockMethods.getPositions.mockImplementation(async () => cached);
+
+      expect(await broker.listHoldings(), 'IBKR serves the sold share until its cache is dropped').toEqual([]);
+      expect(mockMethods.invalidatePositions).toHaveBeenCalledWith('U1');
+    });
+  });
+
+  describe('getAvailableBalances', () => {
+    beforeEach(() => {
+      mockMethods.getPositions.mockResolvedValue([]);
+    });
+
+    it('lets a EUR account that never held USD buy its first US stock', async () => {
+      mockMethods.getLedger.mockResolvedValue({
+        BASE: {cashbalance: 1_000, currency: 'BASE', exchangerate: 1, settledcash: 1_000},
+        EUR: {cashbalance: 1_000, currency: 'EUR', exchangerate: 1, settledcash: 1_000},
+      });
+      mockMethods.getExchangeRate.mockResolvedValue({rate: 0.8});
+
+      const {counter} = await broker.getAvailableBalances(pair);
+
+      expect(counter.toString(), '1,000 EUR at 0.8 EUR per USD').toBe('1250');
+      expect(mockMethods.getExchangeRate, 'the ledger quotes USD in EUR, not the reverse').toHaveBeenCalledWith(
+        'USD',
+        'EUR'
+      );
+    });
+
+    it('converts into the account currency when the account holds several', async () => {
+      mockMethods.getLedger.mockResolvedValue({
+        BASE: {cashbalance: 1_120, currency: 'BASE', exchangerate: 1, settledcash: 1_120},
+        CHF: {cashbalance: 100, currency: 'CHF', exchangerate: 1.2, settledcash: 100},
+        EUR: {cashbalance: 1_000, currency: 'EUR', exchangerate: 1, settledcash: 1_000},
+      });
+      mockMethods.getExchangeRate.mockResolvedValue({rate: 0.8});
+
+      const {counter} = await broker.getAvailableBalances(pair);
+
+      expect(counter.toString()).toBe('1400');
+      expect(mockMethods.getExchangeRate).toHaveBeenCalledWith('USD', 'EUR');
+    });
+
+    it('keeps the ledger rate when the account already has the currency', async () => {
+      mockMethods.getLedger.mockResolvedValue({
+        BASE: {cashbalance: 1_000, currency: 'BASE', exchangerate: 1, settledcash: 1_000},
+        EUR: {cashbalance: 920, currency: 'EUR', exchangerate: 1, settledcash: 920},
+        USD: {cashbalance: 100, currency: 'USD', exchangerate: 0.8, settledcash: 100},
+      });
+
+      expect((await broker.getAvailableBalances(pair)).counter.toString()).toBe('1250');
+      expect((await broker.getAvailableBalances(new TradingPair('AAPL', 'usd'))).counter.toString()).toBe('1250');
+      expect(mockMethods.getExchangeRate).not.toHaveBeenCalled();
+    });
+
+    it('reports no funds in a currency IBKR has no rate for', async () => {
+      mockMethods.getLedger.mockResolvedValue({
+        BASE: {cashbalance: 1_000, currency: 'BASE', exchangerate: 1, settledcash: 1_000},
+        EUR: {cashbalance: 1_000, currency: 'EUR', exchangerate: 1, settledcash: 1_000},
+      });
+      mockMethods.getExchangeRate.mockResolvedValue({rate: 0});
+
+      expect((await broker.getAvailableBalances(pair)).counter.toString()).toBe('0');
+    });
+
+    it('asks for no rate when the ledger does not say which currency the account is in', async () => {
+      mockMethods.getLedger.mockResolvedValue({EUR: {cashbalance: 1_000, currency: 'EUR', settledcash: 1_000}});
+
+      expect((await broker.getAvailableBalances(pair)).counter.toString()).toBe('0');
+      expect(mockMethods.getExchangeRate).not.toHaveBeenCalled();
     });
   });
 

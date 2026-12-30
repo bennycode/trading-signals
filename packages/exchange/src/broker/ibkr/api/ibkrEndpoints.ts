@@ -2,6 +2,7 @@ export const URL = {
   ACCOUNTS: '/v1/api/iserver/accounts',
   AUTH_STATUS: '/v1/api/iserver/auth/status',
   CONTRACT_INFO_AND_RULES: '/v1/api/iserver/contract',
+  EXCHANGE_RATE: '/v1/api/iserver/exchangerate',
   LEDGER: '/v1/api/portfolio',
   MARKETDATA_HISTORY: '/v1/api/iserver/marketdata/history',
   ORDERS: '/v1/api/iserver/account/orders',

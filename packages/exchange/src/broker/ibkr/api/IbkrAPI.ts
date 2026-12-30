@@ -7,6 +7,7 @@ import {BridgeRecovery} from './BridgeRecovery.js';
 import {simplifyError} from '../../../util/simplifyError.js';
 import {
   IbkrAccountsSchema,
+  IbkrExchangeRateSchema,
   IbkrLedgerSchema,
   IbkrPortfolioAccountSchema,
   IbkrPositionSchema,
@@ -177,6 +178,28 @@ export class IbkrAPI {
   async getLedger(accountId: string) {
     const response = await this.#httpClient.get(`${URL.LEDGER}/${accountId}/ledger`);
     return IbkrLedgerSchema.parse(response.data);
+  }
+
+  /**
+   * How much `target` one unit of `source` is worth, so `USD` to `EUR` is the figure the ledger of
+   * a EUR account carries as the `exchangerate` of its USD row.
+   *
+   * @see https://www.interactivebrokers.com/docs/web-api/api-reference/trading/accounts
+   */
+  @retry()
+  async getExchangeRate(source: string, target: string) {
+    const response = await this.#httpClient.get(URL.EXCHANGE_RATE, {params: {source, target}});
+    return IbkrExchangeRateSchema.parse(response.data);
+  }
+
+  /**
+   * Drops the positions IBKR has cached for an account, so the next read is a fresh one.
+   *
+   * @see https://www.interactivebrokers.com/docs/web-api/api-reference/trading/portfolio
+   */
+  @retry()
+  async invalidatePositions(accountId: string): Promise<void> {
+    await this.#httpClient.post(`${URL.LEDGER}/${accountId}/positions/invalidate`);
   }
 
   /**

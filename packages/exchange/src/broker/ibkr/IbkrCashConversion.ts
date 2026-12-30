@@ -1,4 +1,5 @@
 import Big from 'big.js';
+import type {IbkrAPI} from './api/IbkrAPI.js';
 import {IBKR_LEDGER_BASE_KEY, type IbkrLedger, type IbkrLedgerEntry} from './api/schema/AccountSchema.js';
 
 /** A ledger entry reduced to the two numbers a conversion needs. */
@@ -43,6 +44,37 @@ function toCashEntries(ledger: IbkrLedger): Map<string, CashEntry> {
   }
 
   return entries;
+}
+
+/**
+ * The ledger with an empty row for `currency` when the account has never held it.
+ *
+ * IBKR lists only currencies the account has touched, so a new EUR account has no USD row and
+ * {@link toAvailableCash} no rate to convert its cash with. The account would look unable to buy
+ * its first US stock.
+ */
+export async function withCurrencyRow(input: {
+  api: IbkrAPI;
+  currency: string;
+  ledger: IbkrLedger;
+}): Promise<IbkrLedger> {
+  const {api, ledger} = input;
+  const currency = input.currency.toUpperCase();
+
+  if (ledger[currency]) {
+    return ledger;
+  }
+
+  // Every rate in the ledger points at the account's base currency, whose own row therefore has rate 1.
+  const accountCurrency = [...toCashEntries(ledger)].find(([, entry]) => entry.rate.eq(1))?.[0];
+
+  if (!accountCurrency) {
+    return ledger;
+  }
+
+  const {rate} = await api.getExchangeRate(currency, accountCurrency);
+
+  return {...ledger, [currency]: {currency, exchangerate: rate, settledcash: 0}};
 }
 
 /**
