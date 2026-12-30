@@ -104,14 +104,16 @@ export class BacktestExecutor {
     const totalFees = trades.reduce((sum, trade) => sum.plus(trade.fee), new Big(0));
 
     const finalBalances = await broker.getAvailableBalances(tradingPair);
-    const lastCandle = candles.at(-1);
+    // A refused order ends the replay early. Prices after that point are not part of the run.
+    const processed = candles.slice(0, equityCurve.length - 1);
+    const lastCandle = processed.at(-1);
     const lastClosePrice = lastCandle ? new Big(lastCandle.close) : new Big(0);
 
     const finalPortfolioValue = finalBalances.base.mul(lastClosePrice).plus(finalBalances.counter);
     const profitOrLoss = finalPortfolioValue.minus(initialPortfolioValue);
 
     const performance = this.#buildPerformanceSummary({
-      candles,
+      candles: processed,
       equityCurve,
       finalPortfolioValue,
       initialPortfolioValue,
@@ -127,7 +129,7 @@ export class BacktestExecutor {
       performance,
       profitOrLoss,
       skippedAdvices,
-      totalCandles: candles.length,
+      totalCandles: processed.length,
       totalFees,
       trades,
     };

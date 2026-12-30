@@ -795,6 +795,48 @@ describe('BacktestExecutor', () => {
       expect(performance.initialPortfolioValue.toFixed(2)).not.toBe('400.00');
     });
 
+    it('measures holding without trading the same as buy-and-hold', async () => {
+      const result = await new BacktestExecutor({
+        broker: createMockExchange({baseBalance: '1', counterBalance: '0'}),
+        candles: [createCandle({close: '100', open: '80'}), createCandle({close: '110', open: '100'})],
+        strategy: new BuyBelowSellAbove({buyBelow: '1'}),
+        tradingPair,
+      }).execute();
+
+      expect(result.performance.returnPercentage.toFixed()).toBe('37.5');
+      expect(result.performance.buyAndHoldReturnPercentage.toFixed()).toBe('37.5');
+    });
+
+    it('values a run that a refused order ended at the last candle it processed', async () => {
+      class BuyTooLittle extends Strategy {
+        static override NAME = 'BuyTooLittle';
+
+        protected override async processCandle(): Promise<OrderAdvice | void> {
+          return {
+            amount: '0.0000000000001',
+            amountIn: 'base',
+            price: '100',
+            side: OrderSide.BUY,
+            type: OrderType.LIMIT,
+          };
+        }
+      }
+
+      const result = await new BacktestExecutor({
+        broker: createMockExchange({baseBalance: '1', counterBalance: '100'}),
+        candles: [createCandle({close: '110', open: '100'}), createCandle({close: '30', open: '110'})],
+        strategy: new BuyTooLittle(),
+        tradingPair,
+      }).execute();
+
+      expect(result.skippedAdvices).toHaveLength(1);
+      expect(result.totalCandles).toBe(1);
+      expect(result.profitOrLoss.toFixed(), 'the fall to 30 came after the run had ended').toBe('10');
+      expect(result.performance.returnPercentage.toFixed()).toBe('5');
+      expect(result.performance.buyAndHoldReturnPercentage.toFixed()).toBe('10');
+      expect(result.performance.maxDrawdownPercentage.toFixed()).toBe('0');
+    });
+
     it('provides a complete performance summary for zero-trade runs', async () => {
       class NoOpStrategy extends Strategy {
         static override NAME = 'NoOp';

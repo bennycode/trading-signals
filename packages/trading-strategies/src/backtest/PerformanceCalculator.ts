@@ -80,26 +80,14 @@ export class PerformanceCalculator {
   }
 
   /**
-   * Calculates buy-and-hold return: percentage change from first candle's close to last candle's close.
+   * Calculates buy-and-hold return: percentage change from the first candle's open to the last candle's
+   * close, the same two prices a strategy's own return is measured between.
    */
   static calculateBuyAndHoldReturn(candles: Candle[]): Big {
-    if (candles.length < 2) {
-      return new Big(0);
-    }
+    const firstOpen = new Big(candles[0]?.open ?? 0);
+    const lastClose = new Big(candles.at(-1)?.close ?? 0);
 
-    const firstCandle = candles[0];
-    const lastCandle = candles.at(-1);
-    if (!firstCandle || !lastCandle) {
-      return new Big(0);
-    }
-    const firstClose = new Big(firstCandle.close);
-    const lastClose = new Big(lastCandle.close);
-
-    if (firstClose.eq(0)) {
-      return new Big(0);
-    }
-
-    return lastClose.minus(firstClose).div(firstClose).mul(100);
+    return firstOpen.eq(0) ? firstOpen : lastClose.minus(firstOpen).div(firstOpen).mul(100);
   }
 
   /**
@@ -128,46 +116,39 @@ export class PerformanceCalculator {
     return {maxLossStreak, maxWinStreak};
   }
 
+  /**
+   * Buying again after a partial sale starts the next cycle, which takes over the unsold units at what
+   * they cost. Dropping them would hide the loss on an expensive first buy behind a cheaper second one.
+   */
   static #buildCycles(trades: BacktestTrade[]): {buyAvgPrice: Big; sellAvgPrice: Big}[] {
     const cycles: {buyAvgPrice: Big; sellAvgPrice: Big}[] = [];
-    let pendingBuys: BacktestTrade[] = [];
-    let pendingSells: BacktestTrade[] = [];
+    const none = {size: new Big(0), value: new Big(0)};
+    let bought = none;
+    let sold = none;
 
     const closeCycle = () => {
-      if (pendingSells.length > 0) {
-        cycles.push({
-          buyAvgPrice: PerformanceCalculator.#averagePrice(pendingBuys),
-          sellAvgPrice: PerformanceCalculator.#averagePrice(pendingSells),
-        });
+      if (sold.size.eq(0)) {
+        return;
       }
-      pendingBuys = [];
-      pendingSells = [];
+      const buyAvgPrice = bought.value.div(bought.size);
+      cycles.push({buyAvgPrice, sellAvgPrice: sold.value.div(sold.size)});
+      const unsold = bought.size.minus(sold.size);
+      bought = unsold.gt(0) ? {size: unsold, value: unsold.mul(buyAvgPrice)} : none;
+      sold = none;
     };
 
-    for (const trade of trades) {
-      if (trade.side === OrderSide.BUY) {
-        // A buy after the position was sold down starts the next cycle.
-        if (pendingSells.length > 0) {
-          closeCycle();
-        }
-        pendingBuys.push(trade);
-      } else if (pendingBuys.length > 0) {
-        pendingSells.push(trade);
+    // A fee raises what a buy cost and lowers what a sell brought in.
+    for (const {fee, price, side, size} of trades) {
+      if (side === OrderSide.BUY) {
+        closeCycle();
+        bought = {size: bought.size.plus(size), value: bought.value.plus(price.mul(size)).plus(fee)};
+      } else if (bought.size.gt(0)) {
+        sold = {size: sold.size.plus(size), value: sold.value.plus(price.mul(size)).minus(fee)};
       }
     }
     closeCycle();
 
     return cycles;
-  }
-
-  /** What a unit cost, or brought in, on average: a fee raises the price of a buy and lowers that of a sell. */
-  static #averagePrice(trades: readonly BacktestTrade[]): Big {
-    const totalSize = trades.reduce((sum, trade) => sum.plus(trade.size), new Big(0));
-    const totalValue = trades.reduce((sum, trade) => {
-      const value = sum.plus(trade.price.mul(trade.size));
-      return trade.side === OrderSide.BUY ? value.plus(trade.fee) : value.minus(trade.fee);
-    }, new Big(0));
-    return totalValue.div(totalSize);
   }
 
   static #calculateReturns(equityCurve: readonly Big[]): Big[] {

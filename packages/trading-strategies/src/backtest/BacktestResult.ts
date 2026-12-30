@@ -18,7 +18,7 @@ export interface BacktestTrade {
 }
 
 export interface BacktestPerformanceSummary {
-  /** What you'd earn just holding from first to last candle, as a percentage. */
+  /** What you'd earn just holding from the first open to the last processed close, as a percentage. */
   buyAndHoldReturnPercentage: Big;
   /** Final portfolio value in counter currency (base * lastClose + counter). */
   finalPortfolioValue: Big;
@@ -61,11 +61,11 @@ export interface BacktestResult {
   initialCounterBalance: Big;
   /** Aggregated performance summary for the entire backtest run. */
   performance: BacktestPerformanceSummary;
-  /** Profit or loss in counter currency. Compares the final portfolio value to the initial one, using the last candle's close price. */
+  /** Profit or loss in counter currency. Compares the final portfolio value to the initial one, using the last processed candle's close price. */
   profitOrLoss: Big;
   /** Total fees paid across all trades (in counter currency). */
   totalFees: Big;
-  /** Number of candles processed. */
+  /** Number of candles processed, fewer than given when a refused order ended the run. */
   totalCandles: number;
   /** All trades executed during the backtest. */
   trades: BacktestTrade[];

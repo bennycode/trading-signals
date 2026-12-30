@@ -99,6 +99,79 @@ describe('PerformanceCalculator risk-adjusted metrics', () => {
     ).toBe('0');
   });
 
+  it('keeps the cost of unsold units when buying again after a partial sale', () => {
+    const advice = {amount: '1', amountIn: 'base', side: 'BUY', type: 'MARKET'} as const;
+    const trade = (side: OrderSide, price: string, size: string, fee = '0') => ({
+      advice,
+      fee: new Big(fee),
+      openTimeInISO: '2026-01-01T00:00:00.000Z',
+      price: new Big(price),
+      side,
+      size: new Big(size),
+    });
+    const averagedDown = [
+      trade(OrderSide.BUY, '100', '10'),
+      trade(OrderSide.SELL, '110', '1'),
+      trade(OrderSide.BUY, '50', '1'),
+      trade(OrderSide.SELL, '60', '10'),
+    ];
+    const feeCarried = [
+      trade(OrderSide.BUY, '100', '10', '100'),
+      trade(OrderSide.SELL, '120', '5'),
+      trade(OrderSide.BUY, '100', '5'),
+      trade(OrderSide.SELL, '104', '10'),
+    ];
+    const steadyCost = [
+      trade(OrderSide.BUY, '100', '10'),
+      trade(OrderSide.SELL, '120', '5'),
+      trade(OrderSide.BUY, '100', '5'),
+      trade(OrderSide.SELL, '110', '10'),
+    ];
+    const soldOut = [
+      trade(OrderSide.BUY, '100', '10'),
+      trade(OrderSide.SELL, '90', '10'),
+      trade(OrderSide.BUY, '50', '10'),
+      trade(OrderSide.SELL, '60', '10'),
+    ];
+
+    expect(
+      PerformanceCalculator.calculateWinRate(averagedDown).toFixed(),
+      'nine units bought at 100 and one at 50 cost 95 each, so selling at 60 loses'
+    ).toBe('50');
+    expect(PerformanceCalculator.calculateStreaks(averagedDown)).toEqual({maxLossStreak: 1, maxWinStreak: 1});
+    expect(
+      PerformanceCalculator.calculateWinRate(feeCarried).toFixed(),
+      'half the entry fee stays with the unsold half, which lifts the average cost to 105'
+    ).toBe('50');
+    expect(
+      PerformanceCalculator.calculateWinRate(steadyCost).toFixed(),
+      'only the cost of the unsold half carries over, not that of the whole first buy'
+    ).toBe('100');
+    expect(PerformanceCalculator.calculateWinRate(soldOut).toFixed(), 'nothing is left to carry over').toBe('50');
+  });
+
+  it('starts a new position from nothing when more was sold than bought', () => {
+    const advice = {amount: '1', amountIn: 'base', side: 'BUY', type: 'MARKET'} as const;
+    const trade = (side: OrderSide, price: string, size: string) => ({
+      advice,
+      fee: new Big(0),
+      openTimeInISO: '2026-01-01T00:00:00.000Z',
+      price: new Big(price),
+      side,
+      size: new Big(size),
+    });
+
+    expect(
+      PerformanceCalculator.calculateWinRate([
+        trade(OrderSide.BUY, '100', '1'),
+        trade(OrderSide.SELL, '90', '5'),
+        trade(OrderSide.BUY, '50', '5'),
+        trade(OrderSide.SELL, '40', '5'),
+      ]).toFixed(),
+      'an account that already held units can sell more than the run bought'
+    ).toBe('0');
+  });
+
   it('reports no Sharpe ratio for a perfectly steady winner', () => {
     const steadyGain = ['100', '110', '121'].map(value => new Big(value));
 
