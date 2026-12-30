@@ -19,7 +19,7 @@ import {IbkrTimeInForce} from './api/schema/OrderSchema.js';
 import {IbkrBrokerMapper} from './IbkrBrokerMapper.js';
 import type {IbkrGatewayState} from './gateway/IbkrGatewayState.js';
 import {resolveIbkrAccountId} from './IbkrAccountSelection.js';
-import {toAvailableCash} from './IbkrCashConversion.js';
+import {toAvailableCash, withCurrencyRow} from './IbkrCashConversion.js';
 import {IbkrCurrencyResolver} from './IbkrCurrencyResolver.js';
 import {createFillTopicId, startIbkrFillWatcher} from './IbkrFillWatcher.js';
 import {mergeFills} from './ibkrFills.js';
@@ -205,12 +205,13 @@ export class IbkrBroker extends VenueBroker {
   override async getAvailableBalances(pair: TradingPair): Promise<ExchangeAvailableBalance> {
     const {ledger, positions} = await this.#loadPortfolio();
     const balances = IbkrBrokerMapper.toBalances(ledger, positions);
+    const convertible = await withCurrencyRow({api: this.#api, currency: pair.counter, ledger});
     const availableOf = (currency: string) =>
       new Big(balances.find(balance => balance.currency === currency)?.available ?? 0);
 
     return {
       base: availableOf(pair.base),
-      counter: toAvailableCash(ledger, pair.counter) ?? availableOf(pair.counter),
+      counter: toAvailableCash(convertible, pair.counter) ?? availableOf(pair.counter),
     };
   }
 

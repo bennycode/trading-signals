@@ -112,3 +112,27 @@ describe('IbkrAPI dropped-bridge recovery', () => {
     expect(reopens, 'only a no-bridge response triggers a re-open').toBe(0);
   });
 });
+
+describe('IbkrAPI requests', () => {
+  it('asks for a rate from source to target and drops the position cache of one account', async () => {
+    const requests: string[] = [];
+    const {server, url} = await startGateway((req, res) => {
+      requests.push(`${req.method} ${req.url}`);
+      res.end(JSON.stringify({message: 'success', rate: 0.94}));
+    });
+
+    try {
+      const api = new IbkrAPI({gatewayUrl: url});
+      expect((await api.getExchangeRate('USD', 'EUR')).rate).toBe(0.94);
+      await api.invalidatePositions('U1');
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+
+    expect(requests).toEqual([
+      'GET /v1/api/iserver/exchangerate?source=USD&target=EUR',
+      'POST /v1/api/portfolio/U1/positions/invalidate',
+    ]);
+  });
+});
