@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "agentation": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "agentation-mcp@1.3.2", "server", "--host", "127.0.0.1"],
+      "env": {}
+    }
+  }
+}
