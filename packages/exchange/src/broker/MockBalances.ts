@@ -23,6 +23,10 @@ export class MockBalances {
     return balance;
   }
 
+  available(currency: string): Big {
+    return this.#balances.get(currency)?.available ?? new Big(0);
+  }
+
   hold(currency: string, amount: Big) {
     const balance = this.#get(currency);
     if (balance.available.lt(amount)) {

@@ -422,6 +422,37 @@ describe('BacktestExecutor', () => {
       expect(result.performance.sortinoRatio, 'a flat equity curve never declined').toBeNull();
     });
 
+    it('never spends more cash than the account has', async () => {
+      class BuyTenUnits extends Strategy {
+        static override NAME = 'BuyTenUnits';
+
+        protected override async processCandle(): Promise<OrderAdvice | void> {
+          return {amount: '10', amountIn: 'base', side: OrderSide.BUY, type: OrderType.MARKET};
+        }
+      }
+      const minute = (index: number, price: string) =>
+        createCandle({
+          close: price,
+          open: price,
+          openTimeInISO: new Date(1735689600000 + index * 60_000).toISOString(),
+          openTimeInMillis: 1735689600000 + index * 60_000,
+        });
+
+      const result = await new BacktestExecutor({
+        // Ten units at 100, the 0.25% fee included.
+        broker: createMockExchange({counterBalance: '1002.5'}),
+        candles: [minute(0, '100'), minute(1, '200'), minute(2, '200')],
+        strategy: new BuyTenUnits(),
+        tradingPair,
+      }).execute();
+
+      expect(
+        result.trades.map(trade => trade.size.toFixed()),
+        'the open doubled, so the cash buys half'
+      ).toEqual(['5']);
+      expect(result.finalCounterBalance.toFixed()).toBe('0');
+    });
+
     it('tracks the total number of candles processed', async () => {
       const strategy = new BuyBelowSellAbove({buyBelow: '1000'});
 

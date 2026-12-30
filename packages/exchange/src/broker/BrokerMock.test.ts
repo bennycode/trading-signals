@@ -227,6 +227,82 @@ describe('BrokerMock', () => {
       expect(balances.base.eq(fill?.size ?? 0)).toBe(true);
     });
 
+    it('buys only what the cash pays for when the next candle opens higher', async () => {
+      const exchange = createExchange('0', '1002.5');
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+      // Exactly the balance at 100, the 0.25% fee included.
+      await exchange.placeMarketOrder(pair, {side: OrderSide.BUY, size: '10', sizeInCounter: false});
+
+      const [fill] = exchange.processCandle(createCandle({close: '190', open: '190'}));
+
+      expect(fill?.size, '1002.5 / (190 * 1.0025), rounded down to the increment').toBe('5.2631');
+      expect(fill?.fee, 'charged on what was bought').toBe('2.4999725');
+      const {base, counter} = await exchange.getAvailableBalances(pair);
+      expect(base.toFixed()).toBe('5.2631');
+      expect(counter.toFixed(), 'the backtest never borrows').toBe('0.0110275');
+      expect((await exchange.listBalances()).map(balance => balance.hold)).toEqual(['0', '0']);
+    });
+
+    it('pays for a higher open from free cash before buying less', async () => {
+      const exchange = createExchange('0', '2005');
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+      await exchange.placeMarketOrder(pair, {side: OrderSide.BUY, size: '10', sizeInCounter: false});
+
+      const [fill] = exchange.processCandle(createCandle({close: '200', open: '200'}));
+
+      expect(fill?.size).toBe('10');
+      expect((await exchange.getAvailableBalances(pair)).counter.toFixed()).toBe('0');
+    });
+
+    it('leaves the cash of another resting order alone', async () => {
+      const exchange = createExchange('0', '2005');
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+      await exchange.placeLimitOrder(pair, {price: '50', side: OrderSide.BUY, size: '10'});
+      await exchange.placeMarketOrder(pair, {side: OrderSide.BUY, size: '15', sizeInCounter: false});
+
+      const [fill] = exchange.processCandle(createCandle({close: '200', open: '200'}));
+
+      const {counter} = await exchange.getAvailableBalances(pair);
+      expect(fill?.size, '2005 less the 500.75 reserved for the limit order').toBe('7.5024');
+      expect(counter.gte(0) && counter.lt(1)).toBe(true);
+    });
+
+    it('drops a market buy that cannot pay for the smallest size', async () => {
+      const exchange = createExchange('0', '1');
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+      await exchange.placeMarketOrder(pair, {side: OrderSide.BUY, size: '0.005', sizeInCounter: false});
+
+      expect(exchange.processCandle(createCandle({close: '20000', open: '20000'}))).toEqual([]);
+
+      expect(await exchange.getOpenOrders(pair)).toEqual([]);
+      expect((await exchange.getAvailableBalances(pair)).counter.toFixed(), 'the reserved cash is free again').toBe(
+        '1'
+      );
+    });
+
+    it('drops a market buy cut below the minimum size, though the increment is finer', async () => {
+      class CoarseMinimum extends TestExchangeMock {
+        override async getTradingRules(pair: TradingPair): Promise<TradingRules> {
+          return {...(await super.getTradingRules(pair)), base_min_size: '1'};
+        }
+      }
+      const exchange = new CoarseMinimum(new Map([['USD', {available: new Big('101'), hold: new Big(0)}]]));
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+      await exchange.placeMarketOrder(pair, {side: OrderSide.BUY, size: '1', sizeInCounter: false});
+
+      expect(exchange.processCandle(createCandle({close: '110', open: '110'}))).toEqual([]);
+    });
+
+    it('keeps a market order open while other instruments trade', async () => {
+      const exchange = createExchange('0', '1000');
+      exchange.processCandle(createCandle({close: '100', open: '100'}));
+      await exchange.placeMarketOrder(pair, {side: OrderSide.BUY, size: '1', sizeInCounter: false});
+
+      exchange.processCandle({...createCandle({close: '5', open: '5'}), base: 'ETH'});
+
+      expect(await exchange.getOpenOrders(pair)).toHaveLength(1);
+    });
+
     it('releases the full hold when a counter-sized market buy is canceled', async () => {
       const exchange = createExchange('0', '10000');
 
