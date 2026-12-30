@@ -1,5 +1,5 @@
 import Big from 'big.js';
-import type {Fill} from './Broker.js';
+import {getFilledBaseAmount, type Fill} from './brokerTypes.js';
 import type {OrderSide} from './orderEnums.js';
 import type {TradingPair} from './TradingPair.js';
 
@@ -41,5 +41,14 @@ export async function resolveEntry(
     );
   }
 
-  return {fee: new Big(fill.fee), price: new Big(fill.price), side: fill.side, size: new Big(fill.size)};
+  const price = new Big(fill.price);
+  const fee = new Big(fill.fee);
+
+  return {
+    // A fee taken in units of the asset cost what those units were bought for.
+    fee: fill.feeAsset === pair.base ? fee.mul(price) : fee,
+    price,
+    side: fill.side,
+    size: getFilledBaseAmount(fill),
+  };
 }

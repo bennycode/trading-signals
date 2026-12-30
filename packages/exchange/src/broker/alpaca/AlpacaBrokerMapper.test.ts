@@ -184,6 +184,68 @@ describe('AlpacaBrokerMapper', () => {
       expect(filledOrder.orderType).toBe(OrderType.MARKET);
     });
 
+    it.each([
+      // Fees as Alpaca booked them on a paper account.
+      {expected: {fee: '0.000001029', feeAsset: 'BTC'}, name: 'a market buy', price: '47658.55', qty: '0.000411436'},
+      {
+        expected: {fee: '0.04', feeAsset: 'USD'},
+        name: 'a market sell',
+        price: '44346.669',
+        qty: '0.00029925',
+        sell: true,
+      },
+      {expected: {fee: '0.0015', feeAsset: 'BTC'}, name: 'a limit buy', price: '50000', qty: '1', type: 'limit'},
+      {
+        expected: {fee: '125', feeAsset: 'USD'},
+        name: 'a fired stop',
+        price: '50000',
+        qty: '1',
+        sell: true,
+        type: 'stop',
+      },
+      {
+        expected: {fee: '125', feeAsset: 'USD'},
+        name: 'a trailing stop',
+        price: '50000',
+        qty: '1',
+        sell: true,
+        type: 'trailing_stop',
+      },
+    ] as const)('charges $name of crypto on the asset it credits', ({expected, price, qty, ...order}) => {
+      const fill = AlpacaBrokerMapper.toFilledOrder(
+        {
+          ...ORDER_FIXTURE,
+          asset_class: AlpacaAssetClass.CRYPTO,
+          filled_avg_price: price,
+          filled_qty: qty,
+          side: 'sell' in order ? AlpacaOrderSide.SELL : AlpacaOrderSide.BUY,
+          symbol: 'BTC/USD',
+          type: 'type' in order ? order.type : AlpacaOrderType.MARKET,
+        },
+        new TradingPair('BTC', 'USD')
+      );
+
+      expect({fee: fill.fee, feeAsset: fill.feeAsset}).toEqual(expected);
+      expect(fill.size, 'the executed size, not what is left after the fee').toBe(qty);
+    });
+
+    it('keeps the decimals of a fee charged in another coin', () => {
+      const fill = AlpacaBrokerMapper.toFilledOrder(
+        {
+          ...ORDER_FIXTURE,
+          asset_class: AlpacaAssetClass.CRYPTO,
+          filled_avg_price: '0.03',
+          filled_qty: '1',
+          side: AlpacaOrderSide.SELL,
+          symbol: 'ETH/BTC',
+        },
+        new TradingPair('ETH', 'BTC')
+      );
+
+      expect(fill.fee, 'rounding this to cents would charge a hundred times too much').toBe('0.000075');
+      expect(fill.feeAsset).toBe('BTC');
+    });
+
     it('says a stop that fired was a stop, so it can be reported as one', () => {
       const stop = {
         ...ORDER_FIXTURE,

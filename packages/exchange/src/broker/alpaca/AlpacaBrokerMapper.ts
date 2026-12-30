@@ -1,5 +1,5 @@
 import type {Bar} from './api/schema/BarSchema.js';
-import {type Order, AlpacaOrderStatus, AlpacaOrderType, type AlpacaAssetClass} from './api/schema/OrderSchema.js';
+import {type Order, AlpacaOrderStatus, AlpacaOrderType, AlpacaAssetClass} from './api/schema/OrderSchema.js';
 import {ms} from 'ms';
 import {TradingPair} from '../TradingPair.js';
 import Big from 'big.js';
@@ -7,6 +7,7 @@ import type {Balance, Candle, Fill, Holding, OrderOptions} from '../Broker.js';
 import {PositionSide, type Position} from './api/schema/PositionSchema.js';
 import type {AlpacaAPI} from './api/AlpacaAPI.js';
 import {OrderPosition, OrderSide, OrderType} from '../Broker.js';
+import {alpacaCryptoFee} from './alpacaCryptoFee.js';
 import {toOpenOrder, toPendingOrder} from './alpacaOrders.js';
 
 /**
@@ -71,23 +72,30 @@ export class AlpacaBrokerMapper {
       throw new Error(`Order ID "${order.id}" is not filled.`);
     }
 
-    return {
-      created_at: `${order.created_at}`,
-      /** Alpaca does not charge a commission (except for crypto) for trades: https://files.alpaca.markets/disclosures/library/BrokFeeSched.pdf */
-      fee: '0',
-      feeAsset: pair.counter,
-      order_id: `${order.id}`,
-      // A trailing stop is a stop that moved: placed by hand on Alpaca, its fill still reads as a stop's.
-      orderType:
-        order.type === AlpacaOrderType.TRAILING_STOP
-          ? OrderType.STOP
-          : Object.values(OrderType).find(type => ALPACA_ORDER_TYPES[type] === order.type),
-      pair,
-      /** @see https://forum.alpaca.markets/t/13480 */
-      position: OrderPosition.LONG,
+    // A trailing stop is a stop that moved: placed by hand on Alpaca, its fill still reads as a stop's.
+    const orderType =
+      order.type === AlpacaOrderType.TRAILING_STOP
+        ? OrderType.STOP
+        : Object.values(OrderType).find(type => ALPACA_ORDER_TYPES[type] === order.type);
+    const executed = {
       price: `${order.filled_avg_price}`,
       side: order.side === 'buy' ? OrderSide.BUY : OrderSide.SELL,
       size: `${order.filled_qty}`,
+    };
+    const charged =
+      order.asset_class === AlpacaAssetClass.CRYPTO
+        ? alpacaCryptoFee(pair, executed, orderType ?? OrderType.MARKET)
+        : {fee: '0', feeAsset: pair.counter};
+
+    return {
+      ...executed,
+      ...charged,
+      created_at: `${order.created_at}`,
+      order_id: `${order.id}`,
+      orderType,
+      pair,
+      /** @see https://forum.alpaca.markets/t/13480 */
+      position: OrderPosition.LONG,
     };
   }
 
