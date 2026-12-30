@@ -71,6 +71,11 @@ const command = process.argv[2];
 if (command === 'dev') {
   const server = await vite.createServer({
     configFile: false,
+    /*
+     * Highcharts modules extend classes that an earlier module registers. Pre-bundling splits them
+     * into chunks that otherwise run out of order, which crashes every page with a chart.
+     */
+    optimizeDeps: {rolldownOptions: {output: {strictExecutionOrder: true}}},
     plugins: [nodeShims(), react(), vocs()],
   });
   await server.listen();

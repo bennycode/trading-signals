@@ -22,6 +22,7 @@
         "src/components/LegacyHashRedirect.tsx",
         "src/components/PackageGrid.tsx",
         "src/components/UtilitiesDemo.tsx",
+        "src/pages/_layout.tsx",
         "src/pages/_root.css",
         "src/shims/*.ts"
       ],
