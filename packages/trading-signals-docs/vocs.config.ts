@@ -1,7 +1,7 @@
 import {createRequire} from 'node:module';
 import * as path from 'node:path';
 import {defineConfig} from 'vocs/config';
-import {indicatorSidebar} from './src/sidebar.generated';
+import {indicatorSidebar} from './src/sidebar.generated.ts';
 
 const require = createRequire(import.meta.url);
 
