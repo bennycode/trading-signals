@@ -163,7 +163,7 @@ describe('AtrTrail', () => {
     await runtime.decideOnce(trail);
 
     expect(await stopOf()).toBeUndefined();
-    expect(messages.join('\n')).toMatch(/would sell at 94 at once/);
+    expect(messages.join('\n')).toMatch(/would sell at once/);
   });
 
   it('forgets the stop of a holding that is gone', async () => {

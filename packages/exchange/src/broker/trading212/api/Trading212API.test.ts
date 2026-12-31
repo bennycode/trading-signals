@@ -10,6 +10,14 @@ const PRECISION_REFUSAL = {
   type: '/api-errors/quantity-precision-mismatch',
 };
 
+/** The body a live account answered with on 2026-12-31, to a stop that left 0.00004 shares. */
+const MINIMUM_REFUSAL = {
+  detail: 'must have opened position at least 1.00',
+  status: 400,
+  title: 'Error while placing the order',
+  type: '/api-errors/min-opened-position-exceeded',
+};
+
 function placedOrder(config: InternalAxiosRequestConfig): AxiosResponse {
   return {
     config,
@@ -105,6 +113,39 @@ describe('Trading212API', () => {
 
       await expect(api.placeStopOrder({...stopOrder, quantity: -1.2})).rejects.toThrow('quantity-precision-mismatch');
       expect(sent.length, 'a walk down the decimals ends at whole units rather than at an empty order').toBe(2);
+    });
+
+    it('leaves the minimum of a position whose last decimals no order can carry', async () => {
+      const {api, sent} = apiAnswering([
+        config => refusedWith(PRECISION_REFUSAL, config),
+        config => refusedWith(MINIMUM_REFUSAL, config),
+        config => placedOrder(config),
+      ]);
+
+      await api.placeStopOrder({...stopOrder, quantity: -318.63224119});
+
+      expect(sent).toMatchObject([{quantity: -318.63224119}, {quantity: -318.6322}, {quantity: -317.6322}]);
+    });
+
+    it('leaves the minimum once and only for stops', async () => {
+      const refuse = (config: InternalAxiosRequestConfig) => refusedWith(MINIMUM_REFUSAL, config);
+      const stop = apiAnswering([refuse, refuse]);
+      const market = apiAnswering([refuse]);
+
+      await expect(stop.api.placeStopOrder(stopOrder)).rejects.toThrow('min-opened-position-exceeded');
+      await expect(market.api.placeMarketOrder({quantity: -5.5, ticker: 'EUNLd_EQ'})).rejects.toThrow(
+        'min-opened-position-exceeded'
+      );
+
+      expect(stop.sent.length).toBe(2);
+      expect(market.sent.length, 'a sale by hand must not silently keep a share').toBe(1);
+    });
+
+    it('sends nothing again when the position is not larger than the minimum', async () => {
+      const {api, sent} = apiAnswering([config => refusedWith(MINIMUM_REFUSAL, config)]);
+
+      await expect(api.placeStopOrder({...stopOrder, quantity: -1})).rejects.toThrow('min-opened-position-exceeded');
+      expect(sent.length).toBe(1);
     });
 
     it('holds an order that follows a refused one until the throttle has passed', async () => {

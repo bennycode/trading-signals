@@ -1,6 +1,6 @@
 import Big from 'big.js';
 import type {BigSource} from 'big.js';
-import {OrderSide} from '@typedtrader/exchange';
+import {OrderSide, OrderType} from '@typedtrader/exchange';
 import type {PendingOrder, TradingRules} from '@typedtrader/exchange';
 import {applyPrecision} from './applyPrecision.js';
 import {AllAvailableAmount} from './TradingSessionTypes.js';
@@ -35,6 +35,22 @@ function cappedByHolding(advice: OrderAdvice, amount: BigSource, ownedBase: Big)
     return requested;
   }
   return requested.gt(ownedBase) ? ownedBase : requested;
+}
+
+/** More than the decimals of a share an order cannot carry ever add up to, and too little to be worth a new stop. */
+const MAX_SLIVER = '0.01';
+
+/**
+ * Whether a stop for the whole holding rests for as much of it as the venue takes: all but the rest it
+ * asks to keep and the decimals an order cannot carry.
+ */
+function leavesOnlyTheRest(order: PendingOrder, ownedBase: Big, rest: string | undefined): boolean {
+  if (order.type !== OrderType.STOP || rest === undefined) {
+    return false;
+  }
+  const left = ownedBase.minus(order.size);
+  // Exactly the rest means the position grew by it: without a sliver, the stop would have covered everything.
+  return left.gt(rest) && left.lt(new Big(rest).plus(MAX_SLIVER));
 }
 
 /**
@@ -75,7 +91,8 @@ export function sameOrder(
 
   if (advice.amount === AllAvailableAmount) {
     return advice.side === OrderSide.SELL
-      ? applyPrecision(ownedBase, rules.base_increment).eq(new Big(order.size))
+      ? applyPrecision(ownedBase, rules.base_increment).eq(new Big(order.size)) ||
+          leavesOnlyTheRest(order, ownedBase, rules.base_min_rest)
       : true;
   }
 

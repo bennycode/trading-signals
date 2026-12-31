@@ -131,6 +131,11 @@ export interface TradingRules {
   base_increment: string;
   /** Maximum quantity that can be bought */
   base_max_size: string;
+  /**
+   * What a stop has to leave of a position it cannot sell completely, where the venue asks for that. A
+   * position can carry more decimals than an order may, and a stop for all of it is then this much smaller.
+   */
+  base_min_rest?: string | undefined;
   /** Minimum quantity that can be bought */
   base_min_size: string;
   /** Steps in which the price can be incremented */

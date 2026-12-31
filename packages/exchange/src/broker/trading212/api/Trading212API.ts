@@ -2,7 +2,7 @@ import axios, {type AxiosDefaults, type AxiosInstance} from 'axios';
 import {z} from 'zod';
 import {retry} from '../../../util/retry.js';
 import {readOrderResponse} from '../../AmbiguousOrderError.js';
-import {nextQuantityPrecision, truncateToPrecision} from './quantityPrecision.js';
+import {nextQuantityPrecision, quantityLeavingMinimum, truncateToPrecision} from './quantityPrecision.js';
 import {simplifyError} from '../../../util/simplifyError.js';
 import {AccountCashSchema, AccountInfoSchema} from './schema/AccountSchema.js';
 import {TransactionPageSchema, type Transaction} from './schema/TransactionSchema.js';
@@ -145,6 +145,7 @@ export class Trading212API {
   ) {
     const context = {operation: `Trading212 order for ${order.ticker}`};
     let attempt = order;
+    let leavesMinimum = false;
 
     for (;;) {
       const wait = (this.#refusedAt.get(url) ?? 0) + ORDER_THROTTLE_MS - Date.now();
@@ -160,6 +161,15 @@ export class Trading212API {
          * because `readOrderResponse` rethrows only the venue's own refusal, which it answered
          * without acting; every other outcome arrives as an `AmbiguousOrderError` instead.
          */
+        // Only a stop: it protects better one share short than not at all, while a sale by hand should say so.
+        const smaller =
+          'stopPrice' in attempt && !leavesMinimum ? quantityLeavingMinimum(error, attempt.quantity) : undefined;
+        if (smaller !== undefined) {
+          leavesMinimum = true;
+          attempt = {...attempt, quantity: smaller};
+          continue;
+        }
+
         const precision = nextQuantityPrecision(error, attempt.quantity);
         if (precision === undefined) {
           throw error;

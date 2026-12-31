@@ -105,9 +105,10 @@ export class Trading212BrokerMapper {
     return implied.minus(rate).abs().lte(implied.minus(inverse).abs()) ? rate : inverse;
   }
 
+  /** Without the shares held in pies: the API sells none of them, so an order counting them is refused. */
   static toBalance(position: Position): Balance {
     return {
-      available: new Big(position.quantity).abs().toFixed(),
+      available: new Big(position.quantity).minus(position.pieQuantity).abs().toFixed(),
       currency: position.ticker,
       hold: '0',
       position: position.quantity < 0 ? OrderPosition.SHORT : OrderPosition.LONG,
@@ -135,6 +136,7 @@ export class Trading212BrokerMapper {
     return {
       base_increment: minQuantity,
       base_max_size: `${instrument.maxOpenQuantity ?? Number.MAX_SAFE_INTEGER}`,
+      base_min_rest: '1',
       base_min_size: minQuantity,
       counter_increment: '0.01',
       counter_min_size: '1',

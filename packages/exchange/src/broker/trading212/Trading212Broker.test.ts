@@ -224,6 +224,29 @@ describe('Trading212Broker', {concurrent: false}, () => {
       expect((await broker.getAvailableBalances(new TradingPair('META', 'USD'))).base.toFixed()).toBe('2');
     });
 
+    it('leaves the shares held in pies out of what can be sold', async () => {
+      mockMethods.getPositions.mockResolvedValue([
+        {
+          averagePrice: 400,
+          currentPrice: 500,
+          fxPpl: null,
+          initialFillDate: '2026-09-13T22:00:00.000Z',
+          maxBuy: null,
+          maxSell: null,
+          pieQuantity: 1.7359974,
+          ppl: 200,
+          quantity: 320.36823859,
+          ticker: 'FB_US_EQ',
+        },
+      ]);
+      mockMethods.getAccountCash.mockResolvedValue({free: 100});
+      mockMethods.getAccountInfo.mockResolvedValue({currencyCode: 'USD', id: 1});
+
+      const {base} = await broker.getAvailableBalances(new TradingPair('META', 'USD'));
+
+      expect(base.toFixed()).toBe('318.63224119');
+    });
+
     it('reports fills under symbols once the instrument list is readable, though it was not at first', async () => {
       vi.useFakeTimers();
       onTestFinished(() => {
