@@ -13,8 +13,7 @@ const Agentation =
     : null;
 
 /**
- * Wakes a Claude Code session started with `npm run claude`, which then reads the notes from the
- * server. Throwing makes the Send button show that nobody got them.
+ * Wakes a Claude Code session (see README), which then reads the notes from the server. Throwing makes the Send button show that nobody got them.
  */
 async function sendToAgent(output: string) {
   const pending = await fetch(`${SERVER_URL}/pending`);
@@ -32,7 +31,7 @@ async function sendToAgent(output: string) {
   });
   const {delivered} = z.object({delivered: z.object({sseListeners: z.number()})}).parse(await response.json());
   if (delivered.sseListeners === 0) {
-    throw new Error('No agent is listening. Start Claude Code with `npm run claude`.');
+    throw new Error('No agent is listening. See the README on how to start Claude Code.');
   }
 }
 

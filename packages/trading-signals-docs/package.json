@@ -6,7 +6,6 @@
   "type": "module",
   "scripts": {
     "prebuild": "npm run generate",
-    "claude": "cd ../.. && claude --dangerously-load-development-channels server:agentation",
     "dev": "tsx scripts/site.ts dev",
     "build": "tsx scripts/site.ts build",
     "dist": "npm run build",
