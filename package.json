@@ -59,13 +59,14 @@
     "encoding": "^0.1.14"
   },
   "overrides": {
+    "glob@14": "^15.0.14",
     "lerna": {
       "init-package-json": "$init-package-json",
       "npm-packlist@11.3.0": "^11.3.2",
       "semver@7.8.5": "^7.8.6",
-      "tar@7": "^8.1.9"
+      "tar@7": "^8.2.1"
     },
-    "minimatch@<11.0.10": "^11.0.13",
+    "minimatch@<11.0.10": "^11.0.25",
     "remark-mdx-frontmatter@5": {
       "toml": "^5.0.1"
     },
