@@ -1,0 +1,21 @@
+name: 'Merge Security Updates'
+
+on:
+  # Runs with write access, so never check out code from the PR here
+  pull_request_target:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  auto-merge:
+    runs-on: ubuntu-latest
+    # The branch name contains the group name from dependabot.yml
+    if: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && contains(github.head_ref, '-security-fixes-') }}
+    steps:
+      - name: 'Enable Auto-merge'
+        run: gh pr merge --auto --squash "$PR_URL"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}

@@ -17,7 +17,12 @@ updates:
     pull-request-branch-name:
       separator: '-'
     open-pull-requests-limit: 99
-    target-branch: main
+    # Merged automatically by merge-security-updates.yml. Ignored if "target-branch" is set.
+    groups:
+      security-fixes:
+        applies-to: security-updates
+        patterns: ['*']
+        update-types: ['minor', 'patch']
     commit-message:
       prefix: chore
       include: scope
