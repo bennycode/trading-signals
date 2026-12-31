@@ -31,7 +31,7 @@
     "trading-strategies": "0.8.0",
     "vite": "^8.3.7",
     "vocs": "^2.12.0",
-    "waku": "1.0.0-rc.5",
+    "waku": "1.0.0-rc.8",
     "zod": "^4.6.7"
   },
   "devDependencies": {
