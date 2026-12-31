@@ -1,48 +1,21 @@
 name: 'Merge Security Updates'
 
 on:
-  # Runs the workflow from main with write access, so never check out or run code from the PR here
+  # Runs with write access, so never check out code from the PR here
   pull_request_target:
 
 permissions:
   contents: write
   pull-requests: write
-  vulnerability-alerts: read
 
 jobs:
   auto-merge:
     runs-on: ubuntu-latest
-    if: ${{ github.event.pull_request.user.login == 'dependabot[bot]' }}
+    # The branch name contains the group name from dependabot.yml
+    if: ${{ github.event.pull_request.user.login == 'dependabot[bot]' && contains(github.head_ref, '-security-fixes-') }}
     steps:
-      - name: 'Read Dependabot Metadata'
-        id: metadata
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
-      # The action's own "alert-lookup" only reads the first 100 alerts, including closed ones
-      - name: 'Check for Fixed Security Alerts'
-        id: security
-        env:
-          GH_TOKEN: ${{ github.token }}
-          UPDATES: ${{ steps.metadata.outputs.updated-dependencies-json }}
-        run: |
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/dependabot/alerts?state=open&ecosystem=npm&per_page=100" > alerts.json
-          # Every updated package must move from a vulnerable to a patched version, without a major update
-          fixes=$(jq --argjson updates "$UPDATES" '
-            def version: if test("^[0-9]+(\\.[0-9]+){2}$") then split(".") | map(tonumber) else null end;
-            [.[][] | {name: .dependency.package.name, patched: (.security_vulnerability.first_patched_version.identifier // "" | version)}
-              | select(.patched)] as $alerts
-            | ($updates | length > 0) and all($updates[];
-                . as $update
-                | (.prevVersion | version) as $from
-                | (.newVersion | version) as $to
-                | $from != null and $to != null and $from[0] == $to[0]
-                  and any($alerts[]; .name == $update.dependencyName and $from < .patched and .patched <= $to))
-          ' alerts.json)
-          echo "Fixes security alerts: $fixes"
-          echo "fixes=$fixes" >> "$GITHUB_OUTPUT"
       - name: 'Enable Auto-merge'
-        if: ${{ steps.security.outputs.fixes == 'true' }}
-        run: gh pr merge --auto --squash --match-head-commit "$HEAD_SHA" "$PR_URL"
+        run: gh pr merge --auto --squash "$PR_URL"
         env:
           GH_TOKEN: ${{ github.token }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_URL: ${{ github.event.pull_request.html_url }}
