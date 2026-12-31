@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file. See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.1.2](https://github.com/bennycode/trading-signals/compare/trading-signals-cli%400.1.1...trading-signals-cli%400.1.2) (2026-12-31)
+
+### Bug Fixes
+
+- **trading-signals:** account for %K slowing in the stochastic warm-up ([#1595](https://github.com/bennycode/trading-signals/issues/1595)) ([5641ca5](https://github.com/bennycode/trading-signals/commit/5641ca5c6edaa01f7cbbf6027409d554f6955cb0))
+
 ## [0.1.1](https://github.com/bennycode/trading-signals/compare/trading-signals-cli%400.1.0...trading-signals-cli%400.1.1) (2026-11-22)
 
 **Note:** Version bump only for package trading-signals-cli

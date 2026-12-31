@@ -2,6 +2,57 @@
 
 All notable changes to this project will be documented in this file. See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.6.0](https://github.com/bennycode/trading-signals/compare/%40typedtrader%2Fexchange%400.5.0...%40typedtrader%2Fexchange%400.6.0) (2026-12-31)
+
+### ⚠ BREAKING CHANGES
+
+- **@typedtrader/exchange:** name Trading212 instruments by their market symbols ([#1542](https://github.com/bennycode/trading-signals/issues/1542))
+- **trading-strategies:** remove TradingSession and the interval trigger ([#1539](https://github.com/bennycode/trading-signals/issues/1539))
+
+### Features
+
+- **@typedtrader/exchange:** add Alpha Vantage and EODHD as market data sources ([#1435](https://github.com/bennycode/trading-signals/issues/1435)) ([a19f803](https://github.com/bennycode/trading-signals/commit/a19f803434dba3f37378beec9ca6d94fe4cf6a2f))
+- **@typedtrader/exchange:** add Interactive Brokers and a profitable-exit-price helper ([#1480](https://github.com/bennycode/trading-signals/issues/1480)) ([e668e52](https://github.com/bennycode/trading-signals/commit/e668e52c9a17011db0e25bec493ed14996ed3d6b))
+- **@typedtrader/exchange:** add NewsSource with Alpaca as the first provider ([#1553](https://github.com/bennycode/trading-signals/issues/1553)) ([e02a2d2](https://github.com/bennycode/trading-signals/commit/e02a2d2ccb80bdf3621825e5548a4980572a53d9))
+- **@typedtrader/exchange:** let a caller choose the client id an order is placed with ([#1522](https://github.com/bennycode/trading-signals/issues/1522)) ([2fb769b](https://github.com/bennycode/trading-signals/commit/2fb769b6595be070b18fb9fe2f27540deab359a0))
+- **@typedtrader/exchange:** look up the GICS sector fund of an S&P 500 member ([#1573](https://github.com/bennycode/trading-signals/issues/1573)) ([4c9829e](https://github.com/bennycode/trading-signals/commit/4c9829e164f3525d07bd89e51d03db5864331344))
+- **@typedtrader/exchange:** move a resting stop through the broker ([#1513](https://github.com/bennycode/trading-signals/issues/1513)) ([688e860](https://github.com/bennycode/trading-signals/commit/688e860b390a2ce78996d2a568d4bb0b60ce4c7c))
+- **@typedtrader/exchange:** name Trading212 instruments by their market symbols ([#1542](https://github.com/bennycode/trading-signals/issues/1542)) ([fbf2092](https://github.com/bennycode/trading-signals/commit/fbf2092e25d7cb5669d4b8beb235cefc3642bffd))
+- **@typedtrader/exchange:** place stop orders on Trading212 and IBKR ([#1486](https://github.com/bennycode/trading-signals/issues/1486)) ([b92c127](https://github.com/bennycode/trading-signals/commit/b92c12737dc1da39b936b488d35b4c9678f32eda))
+- **@typedtrader/exchange:** read candles for many instruments in one request ([#1516](https://github.com/bennycode/trading-signals/issues/1516)) ([3d6a418](https://github.com/bennycode/trading-signals/commit/3d6a418295a464bbe847c47bb2231a7b0b2bd4e7))
+- **@typedtrader/exchange:** share broker actions between the CLI and the bot ([#1585](https://github.com/bennycode/trading-signals/issues/1585)) ([5857380](https://github.com/bennycode/trading-signals/commit/5857380ed78b9321ffa68f3fbaa5e8588cac209a))
+- **@typedtrader/exchange:** simulate protective stop orders in the mock broker ([#1521](https://github.com/bennycode/trading-signals/issues/1521)) ([16dccf2](https://github.com/bennycode/trading-signals/commit/16dccf2e64ea2528ba4c24c35cfe3767d9fa59af))
+- **@typedtrader/messaging:** control the running bot from a terminal ([#1586](https://github.com/bennycode/trading-signals/issues/1586)) ([2a8f09b](https://github.com/bennycode/trading-signals/commit/2a8f09b3b6333ce962e5c647a9c5481f88293973))
+- **@typedtrader/messaging:** list and cancel open orders ([#1584](https://github.com/bennycode/trading-signals/issues/1584)) ([93b2d1c](https://github.com/bennycode/trading-signals/commit/93b2d1cdfaa0d6d68a0e594a24e5ce9cc5268d14))
+- **@typedtrader/messaging:** list holdings with value and profit ([#1582](https://github.com/bennycode/trading-signals/issues/1582)) ([651963d](https://github.com/bennycode/trading-signals/commit/651963de8f686dd4bef7bff6931a739052a1a340))
+- **@typedtrader/messaging:** report every filled stop through pluggable notifiers ([#1545](https://github.com/bennycode/trading-signals/issues/1545)) ([07aef3a](https://github.com/bennycode/trading-signals/commit/07aef3a43407f679b51c3b0d2981b13181cabfba))
+- **@typedtrader/messaging:** start stopped strategies again and show their status ([#1583](https://github.com/bennycode/trading-signals/issues/1583)) ([62eb810](https://github.com/bennycode/trading-signals/commit/62eb8100eeb4f42e81a53951f4f13c7bac53b9ac))
+- **candles, exchange:** add one-minute datasets and ensureEnv ([#1606](https://github.com/bennycode/trading-signals/issues/1606)) ([e9ee653](https://github.com/bennycode/trading-signals/commit/e9ee653e24da4754d8b5cf153cfad755aac02604))
+- **messaging:** run candle strategies on their account runtime, beside account strategies ([#1537](https://github.com/bennycode/trading-signals/issues/1537)) ([081499a](https://github.com/bennycode/trading-signals/commit/081499a04925ef6451049e810a5443589cf4d3e7))
+- **trading-strategies:** run the built-in strategies on the account runtime ([#1535](https://github.com/bennycode/trading-signals/issues/1535)) ([aa53e0c](https://github.com/bennycode/trading-signals/commit/aa53e0c6fa2385bee38936e4f1fc8d096e2bf075))
+- **trading-strategies:** score chart health out of 100 ([#1485](https://github.com/bennycode/trading-signals/issues/1485)) ([70a6fc4](https://github.com/bennycode/trading-signals/commit/70a6fc40558c0cb9cc3ee388433ac82c2854cfe0))
+
+### Bug Fixes
+
+- **@typedtrader/candles:** ship standalone types and test packed consumers ([#1563](https://github.com/bennycode/trading-signals/issues/1563)) ([23e3f26](https://github.com/bennycode/trading-signals/commit/23e3f26b1bfe6c380b56852a2aa8feec57b81beb))
+- **@typedtrader/exchange:** hold the cash that open Alpaca buy orders have spoken for ([#1523](https://github.com/bennycode/trading-signals/issues/1523)) ([be8c47a](https://github.com/bennycode/trading-signals/commit/be8c47ac750b303dceeb7f7a0f44ca24d3b8352d))
+- **@typedtrader/exchange:** keep simulated market buys within the available cash ([#1616](https://github.com/bennycode/trading-signals/issues/1616)) ([1fb67e4](https://github.com/bennycode/trading-signals/commit/1fb67e4029fd7c367a81d10a915db118ceb70920))
+- **@typedtrader/exchange:** measure a batched candle's change against its open ([#1531](https://github.com/bennycode/trading-signals/issues/1531)) ([4fbe732](https://github.com/bennycode/trading-signals/commit/4fbe732ef69ce29539c4341caba159d431be98bb))
+- **@typedtrader/exchange:** place a refused quantity again at the precision Trading212 names ([#1571](https://github.com/bennycode/trading-signals/issues/1571)) ([186f48c](https://github.com/bennycode/trading-signals/commit/186f48c49b0f1e9f7d604fdeed1a47bb41e97609))
+- **@typedtrader/exchange:** prevent duplicate orders after ambiguous responses ([#1562](https://github.com/bennycode/trading-signals/issues/1562)) ([f96df83](https://github.com/bennycode/trading-signals/commit/f96df830d55e9d9aaaa74de084d930e9b0048293))
+- **@typedtrader/exchange:** read a Trading212 account's info once, not on every balance read ([#1544](https://github.com/bennycode/trading-signals/issues/1544)) ([663b83f](https://github.com/bennycode/trading-signals/commit/663b83f0c87a5e8c08cd0fae6c8d4d8704d06297))
+- **@typedtrader/exchange:** read fresh IBKR positions and convert cash into currencies never held ([#1615](https://github.com/bennycode/trading-signals/issues/1615)) ([7929cba](https://github.com/bennycode/trading-signals/commit/7929cba271df5ad8325638bf48708f21f7946ea8))
+- **@typedtrader/exchange:** reconnect the Alpaca trading stream after it drops ([#1532](https://github.com/bennycode/trading-signals/issues/1532)) ([43a9ce7](https://github.com/bennycode/trading-signals/commit/43a9ce78efa88b69e92130527b8eba69620b0556))
+- **@typedtrader/exchange:** report the fee of crypto fills on Alpaca ([#1618](https://github.com/bennycode/trading-signals/issues/1618)) ([a33a5f2](https://github.com/bennycode/trading-signals/commit/a33a5f2e4beca8f7348c94f83dcc8f0ff208a59f))
+- **@typedtrader/messaging:** stop account sessions before deleting credentials ([#1559](https://github.com/bennycode/trading-signals/issues/1559)) ([978ab17](https://github.com/bennycode/trading-signals/commit/978ab173436c288a438fe3548ff4012498e42e3e))
+- **exchange:** count a Trading212 account's cash in the currency of the instrument it buys ([#1536](https://github.com/bennycode/trading-signals/issues/1536)) ([f578af7](https://github.com/bennycode/trading-signals/commit/f578af7ecc72f596994da61c7573ea5f420fc748))
+- isolate broker sessions, restrict owner access and protect release credentials ([#1556](https://github.com/bennycode/trading-signals/issues/1556)) ([1e24613](https://github.com/bennycode/trading-signals/commit/1e24613ba4d6c03737116d6f4afa1b960b647f63))
+- **trading-strategies:** put the previous stop back when its replacement is refused ([#1575](https://github.com/bennycode/trading-signals/issues/1575)) ([f867eb4](https://github.com/bennycode/trading-signals/commit/f867eb439d2248ad32c58c890d2bc750f5dc7d79))
+
+### Code Refactoring
+
+- **trading-strategies:** remove TradingSession and the interval trigger ([#1539](https://github.com/bennycode/trading-signals/issues/1539)) ([bcc955d](https://github.com/bennycode/trading-signals/commit/bcc955d637bcd3b378183b9f869226c799c38ff2))
+
 ## [0.5.0](https://github.com/bennycode/trading-signals/compare/%40typedtrader%2Fexchange%400.4.0...%40typedtrader%2Fexchange%400.5.0) (2026-11-22)
 
 ### Features
