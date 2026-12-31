@@ -1,6 +1,7 @@
 import {ms} from 'ms';
 import {afterEach, beforeEach, describe, expect, it, vi, type MockInstance} from 'vitest';
 import {TradingPair} from '../../broker/TradingPair.js';
+import {SimplifiedHttpError} from '../../util/SimplifiedHttpError.js';
 import {EODHDAPI} from './api/EODHDAPI.js';
 import {EODHDMarketData} from './EODHDMarketData.js';
 
@@ -93,6 +94,17 @@ describe('EODHDMarketData', {concurrent: false}, () => {
       expect(candles.length, 'the retry reaches the API instead of a cached rejection').toBe(3);
     });
 
+    it('fetches again after some hours, so a bot that runs for weeks sees new days', async () => {
+      vi.useFakeTimers({toFake: ['Date']});
+      const marketData = createMarketData();
+      await marketData.getCandles(PAIR, WINDOW);
+
+      vi.setSystemTime(Date.now() + EODHDMarketData.SERIES_TTL_MS);
+      await marketData.getCandles(PAIR, WINDOW);
+
+      expect(getEod).toHaveBeenCalledTimes(2);
+    });
+
     it('passes the history floor through so the payload can be trimmed', async () => {
       await createMarketData('2026-01-01').getCandles(PAIR, WINDOW);
 
@@ -127,6 +139,27 @@ describe('EODHDMarketData', {concurrent: false}, () => {
       getEod.mockResolvedValue([]);
 
       await expect(createMarketData().getLatestCandle(PAIR, ms('1d'))).rejects.toThrow(/renamed ticker/);
+    });
+  });
+
+  describe('knows', () => {
+    it('knows an instrument it has bars for', async () => {
+      expect(await createMarketData().knows(PAIR)).toBe(true);
+    });
+
+    it('asks for an unknown symbol only once, because that counts against the quota too', async () => {
+      getEod.mockRejectedValue(new SimplifiedHttpError({data: 'Ticker Not Found.', status: 404}));
+      const marketData = createMarketData();
+
+      expect(await marketData.knows(PAIR)).toBe(false);
+      expect(await marketData.knows(PAIR)).toBe(false);
+      expect(getEod).toHaveBeenCalledTimes(1);
+    });
+
+    it('throws when it cannot tell', async () => {
+      getEod.mockRejectedValue(new SimplifiedHttpError({data: 'Too many requests', status: 429}));
+
+      await expect(createMarketData().knows(PAIR)).rejects.toThrow('429');
     });
   });
 

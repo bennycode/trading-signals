@@ -29,6 +29,32 @@ await broker.placeLimitOrder(pair, {side: 'BUY', size: '1', price: latest.close}
 
 Create your key at [Trading212 API keys](https://helpcentre.trading212.com/hc/en-us/articles/14584770928157-Trading-212-API-key).
 
+## Prices for European listings
+
+Alpaca only knows US listings. Add EODHD for daily candles of listings on Xetra, like the MSCI World ETF `EUNL`:
+
+```ts
+import {
+  AlpacaMarketData,
+  EODHDMarketData,
+  FallbackMarketData,
+  getTrading212Client,
+  TradingPair,
+} from '@typedtrader/exchange';
+
+const marketData = new FallbackMarketData(
+  new AlpacaMarketData({apiKey: 'ALPACA_API_KEY', apiSecret: 'ALPACA_API_SECRET', usePaperTrading: false}),
+  new EODHDMarketData({apiKey: 'EODHD_API_KEY'})
+);
+const broker = getTrading212Client({
+  apiKey: 'TRADING212_API_KEY',
+  apiSecret: 'TRADING212_API_SECRET',
+  usePaperTrading: true,
+  marketData,
+});
+const candles = await broker.getRecentCandles(new TradingPair('EUNL', 'EUR'), 60, 86_400_000);
+```
+
 ## Why Trading212
 
 - **Commission-free** investing in 13,000+ stocks and ETFs, with fractional shares from £1/€1.

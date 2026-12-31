@@ -103,6 +103,7 @@ The built-in integrations are first-class, but any broker can be added:
 
 - **Extend the abstract `Broker` class** and your integration plugs straight into the `trading-strategies` package's `AccountRuntime` (live trading) and `BacktestExecutor` (backtesting) with no extra wiring.
 - **Extend `MarketDataSource`** to stream candles from your own data provider. Execution and market data are deliberately separated, so any data source can be paired with any broker.
+- **Combine several sources** with `new FallbackMarketData(alpaca, eodhd)`. Each instrument is served by the first source that knows it. An outage does not switch sources. For your own source, throw `UnknownInstrumentError` when it does not know an instrument.
 - **Implement `NewsSource`** to read news from your own provider. It is a single method, and `AlpacaNews` is the reference implementation.
 
 See [`BROKER_TEMPLATE.md`](https://github.com/bennycode/trading-signals/blob/main/packages/exchange/BROKER_TEMPLATE.md) for the conventions every integration follows.

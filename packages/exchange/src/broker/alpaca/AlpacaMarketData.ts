@@ -5,6 +5,8 @@ import type {Candle, CandleImportRequest} from '../Broker.js';
 import {MarketDataSource} from '../MarketDataSource.js';
 import {isSessionBarForming} from '../sessionBar.js';
 import type {TradingPair} from '../TradingPair.js';
+import {UnknownInstrumentError} from '../UnknownInstrumentError.js';
+import {SimplifiedHttpError} from '../../util/SimplifiedHttpError.js';
 import {AlpacaBrokerMapper} from './AlpacaBrokerMapper.js';
 import {AlpacaBars} from './AlpacaBars.js';
 import {WatchTopics} from '../WatchTopics.js';
@@ -82,11 +84,21 @@ export class AlpacaMarketData extends MarketDataSource {
   protected override async getNewestCandles(pair: TradingPair, intervalInMillis: number): Promise<Candle[]> {
     const isCrypto = await isAlpacaCryptoSymbol(this.#alpacaAPI, pair);
     const symbol = createAlpacaSymbol(pair, isCrypto);
-    const {bars} = await this.#bars.getLatest(symbol, isCrypto);
+    // Alpaca lists US stocks only, and would answer with the US company that carries the same symbol.
+    if (!isCrypto && pair.counter !== 'USD') {
+      throw new UnknownInstrumentError('Alpaca', pair);
+    }
+    const {bars} = await this.#bars.getLatest(symbol, isCrypto).catch((error: unknown) => {
+      // Refused for its spelling, like `VUAAl_EQ`. Bad credentials and rate limits have other codes.
+      if (!isCrypto && error instanceof SimplifiedHttpError && error.status === 400) {
+        throw new UnknownInstrumentError('Alpaca', pair, {cause: error});
+      }
+      throw error;
+    });
 
     const latestBar = bars[symbol];
     if (!latestBar) {
-      throw new Error(`Alpaca returned no latest bar for "${symbol}"`);
+      throw new UnknownInstrumentError('Alpaca', pair);
     }
 
     /*

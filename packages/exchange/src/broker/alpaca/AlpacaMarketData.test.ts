@@ -3,6 +3,7 @@ import {FakeAlpacaSocket as FakeSocket} from '../../fixtures/FakeAlpacaSocket.js
 import {getAlpacaClient} from './getAlpacaClient.js';
 import {getAlpacaMarketData} from './getAlpacaMarketData.js';
 import {TradingPair} from '../TradingPair.js';
+import {SimplifiedHttpError} from '../../util/SimplifiedHttpError.js';
 import type {AlpacaAPI} from './api/AlpacaAPI.js';
 
 const mockMethods = {
@@ -103,6 +104,32 @@ describe('AlpacaMarketData', () => {
         'the probe window already spans a closed bar, so no second walk is needed to reach it'
       ).toBe(1);
       vi.useRealTimers();
+    });
+  });
+
+  // Sequential: the tests share one mocked API.
+  describe('knows', {concurrent: false}, () => {
+    const knows = (pair: TradingPair) => new AlpacaMarketData(credentials).knows(pair);
+
+    it('does not know a stock without a latest bar', async () => {
+      mockMethods.getStockBarsLatest.mockResolvedValue({bars: {}});
+      expect(await knows(pair)).toBe(false);
+    });
+
+    it('does not know a stock in another currency, whose symbol may be a US company', async () => {
+      mockMethods.getStockBarsLatest.mockClear();
+      expect(await knows(new TradingPair('AAPL', 'EUR'))).toBe(false);
+      expect(mockMethods.getStockBarsLatest).not.toHaveBeenCalled();
+    });
+
+    it('does not know a symbol it refuses for its spelling', async () => {
+      mockMethods.getStockBarsLatest.mockRejectedValue(new SimplifiedHttpError({data: 'invalid symbol', status: 400}));
+      expect(await knows(pair)).toBe(false);
+    });
+
+    it.each([401, 403, 429, 500])('throws on HTTP %i, which says nothing about the stock', async status => {
+      mockMethods.getStockBarsLatest.mockRejectedValue(new SimplifiedHttpError({data: '', status}));
+      await expect(knows(pair)).rejects.toThrow(String(status));
     });
   });
 

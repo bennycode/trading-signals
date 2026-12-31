@@ -1,6 +1,8 @@
 import {
   AlpacaBroker,
   AlpacaMarketData,
+  EODHDMarketData,
+  FallbackMarketData,
   getBrokerClient,
   IbkrBroker,
   type Broker,
@@ -9,10 +11,21 @@ import {
 } from '@typedtrader/exchange';
 import {Account, type AccountAttributes} from '../database/models/Account.js';
 
+let eodhd: EODHDMarketData | undefined;
+
+/** One for the whole bot, since its free plan allows 20 requests a day and only a shared cache saves them. */
+function getEODHD(): EODHDMarketData | undefined {
+  const apiKey = process.env.EODHD_API_KEY?.trim();
+  return apiKey ? (eodhd ??= new EODHDMarketData({apiKey})) : undefined;
+}
+
 /**
  * Build a `MarketDataSource` from an account's stored credentials. Only brokers that expose
  * historical bars / a candle stream qualify; others throw so the caller surfaces a clear error
  * instead of constructing a broker that will fail later on a candle call.
+ *
+ * With `EODHD_API_KEY` set, instruments the account does not know, like funds on Xetra, get daily
+ * candles from EODHD.
  *
  * Cheap to call repeatedly: this returns a fresh `AlpacaMarketData` wrapper, but the wrapper
  * does NOT own a socket. The actual WebSocket lives in the process-global `alpacaWebSocket`
@@ -23,12 +36,15 @@ import {Account, type AccountAttributes} from '../database/models/Account.js';
  */
 export function buildMarketDataFromAccount(source: AccountAttributes): MarketDataSource {
   switch (source.exchange) {
-    case AlpacaBroker.NAME:
-      return new AlpacaMarketData({
+    case AlpacaBroker.NAME: {
+      const alpaca = new AlpacaMarketData({
         apiKey: source.apiKey,
         apiSecret: source.apiSecret,
         usePaperTrading: source.isPaper,
       });
+      const fallback = getEODHD();
+      return fallback ? new FallbackMarketData(alpaca, fallback) : alpaca;
+    }
     default:
       throw new Error(
         `Account "${source.name}" (${source.exchange}) cannot be used as a market-data source — it has no market-data feed.`
