@@ -56,7 +56,13 @@ export class McGinleyDynamic extends MovingAverage {
       return this.setResult(0, replace);
     }
 
-    const trackingSpeed = SMOOTHING_CONSTANT * this.interval * (price / previous) ** 4;
+    /*
+     * A tracking speed below one divides the distance to the price by less than one, so the average
+     * would jump past the price it is following. After a price has halved, the overshoot leaves the
+     * average so far below the market that the fourth power keeps it there. Closing the distance
+     * completely is the fastest an average can go.
+     */
+    const trackingSpeed = Math.max(1, SMOOTHING_CONSTANT * this.interval * (price / previous) ** 4);
 
     return this.setResult(previous + (price - previous) / trackingSpeed, replace);
   }
