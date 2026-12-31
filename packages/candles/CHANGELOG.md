@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file. See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.3.0](https://github.com/bennycode/trading-signals/compare/%40typedtrader%2Fcandles%400.2.5...%40typedtrader%2Fcandles%400.3.0) (2026-12-31)
+
+### Features
+
+- **candles, exchange:** add one-minute datasets and ensureEnv ([#1606](https://github.com/bennycode/trading-signals/issues/1606)) ([e9ee653](https://github.com/bennycode/trading-signals/commit/e9ee653e24da4754d8b5cf153cfad755aac02604))
+
+### Bug Fixes
+
+- **@typedtrader/candles:** ship standalone types and test packed consumers ([#1563](https://github.com/bennycode/trading-signals/issues/1563)) ([23e3f26](https://github.com/bennycode/trading-signals/commit/23e3f26b1bfe6c380b56852a2aa8feec57b81beb))
+
 ## [0.2.5](https://github.com/bennycode/trading-signals/compare/%40typedtrader%2Fcandles%400.2.4...%40typedtrader%2Fcandles%400.2.5) (2026-11-22)
 
 **Note:** Version bump only for package @typedtrader/candles

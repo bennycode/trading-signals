@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file. See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [8.4.2](https://github.com/bennycode/trading-signals/compare/trading-signals%408.4.1...trading-signals%408.4.2) (2026-12-31)
+
+### Bug Fixes
+
+- **trading-signals:** account for %K slowing in the stochastic warm-up ([#1595](https://github.com/bennycode/trading-signals/issues/1595)) ([5641ca5](https://github.com/bennycode/trading-signals/commit/5641ca5c6edaa01f7cbbf6027409d554f6955cb0))
+- **trading-signals:** keep readings of zero in StochasticRSI and AC ([#1593](https://github.com/bennycode/trading-signals/issues/1593)) ([5d26dcb](https://github.com/bennycode/trading-signals/commit/5d26dcb9d67d3d2cc067f57aab5e2d6425d31800))
+- **trading-signals:** match indicator replacements to fresh replay ([#1560](https://github.com/bennycode/trading-signals/issues/1560)) ([84299e6](https://github.com/bennycode/trading-signals/commit/84299e61410cfa225485942e4bf78ecf5743f800))
+- **trading-signals:** measure the ZigZag deviation against the last extreme ([#1605](https://github.com/bennycode/trading-signals/issues/1605)) ([1cf453b](https://github.com/bennycode/trading-signals/commit/1cf453b9d4a71c0b40f4110c5b428a77947b5183))
+- **trading-signals:** only sum the last interval candles in REI ([#1594](https://github.com/bennycode/trading-signals/issues/1594)) ([c8285a1](https://github.com/bennycode/trading-signals/commit/c8285a12b20c716fd72b0c6670b43431e4a243b8))
+- **trading-signals:** report the correct warm-up for AC, ADX, ADXR and CG ([#1596](https://github.com/bennycode/trading-signals/issues/1596)) ([43aac83](https://github.com/bennycode/trading-signals/commit/43aac83715e76e7a83883467c16124e544482a1f))
+- **trading-signals:** return a single value as its median in getQuartile ([#1489](https://github.com/bennycode/trading-signals/issues/1489)) ([40d0d1c](https://github.com/bennycode/trading-signals/commit/40d0d1c678ec616edd88881f6b44498522763fee))
+- **trading-signals:** sort the input in getMedian ([#1547](https://github.com/bennycode/trading-signals/issues/1547)) ([d070642](https://github.com/bennycode/trading-signals/commit/d070642d7e3086e5300f7393eb0067a6ba870bde))
+
 ## [8.4.1](https://github.com/bennycode/trading-signals/compare/trading-signals%408.4.0...trading-signals%408.4.1) (2026-11-22)
 
 ### Bug Fixes
