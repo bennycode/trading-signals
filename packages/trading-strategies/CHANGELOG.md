@@ -2,6 +2,53 @@
 
 All notable changes to this project will be documented in this file. See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.7.0](https://github.com/bennycode/trading-signals/compare/trading-strategies%400.6.0...trading-strategies%400.7.0) (2026-12-31)
+
+### ⚠ BREAKING CHANGES
+
+- **trading-strategies:** remove TradingSession and the interval trigger ([#1539](https://github.com/bennycode/trading-signals/issues/1539))
+
+### Features
+
+- **@typedtrader/exchange:** simulate protective stop orders in the mock broker ([#1521](https://github.com/bennycode/trading-signals/issues/1521)) ([16dccf2](https://github.com/bennycode/trading-signals/commit/16dccf2e64ea2528ba4c24c35cfe3767d9fa59af))
+- **@typedtrader/messaging:** let a strategy say how it wants to be woken ([#1514](https://github.com/bennycode/trading-signals/issues/1514)) ([7852eef](https://github.com/bennycode/trading-signals/commit/7852eef9a49ff85aada815f27dad015a1a00f9b0))
+- **candles, exchange:** add one-minute datasets and ensureEnv ([#1606](https://github.com/bennycode/trading-signals/issues/1606)) ([e9ee653](https://github.com/bennycode/trading-signals/commit/e9ee653e24da4754d8b5cf153cfad755aac02604))
+- **messaging:** run account strategies on one runtime per account ([#1529](https://github.com/bennycode/trading-signals/issues/1529)) ([b7335db](https://github.com/bennycode/trading-signals/commit/b7335dbc52faa41d2f33a40a8693eaf2b216253c))
+- **messaging:** run candle strategies on their account runtime, beside account strategies ([#1537](https://github.com/bennycode/trading-signals/issues/1537)) ([081499a](https://github.com/bennycode/trading-signals/commit/081499a04925ef6451049e810a5443589cf4d3e7))
+- **trading-strategies:** buy at market in the regular session, and swap a resting entry limit for it ([#1533](https://github.com/bennycode/trading-signals/issues/1533)) ([b642e7b](https://github.com/bennycode/trading-signals/commit/b642e7b13a2d10e706b22bcf5b7e49c865f056af))
+- **trading-strategies:** expose the stop price calculation of AtrTrail ([#1576](https://github.com/bennycode/trading-signals/issues/1576)) ([9962e84](https://github.com/bennycode/trading-signals/commit/9962e8406a587a544b401f2e9ecd0afbe15b9a0a))
+- **trading-strategies:** hold the S&P 500's momentum leaders as an account strategy ([#1527](https://github.com/bennycode/trading-signals/issues/1527)) ([218d950](https://github.com/bennycode/trading-signals/commit/218d95052776eb628bc5fce3f7e0100827e031ff))
+- **trading-strategies:** let a strategy advise a protective stop ([#1517](https://github.com/bennycode/trading-signals/issues/1517)) ([ff1c9f0](https://github.com/bennycode/trading-signals/commit/ff1c9f098ad15e7ba702870f89f53bfedac2f274))
+- **trading-strategies:** let the momentum portfolio be given holdings it does not own ([#1551](https://github.com/bennycode/trading-signals/issues/1551)) ([30abfcd](https://github.com/bennycode/trading-signals/commit/30abfcd25d692cd5f5e46e7812720fc725549670))
+- **trading-strategies:** let the momentum portfolio enter new names outside regular hours ([#1530](https://github.com/bennycode/trading-signals/issues/1530)) ([5d4cebd](https://github.com/bennycode/trading-signals/commit/5d4cebd79f343bf19c79c70a52f60540d4d76389))
+- **trading-strategies:** read each broker account in one place ([#1524](https://github.com/bennycode/trading-signals/issues/1524)) ([237ea4b](https://github.com/bennycode/trading-signals/commit/237ea4b3417284be9d3aa0865dfdf30e9ccb1b08))
+- **trading-strategies:** route every order on an account through one writer ([#1525](https://github.com/bennycode/trading-signals/issues/1525)) ([4d67c07](https://github.com/bennycode/trading-signals/commit/4d67c07b763fca10a5ffcbddf63a3e182d45dd06))
+- **trading-strategies:** run strategies that decide about many instruments on one account ([#1526](https://github.com/bennycode/trading-signals/issues/1526)) ([9785c95](https://github.com/bennycode/trading-signals/commit/9785c95be97be2354a79d3ac33bf97681d6e858f))
+- **trading-strategies:** run the built-in strategies on the account runtime ([#1535](https://github.com/bennycode/trading-signals/issues/1535)) ([aa53e0c](https://github.com/bennycode/trading-signals/commit/aa53e0c6fa2385bee38936e4f1fc8d096e2bf075))
+- **trading-strategies:** score chart health out of 100 ([#1485](https://github.com/bennycode/trading-signals/issues/1485)) ([70a6fc4](https://github.com/bennycode/trading-signals/commit/70a6fc40558c0cb9cc3ee388433ac82c2854cfe0))
+- **trading-strategies:** search a strategy's settings for the best backtest ([#1557](https://github.com/bennycode/trading-signals/issues/1557)) ([744dcd9](https://github.com/bennycode/trading-signals/commit/744dcd9b7bedff6602965a7f1cec27475491b1f1))
+- **trading-strategies:** take over a stop placed by hand in AtrTrail ([#1579](https://github.com/bennycode/trading-signals/issues/1579)) ([f409a52](https://github.com/bennycode/trading-signals/commit/f409a5261a294831c5527c6691c8f43f24c8a336))
+- **trading-strategies:** trail a resting stop under held positions by an ATR multiple ([#1541](https://github.com/bennycode/trading-signals/issues/1541)) ([b7164cf](https://github.com/bennycode/trading-signals/commit/b7164cfbdca87262764c437bdf4cc573c437d807))
+- **trading-strategies:** warm up AtrPercent on a whole candle series ([#1570](https://github.com/bennycode/trading-signals/issues/1570)) ([3ed5599](https://github.com/bennycode/trading-signals/commit/3ed5599dd9705932719dc446ec26690ecdfdfc5b))
+
+### Bug Fixes
+
+- **@typedtrader/candles:** ship standalone types and test packed consumers ([#1563](https://github.com/bennycode/trading-signals/issues/1563)) ([23e3f26](https://github.com/bennycode/trading-signals/commit/23e3f26b1bfe6c380b56852a2aa8feec57b81beb))
+- **@typedtrader/exchange:** keep simulated market buys within the available cash ([#1616](https://github.com/bennycode/trading-signals/issues/1616)) ([1fb67e4](https://github.com/bennycode/trading-signals/commit/1fb67e4029fd7c367a81d10a915db118ceb70920))
+- **@typedtrader/exchange:** prevent duplicate orders after ambiguous responses ([#1562](https://github.com/bennycode/trading-signals/issues/1562)) ([f96df83](https://github.com/bennycode/trading-signals/commit/f96df830d55e9d9aaaa74de084d930e9b0048293))
+- **@typedtrader/exchange:** report the fee of crypto fills on Alpaca ([#1618](https://github.com/bennycode/trading-signals/issues/1618)) ([a33a5f2](https://github.com/bennycode/trading-signals/commit/a33a5f2e4beca8f7348c94f83dcc8f0ff208a59f))
+- **trading-strategies:** average every partial exit into the win rate cycle ([#1555](https://github.com/bennycode/trading-signals/issues/1555)) ([319ec10](https://github.com/bennycode/trading-signals/commit/319ec106cfe0cc6fa00489822b469b66ee3cbdc4))
+- **trading-strategies:** correct win rate, early-stopped runs and buy-and-hold in backtests ([#1617](https://github.com/bennycode/trading-signals/issues/1617)) ([9e8bbfb](https://github.com/bennycode/trading-signals/commit/9e8bbfb37ee6da9a9ea2e94ecfb0923a0bd2f825))
+- **trading-strategies:** count fees in the win rate and streaks ([#1603](https://github.com/bennycode/trading-signals/issues/1603)) ([854d84e](https://github.com/bennycode/trading-signals/commit/854d84e5390f896b6ddefc66ae84eb772e9ff748))
+- **trading-strategies:** cover fees in the Scalp sell price ([#1604](https://github.com/bennycode/trading-signals/issues/1604)) ([8252f06](https://github.com/bennycode/trading-signals/commit/8252f068b84bfde4befac8d6ace485676b4e6866))
+- **trading-strategies:** feed volume indicators the bar volume in every() ([#1566](https://github.com/bennycode/trading-signals/issues/1566)) ([f41e1ae](https://github.com/bennycode/trading-signals/commit/f41e1ae958f925f1e3145c129f534cac9b83843f))
+- **trading-strategies:** give the chart-health tests the time their indicator math takes ([#1550](https://github.com/bennycode/trading-signals/issues/1550)) ([839d9c8](https://github.com/bennycode/trading-signals/commit/839d9c895f78ef08eb397c8cc725dc08a96fc643))
+- **trading-strategies:** put the previous stop back when its replacement is refused ([#1575](https://github.com/bennycode/trading-signals/issues/1575)) ([f867eb4](https://github.com/bennycode/trading-signals/commit/f867eb439d2248ad32c58c890d2bc750f5dc7d79))
+
+### Code Refactoring
+
+- **trading-strategies:** remove TradingSession and the interval trigger ([#1539](https://github.com/bennycode/trading-signals/issues/1539)) ([bcc955d](https://github.com/bennycode/trading-signals/commit/bcc955d637bcd3b378183b9f869226c799c38ff2))
+
 ## [0.6.0](https://github.com/bennycode/trading-signals/compare/trading-strategies%400.5.0...trading-strategies%400.6.0) (2026-11-22)
 
 ### Features

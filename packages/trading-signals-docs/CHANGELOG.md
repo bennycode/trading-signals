@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file. See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.3.0](https://github.com/bennycode/trading-signals/compare/trading-signals-docs%400.2.0...trading-signals-docs%400.3.0) (2026-12-31)
+
+### ⚠ BREAKING CHANGES
+
+- **trading-strategies:** remove TradingSession and the interval trigger ([#1539](https://github.com/bennycode/trading-signals/issues/1539))
+
+### Features
+
+- **@typedtrader/exchange:** add Interactive Brokers and a profitable-exit-price helper ([#1480](https://github.com/bennycode/trading-signals/issues/1480)) ([e668e52](https://github.com/bennycode/trading-signals/commit/e668e52c9a17011db0e25bec493ed14996ed3d6b))
+- **trading-signals-docs:** annotate the site for coding agents in development ([#1619](https://github.com/bennycode/trading-signals/issues/1619)) ([101286d](https://github.com/bennycode/trading-signals/commit/101286da62631efe8412e12d1b3a90595afbbdaf))
+
+### Bug Fixes
+
+- **trading-signals:** report the correct warm-up for AC, ADX, ADXR and CG ([#1596](https://github.com/bennycode/trading-signals/issues/1596)) ([43aac83](https://github.com/bennycode/trading-signals/commit/43aac83715e76e7a83883467c16124e544482a1f))
+- **trading-signals:** sort the input in getMedian ([#1547](https://github.com/bennycode/trading-signals/issues/1547)) ([d070642](https://github.com/bennycode/trading-signals/commit/d070642d7e3086e5300f7393eb0067a6ba870bde))
+- **trading-strategies:** cover fees in the Scalp sell price ([#1604](https://github.com/bennycode/trading-signals/issues/1604)) ([8252f06](https://github.com/bennycode/trading-signals/commit/8252f068b84bfde4befac8d6ace485676b4e6866))
+
+### Code Refactoring
+
+- **trading-strategies:** remove TradingSession and the interval trigger ([#1539](https://github.com/bennycode/trading-signals/issues/1539)) ([bcc955d](https://github.com/bennycode/trading-signals/commit/bcc955d637bcd3b378183b9f869226c799c38ff2))
+
 ## [0.2.0](https://github.com/bennycode/trading-signals/compare/trading-signals-docs%400.1.0...trading-signals-docs%400.2.0) (2026-11-22)
 
 ### Features

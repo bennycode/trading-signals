@@ -2,6 +2,43 @@
 
 All notable changes to this project will be documented in this file. See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.8.0](https://github.com/bennycode/trading-signals/compare/%40typedtrader%2Fmessaging%400.7.0...%40typedtrader%2Fmessaging%400.8.0) (2026-12-31)
+
+### ⚠ BREAKING CHANGES
+
+- **@typedtrader/exchange:** name Trading212 instruments by their market symbols ([#1542](https://github.com/bennycode/trading-signals/issues/1542))
+- **trading-strategies:** remove TradingSession and the interval trigger ([#1539](https://github.com/bennycode/trading-signals/issues/1539))
+- **@typedtrader/messaging:** store the database with node:sqlite and encrypt the credentials in it ([#1549](https://github.com/bennycode/trading-signals/issues/1549))
+
+### Features
+
+- **@typedtrader/exchange:** add Interactive Brokers and a profitable-exit-price helper ([#1480](https://github.com/bennycode/trading-signals/issues/1480)) ([e668e52](https://github.com/bennycode/trading-signals/commit/e668e52c9a17011db0e25bec493ed14996ed3d6b))
+- **@typedtrader/exchange:** name Trading212 instruments by their market symbols ([#1542](https://github.com/bennycode/trading-signals/issues/1542)) ([fbf2092](https://github.com/bennycode/trading-signals/commit/fbf2092e25d7cb5669d4b8beb235cefc3642bffd))
+- **@typedtrader/exchange:** share broker actions between the CLI and the bot ([#1585](https://github.com/bennycode/trading-signals/issues/1585)) ([5857380](https://github.com/bennycode/trading-signals/commit/5857380ed78b9321ffa68f3fbaa5e8588cac209a))
+- **@typedtrader/messaging:** control the running bot from a terminal ([#1586](https://github.com/bennycode/trading-signals/issues/1586)) ([2a8f09b](https://github.com/bennycode/trading-signals/commit/2a8f09b3b6333ce962e5c647a9c5481f88293973))
+- **@typedtrader/messaging:** let a strategy say how it wants to be woken ([#1514](https://github.com/bennycode/trading-signals/issues/1514)) ([7852eef](https://github.com/bennycode/trading-signals/commit/7852eef9a49ff85aada815f27dad015a1a00f9b0))
+- **@typedtrader/messaging:** list and cancel open orders ([#1584](https://github.com/bennycode/trading-signals/issues/1584)) ([93b2d1c](https://github.com/bennycode/trading-signals/commit/93b2d1cdfaa0d6d68a0e594a24e5ce9cc5268d14))
+- **@typedtrader/messaging:** list holdings with value and profit ([#1582](https://github.com/bennycode/trading-signals/issues/1582)) ([651963d](https://github.com/bennycode/trading-signals/commit/651963de8f686dd4bef7bff6931a739052a1a340))
+- **@typedtrader/messaging:** mail every filled stop through Gmail when an app password is set ([#1546](https://github.com/bennycode/trading-signals/issues/1546)) ([15d2ab9](https://github.com/bennycode/trading-signals/commit/15d2ab90aaaf6980056ff695e08e9b7ac0463ec0))
+- **@typedtrader/messaging:** name the symbols of an account strategy instead of * ([#1580](https://github.com/bennycode/trading-signals/issues/1580)) ([54a085e](https://github.com/bennycode/trading-signals/commit/54a085ec0c9ef04b313990265469bd4eb57b6c8d))
+- **@typedtrader/messaging:** report every filled stop through pluggable notifiers ([#1545](https://github.com/bennycode/trading-signals/issues/1545)) ([07aef3a](https://github.com/bennycode/trading-signals/commit/07aef3a43407f679b51c3b0d2981b13181cabfba))
+- **@typedtrader/messaging:** run account strategies on every broker, not only Alpaca ([#1543](https://github.com/bennycode/trading-signals/issues/1543)) ([23dded6](https://github.com/bennycode/trading-signals/commit/23dded65d4690b9210ddae0ad3538ad5f7960e8c))
+- **@typedtrader/messaging:** start stopped strategies again and show their status ([#1583](https://github.com/bennycode/trading-signals/issues/1583)) ([62eb810](https://github.com/bennycode/trading-signals/commit/62eb8100eeb4f42e81a53951f4f13c7bac53b9ac))
+- **@typedtrader/messaging:** store the database with node:sqlite and encrypt the credentials in it ([#1549](https://github.com/bennycode/trading-signals/issues/1549)) ([8d0b150](https://github.com/bennycode/trading-signals/commit/8d0b150ec4a4574b8fe3a647154f1f0733a5e1e0))
+- **messaging:** keep instrument owners and the order journal in the database ([#1528](https://github.com/bennycode/trading-signals/issues/1528)) ([22a738a](https://github.com/bennycode/trading-signals/commit/22a738a26a82e2251f72f573ba07b1d97b27f139))
+- **messaging:** run account strategies on one runtime per account ([#1529](https://github.com/bennycode/trading-signals/issues/1529)) ([b7335db](https://github.com/bennycode/trading-signals/commit/b7335dbc52faa41d2f33a40a8693eaf2b216253c))
+- **messaging:** run candle strategies on their account runtime, beside account strategies ([#1537](https://github.com/bennycode/trading-signals/issues/1537)) ([081499a](https://github.com/bennycode/trading-signals/commit/081499a04925ef6451049e810a5443589cf4d3e7))
+
+### Bug Fixes
+
+- **@typedtrader/exchange:** place a refused quantity again at the precision Trading212 names ([#1571](https://github.com/bennycode/trading-signals/issues/1571)) ([186f48c](https://github.com/bennycode/trading-signals/commit/186f48c49b0f1e9f7d604fdeed1a47bb41e97609))
+- **@typedtrader/messaging:** stop account sessions before deleting credentials ([#1559](https://github.com/bennycode/trading-signals/issues/1559)) ([978ab17](https://github.com/bennycode/trading-signals/commit/978ab173436c288a438fe3548ff4012498e42e3e))
+- isolate broker sessions, restrict owner access and protect release credentials ([#1556](https://github.com/bennycode/trading-signals/issues/1556)) ([1e24613](https://github.com/bennycode/trading-signals/commit/1e24613ba4d6c03737116d6f4afa1b960b647f63))
+
+### Code Refactoring
+
+- **trading-strategies:** remove TradingSession and the interval trigger ([#1539](https://github.com/bennycode/trading-signals/issues/1539)) ([bcc955d](https://github.com/bennycode/trading-signals/commit/bcc955d637bcd3b378183b9f869226c799c38ff2))
+
 ## [0.7.0](https://github.com/bennycode/trading-signals/compare/%40typedtrader%2Fmessaging%400.6.0...%40typedtrader%2Fmessaging%400.7.0) (2026-11-22)
 
 ### Features
