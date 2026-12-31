@@ -150,8 +150,10 @@ export class AtrTrail implements AccountStrategy {
       // A trigger at or above the market fires the moment it rests, selling what the stop exists to keep.
       const stop = [raised, oldStop].find(candidate => candidate?.lt(price));
       if (stop === undefined) {
-        this.onMessage?.(
-          `${instrument}: a stop at ${raised.toFixed(2)} would sell at ${price} at once, so none rests yet.`
+        // Once, without the price: what a filled stop had to leave behind stays below it for good.
+        this.#tellOnce(
+          instrument,
+          `${instrument}: a stop at ${raised.toFixed(2)} would sell at once, so none rests yet.`
         );
         return [];
       }

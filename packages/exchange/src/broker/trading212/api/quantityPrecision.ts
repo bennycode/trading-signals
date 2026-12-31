@@ -3,13 +3,37 @@ import {SimplifiedHttpError} from '../../../util/SimplifiedHttpError.js';
 import {ApiErrorSchema} from './schema/ApiErrorSchema.js';
 
 const QUANTITY_PRECISION_MISMATCH = '/api-errors/quantity-precision-mismatch';
+const MIN_POSITION_EXCEEDED = '/api-errors/min-opened-position-exceeded';
 /** The refusal names the decimals it would have accepted, e.g. "invalid quantity precision 4". */
 const DECIMALS_IN_DETAIL = /invalid quantity precision (\d+)/;
+
+/** The refusal names what has to stay, e.g. "must have opened position at least 1.00". */
+const REST_IN_DETAIL = /at least (\d+(?:\.\d+)?)/;
 
 /** How many decimals a quantity carries, which is where stepping one off starts. */
 export function decimalsOf(quantity: number): number {
   const [, fraction = ''] = new Big(quantity).toFixed().split('.');
   return fraction.length;
+}
+
+function readRefusal(error: unknown, type: string) {
+  const body = ApiErrorSchema.safeParse(error instanceof SimplifiedHttpError ? error.data : undefined);
+  return body.success && body.data.type === type ? body.data : undefined;
+}
+
+/**
+ * The quantity to send a refused sell again with, or `undefined` where the refusal is another one.
+ *
+ * A position can carry more decimals than an order may, so a sell of all of it leaves a sliver behind.
+ * Trading212 refuses that: what a sell leaves is either nothing or the minimum the refusal names.
+ */
+export function quantityLeavingMinimum(error: unknown, quantity: number): number | undefined {
+  const rest = REST_IN_DETAIL.exec(readRefusal(error, MIN_POSITION_EXCEEDED)?.detail ?? '')?.[1];
+  if (rest === undefined) {
+    return undefined;
+  }
+  const smaller = new Big(quantity).plus(rest);
+  return smaller.lt(0) ? smaller.toNumber() : undefined;
 }
 
 /**
@@ -27,16 +51,12 @@ export function decimalsOf(quantity: number): number {
  * the named number is preferred: a reworded message then slows the retry instead of breaking it.
  */
 export function nextQuantityPrecision(error: unknown, quantity: number): number | undefined {
-  if (!(error instanceof SimplifiedHttpError)) {
+  const refusal = readRefusal(error, QUANTITY_PRECISION_MISMATCH);
+  if (refusal === undefined) {
     return undefined;
   }
 
-  const body = ApiErrorSchema.safeParse(error.data);
-  if (!body.success || body.data.type !== QUANTITY_PRECISION_MISMATCH) {
-    return undefined;
-  }
-
-  const named = DECIMALS_IN_DETAIL.exec(body.data.detail ?? '')?.[1];
+  const named = DECIMALS_IN_DETAIL.exec(refusal.detail ?? '')?.[1];
   if (named !== undefined) {
     return Number(named);
   }

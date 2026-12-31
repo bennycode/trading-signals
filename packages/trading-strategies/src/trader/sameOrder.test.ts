@@ -144,6 +144,21 @@ describe('sameOrder', () => {
       ).toBe(true);
     });
 
+    it.each([
+      ['318.63224119', true, 'one share and the decimals an order cannot carry stay behind'],
+      ['318.6322', false, 'without a sliver the venue takes the whole position, so exactly one share was added'],
+      ['319.13224119', false, 'half a share was added'],
+      ['319.63224119', false, 'a share was added'],
+      ['317.63224119', false, 'the venue never leaves less than one share'],
+    ])('knows whether a stop for 317.6322 shares guards all it can of %s', (owned, same, why) => {
+      const keepsOne = {
+        ownedBase: new Big(owned),
+        rules: {...rules, base_increment: '0.000000001', base_min_rest: '1'},
+      };
+
+      expect(sameOrder(stopSell('240'), restingStop('317.6322'), keepsOne), why).toBe(same);
+    });
+
     it('is a different stop at a different trigger', () => {
       expect(sameOrder(stopSell('250'), restingStop('1'), context('1')), 'a raised floor replaces the old one').toBe(
         false
