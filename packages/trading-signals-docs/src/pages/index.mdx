@@ -10,33 +10,6 @@ You can even build your very own strategy, based on indicators, news, or API cal
 
 And this documentation site is not just documentation. It offers full [backtesting capabilities](/backtest), too.
 
-## The Building Blocks
-
-```mermaid
-graph TD
-    messaging["@typedtrader/messaging (Chatbot)"]
-
-    messaging --> session["AccountRuntime (online: runs strategies on a broker account)"]
-    website["Visual Backtester (this site)"] --> backtest["BacktestExecutor (offline: replays historical candles on an AccountRuntime)"]
-
-    session --> strategies["trading-strategies"]
-    session --> exchange["@typedtrader/exchange"]
-    backtest --> strategies
-    backtest --> exchange
-
-    strategies --> signals["trading-signals"]
-
-    signals --> SMA
-    signals --> EMA
-    signals --> BBANDS["Bollinger Bands"]
-    signals --> more["..."]
-
-    exchange --> Alpaca
-    exchange --> T212["Trading 212"]
-    exchange --> IBKR["Interactive Brokers"]
-    exchange --> more-exchanges["..."]
-```
-
 ## Take It Into Code
 
 The site is a window into a set of open-source, fully-typed TypeScript packages. What you see in the demos is exactly what you get in code:
