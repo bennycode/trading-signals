@@ -74,7 +74,7 @@ jobs:
       - name: 'Audit Signatures'
         run: npm audit signatures
       - name: 'Download Verified Packages'
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: release-packages
           path: packages
