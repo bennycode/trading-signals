@@ -35,8 +35,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
-    "@vitejs/plugin-react": "^6.1.2",
+    "@playwright/test": "^1.66.1",
+    "@vitejs/plugin-react": "^6.4.0",
     "agentation": "^3.1.2",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3"
