@@ -1,8 +1,7 @@
 name: 'Merge Security Updates'
 
 on:
-  # Runs with write access, so never check out code from the PR here
-  pull_request_target:
+  pull_request:
 
 permissions:
   contents: write
