@@ -1,6 +1,6 @@
 {
   "name": "@typedtrader/candles",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Labeled market-condition candle datasets (uptrend, downtrend, sideways, …) for tests and docs.",
   "license": "MIT",
   "repository": {
@@ -36,6 +36,6 @@
     "test:units": "vitest run"
   },
   "devDependencies": {
-    "@typedtrader/exchange": "0.6.0"
+    "@typedtrader/exchange": "0.7.0"
   }
 }

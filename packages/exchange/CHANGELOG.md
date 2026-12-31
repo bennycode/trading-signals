@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file. See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.7.0](https://github.com/bennycode/trading-signals/compare/%40typedtrader%2Fexchange%400.6.0...%40typedtrader%2Fexchange%400.7.0) (2026-12-31)
+
+### Features
+
+- **@typedtrader/exchange:** combine market data sources with a fallback ([#1588](https://github.com/bennycode/trading-signals/issues/1588)) ([d240cb0](https://github.com/bennycode/trading-signals/commit/d240cb0a8d0b087a5f021593b818c74051ccc3f3))
+- **trading-strategies:** guard holdings in any currency with the ATR trail ([#1589](https://github.com/bennycode/trading-signals/issues/1589)) ([2722362](https://github.com/bennycode/trading-signals/commit/27223624f3bf387e77023c35ea2322a3e215c71f))
+
+### Bug Fixes
+
+- **@typedtrader/exchange:** stop only the shares Trading212 can sell ([#1653](https://github.com/bennycode/trading-signals/issues/1653)) ([be36e19](https://github.com/bennycode/trading-signals/commit/be36e19977549ba7c9658e50d97d4a474134b116))
+
 ## [0.6.0](https://github.com/bennycode/trading-signals/compare/%40typedtrader%2Fexchange%400.5.0...%40typedtrader%2Fexchange%400.6.0) (2026-12-31)
 
 ### ⚠ BREAKING CHANGES

@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file. See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.1.3](https://github.com/bennycode/trading-signals/compare/trading-signals-cli%400.1.2...trading-signals-cli%400.1.3) (2026-12-31)
+
+### Bug Fixes
+
+- **trading-signals-cli:** include the MIT license file in the package ([#1654](https://github.com/bennycode/trading-signals/issues/1654)) ([189ccbf](https://github.com/bennycode/trading-signals/commit/189ccbf32c759370490893f48a947fd2726a9098))
+
 ## [0.1.2](https://github.com/bennycode/trading-signals/compare/trading-signals-cli%400.1.1...trading-signals-cli%400.1.2) (2026-12-31)
 
 ### Bug Fixes

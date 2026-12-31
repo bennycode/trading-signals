@@ -1,6 +1,6 @@
 {
   "name": "trading-strategies",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Trading strategies to run trading bots with JavaScript / TypeScript.",
   "keywords": [
     "trading"
@@ -48,7 +48,7 @@
     "test:units:watch": "vitest --watch"
   },
   "dependencies": {
-    "@typedtrader/exchange": "0.6.0",
+    "@typedtrader/exchange": "0.7.0",
     "@types/big.js": "^7.0.0",
     "@types/node": "^26.6.6",
     "big.js": "^7.0.1",

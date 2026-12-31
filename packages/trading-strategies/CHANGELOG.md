@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file. See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.8.0](https://github.com/bennycode/trading-signals/compare/trading-strategies%400.7.0...trading-strategies%400.8.0) (2026-12-31)
+
+### Features
+
+- **trading-strategies:** guard holdings in any currency with the ATR trail ([#1589](https://github.com/bennycode/trading-signals/issues/1589)) ([2722362](https://github.com/bennycode/trading-signals/commit/27223624f3bf387e77023c35ea2322a3e215c71f))
+
+### Bug Fixes
+
+- **@typedtrader/exchange:** stop only the shares Trading212 can sell ([#1653](https://github.com/bennycode/trading-signals/issues/1653)) ([be36e19](https://github.com/bennycode/trading-signals/commit/be36e19977549ba7c9658e50d97d4a474134b116))
+
 ## [0.7.0](https://github.com/bennycode/trading-signals/compare/trading-strategies%400.6.0...trading-strategies%400.7.0) (2026-12-31)
 
 ### ⚠ BREAKING CHANGES
