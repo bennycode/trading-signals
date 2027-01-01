@@ -1,10 +1,28 @@
 import {describe, expect, it} from 'vitest';
+import type {OpenHighLowCloseVolume} from '../base/Candle.type.js';
+import {IndicatorInputShape} from '../base/Indicator.js';
 import {NotEnoughDataError} from '../error/NotEnoughDataError.js';
 import {
+  type ContractIndicator,
   expectReplacementMatchesReplay,
   type IndicatorContractOptions,
   observation,
 } from './expectReplacementMatchesReplay.js';
+import {CANDLES, PRICES, testIndicatorProperties} from './testIndicatorProperties.js';
+
+type ShapedFactory = () => {inputShape: unknown};
+
+/** Prices and volumes are both plain numbers. */
+function takesNumbers(create: ShapedFactory): create is () => ContractIndicator<number> {
+  const {inputShape} = create();
+
+  return inputShape === IndicatorInputShape.PRICE || inputShape === IndicatorInputShape.VOLUME;
+}
+
+/** A full candle satisfies every indicator that reads only some of its fields. */
+function takesCandles(create: ShapedFactory): create is () => ContractIndicator<OpenHighLowCloseVolume<number>> {
+  return !takesNumbers(create);
+}
 
 /**
  * Below the declared warm-up there is no result. Correcting a provisional input must
@@ -15,7 +33,16 @@ export function testIndicatorContract<Input>({
   divergentInput,
   inputs,
   isEventBased = false,
+  settlesSlowly = false,
 }: IndicatorContractOptions<Input>) {
+  if (takesNumbers(create)) {
+    testIndicatorProperties(create, PRICES, settlesSlowly);
+  }
+
+  if (takesCandles(create)) {
+    testIndicatorProperties(create, CANDLES, settlesSlowly);
+  }
+
   describe('warm-up contract', () => {
     it('stays unstable and yields no result before the declared warm-up', () => {
       const indicator = create();
