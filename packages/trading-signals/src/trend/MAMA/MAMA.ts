@@ -62,6 +62,14 @@ export class MAMA extends TrendIndicator<MAMAResult, number, MAMAState> {
 
   constructor({fastLimit = 0.5, slowLimit = 0.05}: MAMAConfig = {}) {
     super();
+
+    for (const [name, limit] of Object.entries({fastLimit, slowLimit})) {
+      // The limits bound a smoothing weight, and a weight above one overshoots the price
+      if (!(limit >= 0 && limit <= 1)) {
+        throw new Error(`The ${name} has to be between 0 and 1, but "${limit}" was given.`);
+      }
+    }
+
     this.fastLimit = fastLimit;
     this.slowLimit = slowLimit;
   }

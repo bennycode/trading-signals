@@ -47,6 +47,16 @@ describe('HMA', () => {
   });
 
   describe('getResultOrThrow', () => {
+    it('follows the price exactly with an interval of 1', {tags: ['regression']}, () => {
+      const hma = new HMA(1);
+
+      for (const price of prices) {
+        expect(hma.add(price)).toBe(price);
+      }
+
+      expect(hma.isStable).toBe(true);
+    });
+
     it('is compatible with results from Tulip Indicators (TI)', {tags: ['tulipindicators']}, () => {
       const interval = 5;
       const hma = new HMA(interval);

@@ -95,6 +95,27 @@ describe('PMO', () => {
       );
     });
 
+    it('settles at zero after a single price jump when a smoothing interval is below 2', {tags: ['regression']}, () => {
+      for (const [smoothing1, smoothing2] of [
+        [1, 20],
+        [20, 1],
+        [1, 1],
+        [1.5, 1.5],
+      ]) {
+        const pmo = new PMO({signalInterval: 3, smoothing1, smoothing2});
+
+        for (let i = 0; i < 400; i++) {
+          const result = pmo.add(i < 100 ? 100 : 110);
+
+          if (result) {
+            expect(result.pmo, 'a rise never reads as negative momentum').toBeGreaterThanOrEqual(0);
+          }
+        }
+
+        expect(pmo.getResultOrThrow().pmo).toBeCloseTo(0, 6);
+      }
+    });
+
     it("uses Carl Swenlin's canonical periods of 35, 20 and 10 by default", () => {
       const pmo = new PMO();
 

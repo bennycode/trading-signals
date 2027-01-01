@@ -33,7 +33,8 @@ class DecisionPointSmoothing {
     }
 
     this.#interval = interval;
-    this.#weightFactor = 2 / interval;
+    // A weight above one would overshoot the newest value on every update and never settle
+    this.#weightFactor = Math.min(1, 2 / interval);
   }
 
   get isStable() {

@@ -22,7 +22,8 @@ export class HMA extends MovingAverage {
 
   constructor(interval: number) {
     super(interval);
-    this.#wmaHalf = new WMA(Math.floor(interval / 2));
+    // Half of an interval of 1 truncates to 0, and an average over no prices is no number
+    this.#wmaHalf = new WMA(Math.max(1, Math.floor(interval / 2)));
     this.#wmaFull = new WMA(interval);
     this.#wmaSqrt = new WMA(Math.floor(Math.sqrt(interval)));
   }
