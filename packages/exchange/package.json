@@ -76,7 +76,7 @@
   },
   "devDependencies": {
     "playwright": "^1.66.1",
-    "read-excel-file": "^9.3.32"
+    "read-excel-file": "^9.3.33"
   },
   "peerDependencies": {
     "playwright": "^1.0.0"
