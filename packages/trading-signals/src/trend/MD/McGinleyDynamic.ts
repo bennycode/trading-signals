@@ -19,6 +19,8 @@ const SMOOTHING_CONSTANT = 0.6;
  * it hugs prices without the whipsaws and price separation that fixed-period averages suffer.
  *
  * Seeding of the recursion matches Skender.Stock.Indicators: the first price seeds the average.
+ * Results differ from Skender.Stock.Indicators after steep drops, because the published formula lets
+ * the average jump past the price, while this implementation stops it at the price.
  *
  * @see https://www.investopedia.com/terms/m/mcginley-dynamic.asp
  * @see https://school.stockcharts.com/doku.php?id=technical_indicators:mcginley_dynamic
@@ -56,7 +58,13 @@ export class McGinleyDynamic extends MovingAverage {
       return this.setResult(0, replace);
     }
 
-    const trackingSpeed = SMOOTHING_CONSTANT * this.interval * (price / previous) ** 4;
+    /*
+     * A tracking speed below one divides the distance to the price by less than one, so the average
+     * would jump past the price it is following. After a price has halved, the overshoot leaves the
+     * average so far below the market that the fourth power keeps it there. Closing the distance
+     * completely is the fastest an average can go.
+     */
+    const trackingSpeed = Math.max(1, SMOOTHING_CONSTANT * this.interval * (price / previous) ** 4);
 
     return this.setResult(previous + (price - previous) / trackingSpeed, replace);
   }

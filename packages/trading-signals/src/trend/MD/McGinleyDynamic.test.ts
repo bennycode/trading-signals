@@ -170,6 +170,42 @@ describe('McGinleyDynamic', () => {
       expect(mdUp.getResultOrThrow()).toBeLessThan(emaUp.getResultOrThrow());
     });
 
+    it('lands on the price instead of overshooting it when the price halves', {tags: ['regression']}, () => {
+      /*
+       * Hand-derived: with an interval of 14 the tracking speed at half the average is
+       * 0.6 * 14 * 0.5^4 = 0.525. Dividing the distance of -50 by it would move the average by -95.2
+       * down to 4.8, which is far below every price of the series.
+       */
+      const md = new McGinleyDynamic(14);
+
+      for (let i = 0; i < 14; i++) {
+        md.add(100);
+      }
+
+      expect(md.add(50)).toBe(50);
+      expect(md.replace(100)).toBe(100);
+      expect(md.replace(50)).toBe(50);
+      expect(md.add(50)).toBe(50);
+    });
+
+    it('stays between the previous average and the price for every interval', {tags: ['regression']}, () => {
+      const volatilePrices = [100, 50, 52, 20, 90, 30, 31, 5, 60, 12] as const;
+
+      for (const interval of [1, 2, 5, 14]) {
+        const md = new McGinleyDynamic(interval);
+        let previous: number = volatilePrices[0];
+
+        for (const price of volatilePrices) {
+          const average = md.add(price)!;
+
+          expect(average).toBeGreaterThanOrEqual(Math.min(previous, price));
+          expect(average).toBeLessThanOrEqual(Math.max(previous, price));
+
+          previous = average;
+        }
+      }
+    });
+
     it('stays finite when every price is zero', () => {
       const md = new McGinleyDynamic(3);
 
