@@ -234,6 +234,21 @@ describe('MAMA', () => {
     });
   });
 
+  describe('constructor', () => {
+    it('rejects smoothing limits that are no valid weight', {tags: ['regression']}, () => {
+      expect(() => new MAMA({fastLimit: 1.5})).toThrowError(
+        'The fastLimit has to be between 0 and 1, but "1.5" was given.'
+      );
+      expect(() => new MAMA({slowLimit: -0.1})).toThrowError(
+        'The slowLimit has to be between 0 and 1, but "-0.1" was given.'
+      );
+      expect(() => new MAMA({slowLimit: Number.NaN})).toThrowError(
+        'The slowLimit has to be between 0 and 1, but "NaN" was given.'
+      );
+      expect(() => new MAMA({fastLimit: 1, slowLimit: 0})).not.toThrowError();
+    });
+  });
+
   describe('getRequiredInputs', () => {
     it('needs 33 bars, matching the TA-Lib lookback of 32 plus the emitting bar', () => {
       expect(new MAMA().getRequiredInputs()).toBe(33);
