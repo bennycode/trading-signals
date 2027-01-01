@@ -19,6 +19,8 @@ const SMOOTHING_CONSTANT = 0.6;
  * it hugs prices without the whipsaws and price separation that fixed-period averages suffer.
  *
  * Seeding of the recursion matches Skender.Stock.Indicators: the first price seeds the average.
+ * Results differ from Skender.Stock.Indicators after steep drops, because the published formula lets
+ * the average jump past the price, while this implementation stops it at the price.
  *
  * @see https://www.investopedia.com/terms/m/mcginley-dynamic.asp
  * @see https://school.stockcharts.com/doku.php?id=technical_indicators:mcginley_dynamic
