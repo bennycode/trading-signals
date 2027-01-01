@@ -19,6 +19,12 @@ export class OBV extends TrendIndicatorSeries<OpenHighLowCloseVolume<number>> {
 
   constructor(interval: number) {
     super();
+
+    if (!(interval >= 2)) {
+      // The volume only counts once there is a previous close to compare with
+      throw new Error(`The interval has to be at least 2, but "${interval}" was given.`);
+    }
+
     this.interval = interval;
   }
 

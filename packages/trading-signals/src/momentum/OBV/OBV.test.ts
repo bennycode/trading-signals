@@ -46,6 +46,12 @@ describe('OBV', () => {
     });
   });
 
+  describe('constructor', () => {
+    it('rejects an interval without a previous candle', {tags: ['regression']}, () => {
+      expect(() => new OBV(1)).toThrowError('The interval has to be at least 2, but "1" was given.');
+    });
+  });
+
   describe('getSignal', () => {
     it('returns UNKNOWN when there is no result', () => {
       const obv = new OBV(2);

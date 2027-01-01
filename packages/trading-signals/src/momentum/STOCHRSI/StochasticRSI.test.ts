@@ -141,7 +141,28 @@ describe('StochasticRSI', () => {
       const interval = 2;
       const stochRSI = new StochasticRSI(interval);
       stochRSI.updates([2, 2, 2, 2], false);
-      expect(stochRSI.getResultOrThrow()).toBe(100);
+      expect(stochRSI.getResultOrThrow()).toBe(1);
+    });
+
+    it('stays neutral and keeps smoothing when a moving market goes flat', {tags: ['regression']}, () => {
+      const stochRSI = new StochasticRSI(14);
+
+      for (let i = 0; i < 120; i++) {
+        stochRSI.add(100 + 5 * Math.sin(i / 4));
+      }
+
+      for (let i = 0; i < 100; i++) {
+        stochRSI.add(103.37);
+
+        expect(stochRSI.getResultOrThrow()).toBeGreaterThanOrEqual(0);
+        expect(stochRSI.getResultOrThrow()).toBeLessThanOrEqual(1);
+      }
+
+      const result = stochRSI.getResultOrThrow();
+
+      expect(stochRSI.getSignal().state).toBe(TradingSignal.SIDEWAYS);
+      expect(stochRSI.smoothing.k.getResultOrThrow()).toBeCloseTo(result, 6);
+      expect(stochRSI.smoothing.d.getResultOrThrow()).toBeCloseTo(result, 6);
     });
   });
 

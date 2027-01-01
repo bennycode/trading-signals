@@ -82,6 +82,24 @@ describe('PGO', () => {
     });
   });
 
+  describe('flat market after real moves', () => {
+    it('stays neutral instead of dividing by the residue of the true range', {tags: ['regression']}, () => {
+      const pgo = new PGO();
+
+      for (let i = 0; i < 120; i++) {
+        const close = 100 + 5 * Math.sin(i / 4);
+
+        pgo.add({close, high: close + 1, low: close - 1});
+      }
+
+      for (let i = 0; i < 1_000; i++) {
+        pgo.add({close: 103.37, high: 103.37, low: 103.37});
+      }
+
+      expect(pgo.getResultOrThrow()).toBe(0);
+    });
+  });
+
   describe('getRequiredInputs', () => {
     it('needs 27 candles by default because the two smoothing stages fill up in sequence', () => {
       const pgo = new PGO();

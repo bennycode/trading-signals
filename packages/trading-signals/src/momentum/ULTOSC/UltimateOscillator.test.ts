@@ -144,6 +144,20 @@ describe('UltimateOscillator', () => {
     });
   });
 
+  describe('constructor', () => {
+    it('rejects periods that are not ordered from short to long', {tags: ['regression']}, () => {
+      expect(() => new UltimateOscillator({longPeriod: 2, mediumPeriod: 3, shortPeriod: 1})).toThrowError(
+        'The periods have to go from short to long, but "1", "3" and "2" were given.'
+      );
+      expect(() => new UltimateOscillator({longPeriod: 5, mediumPeriod: 2, shortPeriod: 3})).toThrowError(
+        'The periods have to go from short to long, but "3", "2" and "5" were given.'
+      );
+      expect(() => new UltimateOscillator({shortPeriod: 0})).toThrowError(
+        'The periods have to go from short to long, but "0", "14" and "28" were given.'
+      );
+    });
+  });
+
   describe('getSignal', () => {
     it('returns UNKNOWN when there is no result', () => {
       const ultosc = new UltimateOscillator();

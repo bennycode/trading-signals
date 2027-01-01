@@ -69,6 +69,23 @@ describe('WaveTrend', () => {
       expect(wt.getSignal().state).toBe(TradingSignal.SIDEWAYS);
     });
 
+    it('returns to zero when a moving market goes flat', {tags: ['regression']}, () => {
+      const wt = new WaveTrend();
+
+      for (let i = 0; i < 120; i++) {
+        const close = 100 + 5 * Math.sin(i / 4);
+
+        wt.add({close, high: close + 1, low: close - 1});
+      }
+
+      for (let i = 0; i < 1_000; i++) {
+        wt.add({close: 103.37, high: 103.37, low: 103.37});
+      }
+
+      expect(wt.getResultOrThrow().wt1).toBeCloseTo(0, 6);
+      expect(wt.getResultOrThrow().wt2).toBeCloseTo(0, 6);
+    });
+
     it('withholds results until the fast wave line completes its warm-up', () => {
       const wt = new WaveTrend({averageInterval: 3, channelInterval: 2, smoothingInterval: 2});
 

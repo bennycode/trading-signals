@@ -44,6 +44,14 @@ export class UltimateOscillator extends ThresholdCrossSeries<HighLowClose<number
     {overbought = 70, oversold = 30}: SignalThresholds = {}
   ) {
     super({overbought, oversold});
+
+    // Each period has to contain the shorter ones, otherwise the flat market check misses a division by zero
+    if (!(shortPeriod >= 1 && shortPeriod <= mediumPeriod && mediumPeriod <= longPeriod)) {
+      throw new Error(
+        `The periods have to go from short to long, but "${shortPeriod}", "${mediumPeriod}" and "${longPeriod}" were given.`
+      );
+    }
+
     this.shortPeriod = shortPeriod;
     this.mediumPeriod = mediumPeriod;
     this.longPeriod = longPeriod;
