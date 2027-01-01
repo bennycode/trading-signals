@@ -5,6 +5,7 @@ import {WSMA} from '../../trend/WSMA/WSMA.js';
 import {IndicatorInputShape, ThresholdCrossSeries} from '../../base/Indicator.js';
 import {Period} from '../../base/Period.js';
 import type {SignalThresholds} from '../../base/SignalThresholds.type.js';
+import {isNegligible} from '../../util/math/isNegligible.js';
 import {RSI} from '../RSI/RSI.js';
 
 /**
@@ -70,13 +71,12 @@ export class StochasticRSI extends ThresholdCrossSeries {
         const min = periodResult.lowest;
         const max = periodResult.highest;
         const denominator = max - min;
-        // Prevent division by zero: https://github.com/bennycode/trading-signals/issues/378
-        if (denominator === 0 && rsiResult > 0) {
-          return this.setResult(100, replace);
-        }
-        const numerator = rsiResult - min;
-        // An RSI that stays at zero is oversold
-        const stochRSI = denominator === 0 ? 0 : numerator / denominator;
+        /*
+         * An RSI that stands still has no range to be placed in, so its own level decides: an
+         * RSI pinned at 100 reads 1, an RSI pinned at 0 reads 0.
+         * https://github.com/bennycode/trading-signals/issues/378
+         */
+        const stochRSI = isNegligible(denominator, 100) ? rsiResult / 100 : (rsiResult - min) / denominator;
         const k = this.smoothing.k.update(stochRSI, replace);
         if (k !== null) {
           this.smoothing.d.update(k, replace);

@@ -4,6 +4,7 @@ import type {SignalThresholds} from '../../base/SignalThresholds.type.js';
 import {EMA} from '../../trend/EMA/EMA.js';
 import {SMA} from '../../trend/SMA/SMA.js';
 import {WSMA} from '../../trend/WSMA/WSMA.js';
+import {isNegligible} from '../../util/math/isNegligible.js';
 import {ATR} from '../../volatility/ATR/ATR.js';
 
 export type PGOConfig = {
@@ -73,7 +74,7 @@ export class PGO extends ThresholdCrossSeries<HighLowClose<number>> {
     const smoothedAtr = this.#atrSmoothing.getResultOrThrow();
 
     // A dead market leaves no distance to measure in units of volatility, so the reading is neutral
-    if (smoothedAtr === 0) {
+    if (isNegligible(smoothedAtr, candle.close)) {
       return this.setResult(0, replace);
     }
 

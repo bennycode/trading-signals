@@ -1,5 +1,6 @@
 import {EMA} from '../../trend/EMA/EMA.js';
 import {SMA} from '../../trend/SMA/SMA.js';
+import {isNegligible} from '../../util/math/isNegligible.js';
 import type {HighLowClose} from '../../base/Candle.type.js';
 import {IndicatorInputShape, TradingSignal, TrendIndicator} from '../../base/Indicator.js';
 
@@ -71,7 +72,7 @@ export class WaveTrend extends TrendIndicator<WaveTrendResult, HighLowClose<numb
      * A market glued to its channel has no deviation to normalize by. Reporting zero stretch keeps
      * a dead market neutral instead of fabricating momentum from a division by zero.
      */
-    const channelIndex = deviation === 0 ? 0 : (averagePrice - channel) / (0.015 * deviation);
+    const channelIndex = isNegligible(deviation, averagePrice) ? 0 : (averagePrice - channel) / (0.015 * deviation);
     const wt1 = this.#wave.update(channelIndex, replace);
     const wt2 = this.#trigger.update(wt1, replace);
 
