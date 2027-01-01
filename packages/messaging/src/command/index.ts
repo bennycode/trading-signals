@@ -6,6 +6,8 @@ export {accountTime} from './account/accountTime.js';
 export {candle} from './candle.js';
 export {health} from './health.js';
 export {holdings} from './holdings.js';
+export {marketDataList} from './marketData/marketDataList.js';
+export {marketDataRemove} from './marketData/marketDataRemove.js';
 export {orderCancel} from './order/orderCancel.js';
 export {orderList} from './order/orderList.js';
 export {placeOrder} from './placeOrder.js';

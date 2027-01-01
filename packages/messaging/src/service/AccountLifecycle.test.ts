@@ -1,18 +1,27 @@
-import {AlpacaBrokerMock, getAuthenticatedBrokerClient, TradingPair, type Candle} from '@typedtrader/exchange';
+import {
+  AlpacaBrokerMock,
+  EODHDMarketData,
+  getAuthenticatedBrokerClient,
+  TradingPair,
+  type Candle,
+} from '@typedtrader/exchange';
 import Big from 'big.js';
 import {AtrTrail, BuyOnce, SP500HeatmapReport} from 'trading-strategies';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {extraMarketDataOf} from '../broker/extraMarketData.js';
 import {getAccountBrokerClient, getVerifiedBrokerAccountId} from '../broker/getAccountBrokerClient.js';
 import {accountAdd} from '../command/account/accountAdd.js';
 import {accountEdit} from '../command/account/accountEdit.js';
 import {accountRemove} from '../command/account/accountRemove.js';
+import {marketDataList} from '../command/marketData/marketDataList.js';
+import {marketDataRemove} from '../command/marketData/marketDataRemove.js';
 import {db} from '../database/initializeDatabase.js';
 import {Account} from '../database/models/Account.js';
 import {SqliteOrderJournal} from '../database/models/AccountLedgerStores.js';
 import {Report} from '../database/models/Report.js';
 import {Strategy} from '../database/models/Strategy.js';
 import {Watch} from '../database/models/Watch.js';
-import {accounts} from '../database/schema.js';
+import {accounts, marketDataSources} from '../database/schema.js';
 import type {logger} from '../logger.js';
 import {StopFillReporter} from '../notify/StopFillReporter.js';
 import {AccountLifecycle} from './AccountLifecycle.js';
@@ -93,6 +102,7 @@ describe('AccountLifecycle', {concurrent: false}, () => {
     vi.clearAllMocks();
     vi.stubEnv('TYPEDTRADER_DB_ENCRYPTION_KEY', 'only for this test');
     db.delete(accounts).run();
+    db.delete(marketDataSources).run();
   });
 
   afterEach(() => {
@@ -337,5 +347,66 @@ describe('AccountLifecycle', {concurrent: false}, () => {
     expect(vi.getTimerCount()).toBe(1);
     lifecycle.reportScheduler.stop();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  describe('market data sources', () => {
+    function setupSources() {
+      const {account, lifecycle} = setup();
+      const borrower = createAccount('borrower', account.id);
+      const answer = vi.spyOn(EODHDMarketData.prototype, 'getLatestCandle').mockResolvedValue(candle);
+      const restart = vi.spyOn(lifecycle.strategyMonitor, 'restartForAccount').mockResolvedValue();
+      const restartWatches = vi.spyOn(lifecycle.watchMonitor, 'restartForAccount').mockResolvedValue();
+      return {answer, borrower, lifecycle, restart, restartWatches};
+    }
+
+    it('saves a key that works, encrypted, and restarts the accounts that borrow their feed', async () => {
+      const {borrower, lifecycle, restart, restartWatches} = setupSources();
+
+      await lifecycle.addMarketData(userId, 'EODHD', 'eodhd-key');
+
+      expect(extraMarketDataOf(userId)).toEqual([expect.any(EODHDMarketData)]);
+      expect(await marketDataList(userId)).toContain('EODHD');
+      expect(await marketDataList(userId), 'a list in a chat shows no key').not.toContain('eodhd-key');
+      expect(restart.mock.calls, 'the account with a feed of its own keeps running').toEqual([[borrower.id]]);
+      expect(restartWatches.mock.calls).toEqual([[borrower.id]]);
+      const [raw] = db.all<{apiKey: string}>('select apiKey from market_data_sources');
+      expect(raw?.apiKey).toMatch(/^v1:/);
+    });
+
+    it('saves nothing when the key is refused', async () => {
+      const {answer, lifecycle, restart} = setupSources();
+      answer.mockRejectedValue(new Error('401 Unauthorized'));
+
+      await expect(lifecycle.addMarketData(userId, 'EODHD', 'wrong')).rejects.toThrow('401');
+
+      expect(extraMarketDataOf(userId)).toEqual([]);
+      expect(restart).not.toHaveBeenCalled();
+    });
+
+    it('shares one source between accounts until its key is replaced', async () => {
+      const {lifecycle} = setupSources();
+      await lifecycle.addMarketData(userId, 'EODHD', 'first');
+      const [first] = extraMarketDataOf(userId);
+      expect(extraMarketDataOf(userId)[0], 'its cache saves requests of the daily quota').toBe(first);
+
+      await lifecycle.addMarketData(userId, 'EODHD', 'second');
+
+      expect(extraMarketDataOf(userId)).toHaveLength(1);
+      expect(extraMarketDataOf(userId)[0]).not.toBe(first);
+    });
+
+    it('is removed by its owner only', async () => {
+      const {borrower, lifecycle, restart} = setupSources();
+      const id = await lifecycle.addMarketData(userId, 'EODHD', 'eodhd-key');
+      restart.mockClear();
+
+      expect(await marketDataRemove(String(id), 'telegram:7', lifecycle)).toContain('not found');
+      expect(extraMarketDataOf(userId)).toHaveLength(1);
+      expect(extraMarketDataOf('telegram:7'), 'nobody else is served from the key').toEqual([]);
+
+      expect(await marketDataRemove(String(id), userId, lifecycle)).toContain('removed');
+      expect(extraMarketDataOf(userId)).toEqual([]);
+      expect(restart.mock.calls).toEqual([[borrower.id]]);
+    });
   });
 });

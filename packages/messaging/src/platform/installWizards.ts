@@ -3,9 +3,11 @@ import {conversations, createConversation} from '@grammyjs/conversations';
 import type {AccountLifecycle} from '../service/index.js';
 import {makeAccountAddWizard} from './wizards/accountAddWizard.js';
 import {makeAccountEditWizard} from './wizards/accountEditWizard.js';
+import {makeMarketDataAddWizard} from './wizards/marketDataAddWizard.js';
 import {
   ACCOUNT_ADD_WIZARD_ID,
   ACCOUNT_EDIT_WIZARD_ID,
+  MARKET_DATA_ADD_WIZARD_ID,
   STRATEGY_ADD_WIZARD_ID,
   WATCH_ADD_WIZARD_ID,
   type WizardContext,
@@ -32,6 +34,7 @@ export function installWizards(bot: Bot<WizardContext>, lifecycle: () => Account
   bot.use(createConversation(tradeWizard, {id: TRADE_WIZARD_ID, parallel: true}));
   bot.use(createConversation(makeAccountAddWizard(lifecycle), {id: ACCOUNT_ADD_WIZARD_ID, parallel: true}));
   bot.use(createConversation(makeAccountEditWizard(lifecycle), {id: ACCOUNT_EDIT_WIZARD_ID, parallel: true}));
+  bot.use(createConversation(makeMarketDataAddWizard(lifecycle), {id: MARKET_DATA_ADD_WIZARD_ID, parallel: true}));
   bot.use(
     createConversation(makeWatchAddWizard({watchMonitor: () => lifecycle()?.watchMonitor}), {
       id: WATCH_ADD_WIZARD_ID,
