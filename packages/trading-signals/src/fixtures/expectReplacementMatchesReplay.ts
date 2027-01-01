@@ -2,7 +2,7 @@ import {expect} from 'vitest';
 import type {TechnicalIndicator} from '../base/Indicator.js';
 import {NotEnoughDataError} from '../error/NotEnoughDataError.js';
 
-type ContractIndicator<Input> = TechnicalIndicator<unknown, Input, object> & {
+export type ContractIndicator<Input> = TechnicalIndicator<unknown, Input, object> & {
   getSignal?(): {hasChanged: boolean; state: unknown};
 };
 
@@ -13,6 +13,8 @@ export type IndicatorContractOptions<Input> = {
   divergentInput: Input;
   /** Set for indicators that wait for a price event, which makes their declared warm-up a lower bound */
   isEventBased?: boolean;
+  /** Set for indicators whose reading approaches its final value over thousands of flat inputs instead of reaching it */
+  settlesSlowly?: boolean;
   /** Expected series, including any inputs following the correction */
   inputs: readonly Input[];
 };

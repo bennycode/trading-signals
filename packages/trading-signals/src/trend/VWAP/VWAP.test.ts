@@ -128,6 +128,8 @@ testIndicatorContract({
     {close: 10, high: 10, low: 10, volume: 120},
     {close: 8, high: 8, low: 8, volume: 90},
   ],
+  // Averages over the whole session, so every further candle still moves it a little
+  settlesSlowly: true,
 });
 
 describe('VWAP signal', () => {

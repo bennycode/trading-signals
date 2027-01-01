@@ -63,5 +63,8 @@
     "test:types": "tsc --noEmit",
     "test:units": "vitest run --passWithNoTests",
     "test:units:watch": "vitest --watch"
+  },
+  "devDependencies": {
+    "fast-check": "^5.0.1"
   }
 }

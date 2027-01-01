@@ -29,6 +29,8 @@ export class ZScore extends ThresholdCrossSeries {
 
   readonly #period: number;
   readonly #values: number[] = [];
+  /** A flat window yields no score, so a replacement has to know whether there is one to take back. */
+  #hasScoredLatest = false;
 
   constructor(
     period: number,
@@ -62,12 +64,21 @@ export class ZScore extends ThresholdCrossSeries {
     const zScore = ZScore.getResultFromBatch(this.#values);
 
     if (zScore === null) {
+      if (replace && this.#hasScoredLatest) {
+        // Take back the signal of the replaced score too, otherwise the next change goes unnoticed
+        this.rollbackLastResult();
+      }
+
+      this.#hasScoredLatest = false;
       // Clear the last score so a stale reading cannot pass for the current one.
       this.result = undefined;
       return null;
     }
 
-    return this.setResult(zScore, replace);
+    const replacesScore = replace && this.#hasScoredLatest;
+    this.#hasScoredLatest = true;
+
+    return this.setResult(zScore, replacesScore);
   }
 
   /**

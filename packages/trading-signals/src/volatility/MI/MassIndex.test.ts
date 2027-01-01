@@ -177,4 +177,6 @@ testIndicatorContract({
     {high: 36.875, low: 36.5625},
     {high: 36.8125, low: 36.375},
   ],
+  // Divides one shrinking average by another, so the ratio keeps creeping while both approach zero
+  settlesSlowly: true,
 });

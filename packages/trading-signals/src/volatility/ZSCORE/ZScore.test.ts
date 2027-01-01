@@ -191,6 +191,22 @@ describe('ZScore', () => {
   });
 });
 
+describe('ZScore corrections', () => {
+  it('notices the next signal change after a score is corrected to a flat window', {tags: ['regression']}, () => {
+    const zScore = new ZScore(3);
+
+    zScore.updates([1, 1], false);
+    zScore.add(2);
+    zScore.replace(1);
+
+    expect(zScore.getResult()).toBeNull();
+
+    zScore.add(2);
+
+    expect(zScore.getSignal()).toEqual({hasChanged: true, state: TradingSignal.SIDEWAYS});
+  });
+});
+
 testIndicatorContract({
   create: () => new ZScore(3),
   divergentInput: 1_000,
